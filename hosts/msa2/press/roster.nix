@@ -57,14 +57,15 @@
 
   # HOW FAR PART 2 WALKS ON THIS BOX — the one line that keeps a start by hand from merging
   # (Daniel, 2026-11-18; press/stage.py, HOW FAR A RUN WALKS). The station a run stops after:
-  # `gates`, or `merge`. Part 2's merge is proven on the two drill projects, one on each
-  # GitLab, and not on the repos below: from the merge on every box stages, and the station
-  # that reads that is not built ([[press-reads-every-box]]). So a run started here —
+  # `gates`, `merge`, or `stage` — the part whole: merged, `main` closed, every box read as
+  # staged. Part 2's merge and its read of the boxes are proven on the two drill projects,
+  # one on each GitLab, with lanes of the drill's own, and not on the repos below: from the
+  # merge on every box stages, and a stage ends only in a reboot. So a run started here —
   # `systemctl start manamesh-press-stage@newest` — opens its four merge requests, reads
-  # their gates and stops, with nothing merged. A drill's roster says `merge`
-  # (press/README.md, «Firing its sad paths»). The part's first real run moves this line
-  # ([[press-stage]]); the program refuses a word that is no station it is built to stop
-  # after, where msa2's system is built.
+  # their gates and stops, with nothing merged. A drill's roster says `merge` or `stage`
+  # (press/README.md, «Firing its sad paths»). The part's first real run moves this line to
+  # `stage` ([[press-stage]]); the program refuses a word that is no station it is built to
+  # stop after, where msa2's system is built.
   through = "gates";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
@@ -108,6 +109,14 @@
   # four are as each GitLab had them on 2026-11-18, read over the API: the estate's own repo
   # takes no push at all, the three box repos take a Maintainer's. Changing a line here
   # changes nothing on a GitLab by itself: the rule there is changed to match, by hand.
+  #
+  # `gated_main` says that a repo's boxes take a merge only once the repo's OWN gate has
+  # passed on `main` — true of this repo alone: msa2, nas and kopia read `deploy`, which the
+  # forge gate's last job moves to `main` after every green pipeline there
+  # (ci/forge-gate.yml, `advance-deploy`). While part 2 waits for the boxes it reads that
+  # pipeline, and a red one holds the press at once: no box of the repo would ever stage
+  # (press/stage.py, EVERY BOX STAGES). nixci, forgebee and wallbee take their repo's `main`
+  # itself, whatever its pipeline says, so the line is left out there.
   repos = {
     # msa2's own pull pair, `msa2-deploy-pull` on architecture/manamesh (hosts/msa2/configuration.nix).
     # The token that merges is the old press's, which ../update-press.nix keeps declared.
@@ -116,6 +125,7 @@
       token = "forge_deploy_token";
       merge_token = "forge_update_token";
       open = { push = 0; merge = 40; };
+      gated_main = true;
     };
     # `msa2-nixcache-pull` on manamesh/nixci: the pair the cache builder read this repo with
     # until nixci left its targets on 2026-11-15. ../press.nix declares the secret, under the
@@ -147,6 +157,9 @@
 
   # The boxes, in the press's order (ADR-0102, decision 5): nas, kopia, msa2, then nixci, wallbee,
   # and the forge's box last. Part 1 builds them in this order and part 3 reboots them in it.
+  # Part 2 asks each what it staged, through the press's lane: the command for a box is made
+  # where this file is read (../press.nix, `laneOf`), from the address msa2 pins that box's
+  # host key for — so a box that joins needs that pin, and none is typed here.
   # Part 2 merges the repos in it too — each repo at its first box, so the estate's own
   # first (Daniel, 2026-11-18: its `main` moves most, and a merge its GitLab refuses there is
   # refused while nothing is merged anywhere).

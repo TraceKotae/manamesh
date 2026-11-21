@@ -53,6 +53,7 @@ import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import boxes  # noqa: E402 — what the press asks a box, and how a box stands to an update
 import feed  # noqa: E402
 import gitlab  # noqa: E402 — the press's calls of a GitLab, and a gate's verdict
 import test_prepare as part1  # noqa: E402 — its rig, and its stand-ins
@@ -67,11 +68,29 @@ STOPS_HERE = ("the update is taken, pushed and gated — every gate is green on 
               "repos yet")
 LIFT = part1.MERGE["lift"]
 MERGED_STOPS_HERE = ("the update is merged — each repo's commit is its main's tip — and main is "
-                     "closed, in the press's entry and on each repo's GitLab; the run stops "
-                     "after `merge`: reading every box's stage is not built yet. main stays "
+                     "closed, in the press's entry and on each repo's GitLab; this roster has "
+                     "a run stop after `merge`, so the boxes' stage was not read. main stays "
                      "closed until a hand opens it, on msa2: " + LIFT)
 BRANCH = part1.GATES["branch"]
 DRAFT = gitlab.DRAFT
+# What a box runs before an update reaches it, as its lane says it: a commit and a system
+# that are no update's.
+OLD_COMMIT = "0" * 40
+ANOTHER = "f" * 40
+
+
+def old_system(box):
+    return "/nix/store/%s-nixos-system-%s-before" % ("0" * 32, box)
+
+
+def lane_text(box, **said):
+    """A lane's answer for a box (estate-lib's reboot-lane.nix): the box as it stands before
+    an update reaches it, with these lines said otherwise."""
+    lines = dict(booted=old_system(box), profile=old_system(box), boot_id="boot-1-of-" + box,
+                 staged="", staged_top="", applied=OLD_COMMIT, quarantined="", failed="",
+                 pool="none")
+    lines.update(said)
+    return "".join("%s=%s\n" % (key, value) for key, value in lines.items())
 CLOSED_RULE = {"name": "main*", "push": [0], "merge": [0]}
 
 # A file a pin lives in: twenty lines, the pin in the middle, so that a landing can change a
@@ -107,6 +126,9 @@ class FakeGitlab:
         script[project]   what every NEW pipeline of the project goes through, one step per
                           read of its merge request, the last one for good: a status, or
                           {"status": …, "jobs": [...]}. `["success"]` when a test says nothing
+        main_script[project]  the same for the pipeline a project's `main` gets once a
+                          commit is its tip — a merge's own gate, read by commit and
+                          branch. None for a GitLab that makes none
         hooks             functions (method, project, rest, body) → None, or (status, what to
                           answer) in place of the stand-in's own answer: a test's faults
         calls             every call it took: (method, project, rest)
@@ -124,7 +146,7 @@ class FakeGitlab:
 
     def __init__(self, homes, tokens, env, levels):
         self.homes, self.tokens, self.env = homes, tokens, env
-        self.script, self.hooks, self.calls = {}, [], []
+        self.script, self.main_script, self.hooks, self.calls = {}, {}, [], []
         self.cannot, self.says_who = set(), True
         # …and what each call that changes something was sent: (method, project, rest, body).
         self.sent = []
@@ -355,6 +377,24 @@ class FakeGitlab:
             subprocess.run(["git", "branch", "--quiet", "-D", branch], cwd=self.homes[project],
                            env=self.env, check=True, capture_output=True)
             return 204, None
+        if route == "/pipelines" and method == "GET":
+            # The pipelines of one commit on one branch: made when the commit is that
+            # branch's tip, as GitLab makes one for a push — and read once more at each ask.
+            sha, ref = asked.get("sha"), asked.get("ref")
+            steps = self.main_script.get(project, ["success"])
+            if not sha or not ref or steps is None or self.head(project, ref) != sha:
+                return 200, []
+            pipe = next((pipe for pipe in self.pipelines.values()
+                         if (pipe["project"], pipe.get("ref"), pipe["sha"]) == (project, ref, sha)), None)
+            if pipe is None:
+                pipe = {"id": 500 + len(self.pipelines), "project": project, "iid": None,
+                        "ref": ref, "sha": sha, "reads": 0, "script": list(steps)}
+                self.pipelines[pipe["id"]] = pipe
+            else:
+                pipe["reads"] += 1
+            return 200, [{"id": pipe["id"], "sha": sha, "ref": ref,
+                          "status": self.step(pipe)["status"],
+                          "web_url": "http://gitlab.example/%s/-/pipelines/%d" % (project, pipe["id"])}]
         found = re.match(r"^/pipelines/(\d+)/(jobs|cancel)$", route)
         if found and int(found.group(1)) in self.pipelines:
             pipe = self.pipelines[int(found.group(1))]
@@ -472,6 +512,67 @@ class Rig(part1.Rig):
         """A roster that lets a run walk through its merge, as a drill's does."""
         return self.roster(through="merge", **change)
 
+    def staging(self, **change):
+        """A roster that lets a run walk the whole part: the merge, then every box's stage."""
+        return self.roster(through="stage", **change)
+
+    def whole(self, **change):
+        """Part 2, on a roster that lets it walk to its last station."""
+        return self.stage(roster=self.staging(**change))
+
+    def says(self, box, *answers):
+        """What a box's lane answers from now on: one answer per ask, the last for good."""
+        with open(os.path.join(self.lanes, box), "w") as f:
+            f.write("\n---\n".join(answers))
+
+    def away(self, box):
+        """A box whose lane does not answer: no file, which the stand-in takes for ssh's 255."""
+        path = os.path.join(self.lanes, box)
+        if os.path.exists(path):
+            os.remove(path)
+
+    def asks(self, box=None):
+        """How often the lanes were asked — one box's, or each box's."""
+        path = os.path.join(self.lanes, "asks.log")
+        asked = []
+        if os.path.exists(path):
+            with open(path) as f:
+                asked = f.read().split()
+        return asked.count(box) if box else {name: asked.count(name) for name in sorted(set(asked))}
+
+    def update_of(self, prep):
+        """What an update holds each box to while every `main` stands where it was prepared:
+        {box: (its repo's commit, its system)}, read off part 1's record — part 2 takes that
+        very commit, and the same commit builds the same system."""
+        return {name: (prep["repos"][box["repo"]]["commit"], box["system"])
+                for name, box in prep["boxes"].items()}
+
+    def staged_text(self, prep, box, **said):
+        """What a box's lane says once it staged the update: the commit, msa2's system for it,
+        and that system as its next boot."""
+        commit, system = self.update_of(prep)[box]
+        return lane_text(box, **dict(dict(staged=commit, staged_top=system, profile=system), **said))
+
+    def booted_text(self, prep, box, **said):
+        """What a box's lane says once it booted the update and its next tick recorded it."""
+        commit, system = self.update_of(prep)[box]
+        return lane_text(box, **dict(dict(booted=system, profile=system, applied=commit,
+                                          boot_id="boot-2-of-" + box), **said))
+
+    def all_stage(self, prep, **other):
+        """Every box staged the update — but the ones a test answers for otherwise."""
+        for box in ("a", "b", "c"):
+            answers = other.get(box, self.staged_text(prep, box))
+            self.says(box, *(answers if isinstance(answers, (list, tuple)) else [answers]))
+
+    def boxes_cmd(self, roster=None):
+        return subprocess.run([sys.executable, STAGE, "--roster", roster or self.staging(), "--boxes"],
+                              env=self.env, capture_output=True, text=True, timeout=120)
+
+    def lift_whole(self, *more, roster=None):
+        return subprocess.run([sys.executable, STAGE, "--roster", roster or self.staging(), "--lift",
+                               *more], env=self.env, capture_output=True, text=True, timeout=120)
+
     def merge(self, **change):
         """Part 2, on a roster that lets it merge."""
         return self.stage(roster=self.merging(**change))
@@ -556,7 +657,7 @@ class Suite(unittest.TestCase):
         p = rig.stage()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record2()
-        self.assertEqual(rec["schema"], "press-stage/v3")
+        self.assertEqual(rec["schema"], "press-stage/v4")
         # On a roster that has a run stop after its gates — msa2's own — the merge is never
         # reached, and the record says so: neither merged nor not, and the entry untouched.
         self.assertEqual((rec["through"], rec["merged"], rec["closed"], rec["entry"]),
@@ -2646,12 +2747,13 @@ class Suite(unittest.TestCase):
                      ["--roster", rig.roster(keep_days=None), "--update", "newest"],
                      ["--roster", rig.roster(), "--lift", "--more"],
                      ["--lift", "--roster", rig.roster()],
-                     ["--roster", rig.roster(through="stage"), "--lift"]):
+                     ["--roster", rig.roster(through="live"), "--lift"]):
             with self.subTest(args=args[:1] + args[2:3]):
                 p = rig.stage(args=args)
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
                 self.assertIn("[press-stage] refused: ", p.stderr)
-                self.assertIn("usage: press-stage --roster FILE (--update RUN|newest | --lift)", p.stderr)
+                self.assertIn("usage: press-stage --roster FILE (--update RUN|newest | "
+                              "--lift [--anyway] | --boxes)", p.stderr)
         self.assertFalse(os.path.exists(rig.state))
 
     # -- one part at a time, and one build -----------------------------------------------------
@@ -2875,6 +2977,750 @@ class Suite(unittest.TestCase):
         self.assertEqual(rig.record2()["taken"], True)
         self.assertIn("run %s: found still `running` with nothing running — recorded as died" % dead,
                       p.stdout)
+
+    # -- every box's stage ---------------------------------------------------------------------
+
+    def staged(self, p):
+        """A run that walked the whole part: every repo merged, `main` closed, every box read
+        as staged — part 2's product, clean, and the press's entry says which update."""
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record2()
+        self.assertEqual((rec["outcome"], rec["taken"], rec["gated"], rec["merged"], rec["closed"],
+                          rec["staged"], rec["through"], rec["why"]),
+                         ("staged", True, True, True, True, True, "stage", []))
+        stands = self.rig.stands()
+        self.assertEqual((stands["main"], stands.get("hold")), ("closed", None))
+        self.assertEqual((stands["staged"]["run"], stands["staged"]["by"]),
+                         (rec["update"]["run"], rec["id"]))
+        self.assertTrue(rec["started"] <= stands["staged"]["at"] <= rec["ended"])
+        for name in ("one", "two"):
+            self.assertEqual(self.rig.gitlab.stands("group/" + name), [CLOSED_RULE])
+        for box in ("a", "b", "c"):
+            self.assertEqual(self.rig.station("stage-" + box)["st"], "done", box)
+        self.assertEqual(rec["headline"], "3 of 3 staged")
+        status = self.rig.status2()
+        self.assertEqual((status["staged"]["id"], status["newest"]["update"]["staged"]),
+                         (rec["id"], rec["ended"]))
+        entry = self.rig.entry()
+        self.assertEqual((entry["run"]["outcome"], entry["run"]["ok"], entry["run"]["headline"],
+                          entry["stands"]["staged"]["run"], entry["stands"]["main"]),
+                         ("staged", True, "3 of 3 staged", rec["update"]["run"], "closed"))
+        self.assertIn("merged, main closed, and staged on every box", p.stdout)
+        return rec
+
+    def held_at(self, p, where, *words):
+        """A run that stopped at the boxes: the unit fails, `main` stays closed, and the hold
+        names what the press is held at — the boxes, or a repo's gate."""
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        rec = self.rig.record2()
+        self.assertEqual((rec["outcome"], rec["merged"], rec["closed"], rec["staged"],
+                          rec["stage"]["held_at"]), ("held", True, True, False, where))
+        stands = self.rig.stands()
+        hold = stands["hold"]
+        self.assertEqual((stands["main"], stands.get("staged"), hold["box"], hold["lift"], hold["at"]),
+                         ("closed", None, where, LIFT, rec["ended"]))
+        self.assertEqual((hold["run"]["part"], hold["run"]["id"], hold["run"]["outcome"],
+                          hold["run"]["ok"]), (2, rec["id"], "held", False))
+        for word in words:
+            self.assertIn(word, " | ".join(rec["why"]))
+        self.assertIn(" — held at %s, main closed: " % where, rec["detail"])
+        self.assertIn("the press is held at %s" % where, p.stdout)
+        # Nothing the run walked is left looking as if it were still at work.
+        self.assertNotIn("on", [act["st"] for act in rec["walk"]])
+        return rec
+
+    def test_every_box_that_staged_the_update_ends_the_run_staged_and_the_entry_says_which(self):
+        rig = self.rig
+        rig.seed()
+        prep = rig.prepared()
+        rig.all_stage(prep)
+        rec = self.staged(rig.whole())
+        want = rig.update_of(prep)
+        for box in ("a", "b", "c"):
+            got = rec["boxes"][box]
+            self.assertEqual((got["stage"], got["stage_brief"], got["said"]["staged"],
+                              got["said"]["staged_top"]), ("staged", "staged") + want[box])
+            self.assertTrue(got["staged_at"] and got["read_at"])
+            self.assertEqual(rig.station("stage-" + box)["did"], "staged")
+        # Each box is asked through its own lane, and one that has staged is not asked again.
+        self.assertEqual(rig.asks(), {"a": 1, "b": 1, "c": 1})
+        # The repo whose boxes wait for its own gate on main had that gate read, for the
+        # merged commit and on that branch; the other repo's was never asked for.
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["main_gate"], one["main_pipeline"]["status"], two["main_gate"]),
+                         ("green", "success", None))
+        self.assertEqual(rig.gitlab.asked("GET", "group/one", r"^/pipelines\?"),
+                         ["/pipelines?sha=%s&ref=main&per_page=20" % one["commit"]])
+        self.assertEqual(rig.gitlab.asked("GET", "group/two", r"^/pipelines\?"), [])
+        self.assertRegex(rec["detail"], " — merged in 2 repos and staged on all 3 boxes; main is "
+                                        "closed until every box has booted it$")
+        # What is staged is the press, and no update is taken beside it.
+        runs = self.turned_away(rig.whole(), "an update is staged already (run %s) — part 3 takes "
+                                             "it live" % rec["update"]["run"])
+        self.assertEqual(runs, [rec["id"]])
+        # The band's three teeth: the second is the moment the run ended staged.
+        self.assertEqual(rig.entry()["run"]["update"],
+                         {"prepared": prep["ended"], "staged": rec["ended"], "live": None})
+
+    def test_a_box_the_update_changes_nothing_on_counts_as_running_it_already(self):
+        # msa2, nas and kopia stamp no commit into their system: an update that changes
+        # nothing there is recorded applied on a box that still runs what it booted, and is
+        # never staged (modules/deploy-pull.nix). That box has the update all the same.
+        rig = self.rig
+        prep = rig.prepared()
+        commit, system = rig.update_of(prep)["b"]
+        rig.all_stage(prep, b=lane_text("b", booted=system, profile=system, applied=commit))
+        rec = self.staged(rig.whole())
+        self.assertEqual([(rec["boxes"][box]["stage"], rig.station("stage-" + box)["did"])
+                          for box in ("a", "b", "c")],
+                         [("staged", "staged"), ("running", "runs it already"), ("staged", "staged")])
+        self.assertIn("staged on all 3 boxes (b runs it already)", rec["detail"])
+
+    def test_a_failure_with_a_name_ends_the_wait_at_once_and_holds_the_press_at_that_box(self):
+        cases = [
+            ("a box that quarantined the commit", "quarantined",
+             lambda rig, prep: lane_text("b", quarantined=rig.update_of(prep)["b"][0]),
+             "b: it quarantined"),
+            ("a box that staged the commit with another system than msa2 built", "another system",
+             lambda rig, prep: rig.staged_text(prep, "b", staged_top=old_system("x"), profile=old_system("x")),
+             "another system than msa2 built"),
+            ("a box that boots another system next than the one it staged", "boots another system",
+             lambda rig, prep: rig.staged_text(prep, "b", profile=old_system("x")),
+             "boots another system next"),
+            ("a box that took the commit live with no reboot", "took it live",
+             lambda rig, prep: lane_text("b", applied=rig.update_of(prep)["b"][0],
+                                         profile=rig.update_of(prep)["b"][1]),
+             "it took the update live, with no reboot"),
+            ("a box whose stage of the commit failed twice", "failed twice",
+             lambda rig, prep: lane_text("b", failed="%s stage 2 2026-11-21T10:00:00Z exit-code/exited/1"
+                                         % rig.update_of(prep)["b"][0]),
+             "its stage of %s failed twice (exit-code/exited/1, 2026-11-21T10:00:00Z)"),
+        ]
+        for label, brief, said, words in cases:
+            with self.subTest(label):
+                tmp = tempfile.mkdtemp(prefix="press-stage-", dir=self.tmp)
+                rig = self.rig = Rig(tmp)
+                self.addCleanup(rig.gitlab.close)
+                prep = rig.prepared()
+                # The others have not got that far: a failure is not waited out behind them.
+                rig.says("a", rig.staged_text(prep, "a"))
+                rig.says("b", said(rig, prep))
+                rig.says("c", lane_text("c"))
+                began = time.monotonic()
+                p = rig.whole(stage=dict(part1.STAGE, ceiling_s=60))
+                self.assertLess(time.monotonic() - began, 30)
+                if "%s" in words:
+                    words = words % rig.update_of(prep)["b"][0][:12]
+                rec = self.held_at(p, "b", "b: ", words,
+                                   "not read to their end, since the press held first: c")
+                self.assertEqual([(rig.station("stage-" + box)["st"], rig.station("stage-" + box).get("failed"))
+                                  for box in ("a", "b", "c")],
+                                 [("done", None), ("bad", brief), ("wait", None)])
+                self.assertEqual((rec["boxes"]["b"]["stage"], rec["boxes"]["c"]["stage"]),
+                                 ("failed", "waiting"))
+                self.assertEqual(rec["headline"], "1 of 3 staged")
+                # The lift takes the hold away and opens main; what a box staged stays staged.
+                p = rig.lift_whole()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertIn("the hold at b is gone — what a box staged stays staged, and "
+                              "`manamesh-press boxes` says what each holds", p.stdout)
+                self.assertEqual((rig.stands()["main"], rig.stands()["hold"]), ("open", None))
+                self.open_as_declared()
+
+    def test_every_failure_a_pass_found_is_named_not_the_first_alone(self):
+        rig = self.rig
+        prep = rig.prepared()
+        want = rig.update_of(prep)
+        rig.says("a", lane_text("a", quarantined=want["a"][0]))
+        rig.says("b", rig.staged_text(prep, "b"))
+        rig.says("c", lane_text("c", applied=want["c"][0], profile=want["c"][1]))
+        rec = self.held_at(rig.whole(), "a, c", "a: it quarantined", "c: it names")
+        self.assertEqual([rig.station("stage-" + box)["st"] for box in ("a", "b", "c")],
+                         ["bad", "done", "bad"])
+        self.assertEqual(rec["headline"], "1 of 3 staged")
+
+    def test_a_first_failed_try_is_waited_on_and_the_second_holds(self):
+        rig = self.rig
+        prep = rig.prepared()
+        commit = rig.update_of(prep)["c"][0]
+        once = lane_text("c", failed="%s stage 1 2026-11-21T10:00:00Z exit-code/exited/1" % commit)
+        twice = lane_text("c", failed="%s stage 2 2026-11-21T10:30:00Z exit-code/exited/1" % commit)
+        rig.all_stage(prep, c=[once, once, once, twice])
+        rec = self.held_at(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)), "c",
+                           "c: its stage of %s failed twice" % commit[:12])
+        # Three passes waited on the first try; the fourth found the second.
+        self.assertEqual(rig.asks("c"), 4)
+        self.assertEqual(rig.station("stage-c")["failed"], "failed twice")
+        self.assertEqual(rec["boxes"]["c"]["said"]["failed"].split()[2], "2")
+
+    def test_a_try_that_failed_once_and_then_went_through_is_a_box_that_staged(self):
+        # A download that broke fails one tick and passes the next (Daniel: the second).
+        rig = self.rig
+        prep = rig.prepared()
+        commit = rig.update_of(prep)["c"][0]
+        once = lane_text("c", failed="%s stage 1 2026-11-21T10:00:00Z exit-code/exited/1" % commit)
+        rig.all_stage(prep, c=[once, once, rig.staged_text(prep, "c")])
+        rec = self.staged(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)))
+        self.assertEqual(rig.asks("c"), 3)
+        # A receipt of another commit's failed apply says nothing of this update.
+        self.assertEqual(boxes.stage(boxes.parse(lane_text("c", failed="%s stage 9 t how" % ANOTHER)),
+                                     commit, rec["boxes"]["c"]["system"], 2)[0], "waiting")
+
+    def test_a_tolerance_of_one_holds_at_the_first_failed_try(self):
+        # The roster's number, not the program's: `tries` is where a box holds the press.
+        rig = self.rig
+        prep = rig.prepared()
+        commit = rig.update_of(prep)["c"][0]
+        rig.all_stage(prep, c=lane_text("c", failed="%s stage 1 t exit-code/exited/1" % commit))
+        self.held_at(rig.whole(stage=dict(part1.STAGE, tries=1, ceiling_s=60)), "c", "failed once")
+        self.assertEqual(rig.asks("c"), 1)
+
+    def test_a_red_gate_on_main_holds_the_press_and_names_its_pipeline(self):
+        # The estate's own boxes take a merge only once the repo's own gate on main has
+        # passed and moved the branch they read: a red one means none of them ever stages.
+        rig = self.rig
+        prep = rig.prepared()
+        rig.gitlab.main_script["group/one"] = [
+            "running", "running",
+            {"status": "running", "jobs": [{"id": 1, "name": "flake-check", "status": "failed",
+                                            "allow_failure": False},
+                                           {"id": 2, "name": "lint", "status": "running"}]}]
+        rig.says("a", lane_text("a"))
+        rig.says("b", lane_text("b"))
+        rig.says("c", rig.staged_text(prep, "c"))
+        rec = self.held_at(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)), "one's gate on main",
+                           "one: its own gate on main is red for the merged commit — flake-check "
+                           "failed in pipeline", "which still runs",
+                           "http://gitlab.example/group/one/-/pipelines/",
+                           "no box of that repo is handed the update")
+        # Its boxes are red with the gate's name, and the other repo's box is done.
+        self.assertEqual([(rig.station("stage-" + box)["st"], rig.station("stage-" + box).get("failed"))
+                          for box in ("a", "b", "c")],
+                         [("bad", "main's gate red"), ("bad", "main's gate red"), ("done", None)])
+        one = rec["repos"]["one"]
+        self.assertEqual((one["main_gate"], one["main_pipeline"]["status"]), ("red", "running"))
+        # While that gate ran, the boxes behind it said so on the wall.
+        self.assertIn("one: its own gate on main is red", p_out(rig))
+
+    def test_a_gate_on_main_that_ended_badly_is_red_and_one_that_passes_is_said(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.main_script["group/one"] = ["running", "failed"]
+        for box in ("a", "b", "c"):
+            rig.says(box, lane_text(box))
+        rec = self.held_at(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)), "one's gate on main",
+                           "one: its own gate on main is red for the merged commit — pipeline",
+                           "failed")
+        self.assertEqual(rec["repos"]["one"]["main_gate"], "red")
+        self.assertEqual(rig.station("stage-c")["st"], "wait")
+
+    def test_a_gate_on_main_that_cannot_be_read_is_unread_and_the_boxes_are_asked_all_the_same(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.gitlab.hooks.append(lambda method, project, rest, body:
+                                (502, "<html>starting</html>") if rest.startswith("/pipelines?") else None)
+        rig.all_stage(prep)
+        p = rig.whole()
+        rec = self.staged(p)
+        self.assertEqual(rec["repos"]["one"]["main_gate"], "unread")
+        self.assertIn("HTTP 502", rec["repos"]["one"]["main_gate_reason"])
+        self.assertEqual(p.stdout.count("one: its own gate on main was not read"), 1)
+        # …and so is one its GitLab will not show: nothing was read, and nothing is red.
+        rig2 = self.rig = Rig(tempfile.mkdtemp(prefix="press-stage-", dir=self.tmp))
+        self.addCleanup(rig2.gitlab.close)
+        prep = rig2.prepared()
+        rig2.gitlab.hooks.append(lambda method, project, rest, body:
+                                 (403, {"message": "403 Forbidden"}) if rest.startswith("/pipelines?") else None)
+        rig2.all_stage(prep)
+        rec = self.staged(rig2.whole())
+        self.assertEqual(rec["repos"]["one"]["main_gate"], "unread")
+        self.assertIn("would not show it — 403: 403 Forbidden", rec["repos"]["one"]["main_gate_reason"])
+
+    def test_a_repo_whose_main_gets_no_pipeline_leaves_its_boxes_to_the_ceiling(self):
+        # No pipeline is no verdict: the boxes are waited for, and found at the ceiling.
+        rig = self.rig
+        prep = rig.prepared()
+        rig.gitlab.main_script["group/one"] = None
+        rig.says("a", lane_text("a"))
+        rig.says("b", lane_text("b"))
+        rig.says("c", rig.staged_text(prep, "c"))
+        rec = self.held_at(rig.whole(stage=dict(part1.STAGE, ceiling_s=2)), "a, b",
+                           "a: did not stage within 2 s of the merge", "b: did not stage within")
+        self.assertEqual(rec["repos"]["one"]["main_gate"], "wait")
+        self.assertEqual(rec["repos"]["one"]["main_gate_reason"],
+                         "no pipeline on the branch for the merged commit yet")
+
+    def test_a_lane_that_is_away_is_unread_and_asked_again_never_failed_and_never_staged(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep, b=["!away", "!away", "!exit 2\nreboot-lane: rejected request 'x'\n",
+                               lane_text("b").replace("staged=\n", "staged=unread\n", 1),
+                               "booted=/nix/store/x\nprofile=/nix/store/x\n",
+                               rig.staged_text(prep, "b")])
+        p = rig.whole(stage=dict(part1.STAGE, ceiling_s=60))
+        rec = self.staged(p)
+        self.assertEqual(rig.asks("b"), 6)
+        # Said once, however often the box was away.
+        self.assertEqual(p.stdout.count("b: unread — "), 1)
+        self.assertIn("b: unread — its lane ended 255 — ssh: connect to host 192.0.2.1 port 22: "
+                      "Connection timed out; asked again at every pass", p.stdout)
+        self.assertEqual(rec["boxes"]["b"]["stage"], "staged")
+
+    def test_a_box_that_does_not_stage_holds_the_press_at_the_ceiling_with_its_last_word(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.says("a", rig.staged_text(prep, "a"))
+        rig.says("c", lane_text("c"))
+        rig.away("b")
+        began = time.monotonic()
+        rec = self.held_at(rig.whole(stage=dict(part1.STAGE, ceiling_s=2)), "b, c",
+                           "b: did not stage within 2 s of the merge — its lane ended 255",
+                           "c: did not stage within 2 s of the merge — it runs 000000000000 — the "
+                           "update's %s has not reached it" % rig.update_of(prep)["c"][0][:12])
+        self.assertGreater(time.monotonic() - began, 2)
+        self.assertEqual([(rig.station("stage-" + box)["st"], rig.station("stage-" + box).get("failed"))
+                          for box in ("a", "b", "c")],
+                         [("done", None), ("bad", "did not stage"), ("bad", "did not stage")])
+        self.assertEqual((rec["boxes"]["b"]["stage"], rec["boxes"]["c"]["stage"]), ("unread", "waiting"))
+        # A box that was never read keeps nothing a reader could take for its words.
+        self.assertIsNone(rec["boxes"]["b"]["said"])
+
+    def test_a_lane_that_hangs_is_cut_at_its_bound_and_is_unread(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep, c=["!sleep 30\n" + rig.staged_text(prep, "c"), rig.staged_text(prep, "c")])
+        began = time.monotonic()
+        p = rig.whole(stage=dict(part1.STAGE, ask_s=1, ceiling_s=60))
+        self.staged(p)
+        self.assertLess(time.monotonic() - began, 25)
+        self.assertIn("c: unread — its lane did not answer in 1 s", p.stdout)
+
+    def test_a_run_stopped_while_it_reads_the_boxes_leaves_a_hold_and_says_what_had_staged(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.says("a", rig.staged_text(prep, "a"))
+        rig.says("b", lane_text("b"))
+        rig.says("c", lane_text("c"))
+        proc = rig.spawn_stage(roster=rig.staging(stage=dict(part1.STAGE, poll_s=1, ceiling_s=120)))
+        rig.wait_for(lambda: rig.runs2() and rig.record2()["boxes"]["c"]["stage"] == "waiting")
+        # A pass that hears nothing new writes nothing: the boxes are asked again, and the
+        # record and the wall's entry stay as they were.
+        files = [os.path.join(rig.state, "runs-2", rig.runs2()[-1], "record.json"),
+                 os.path.join(rig.state, "feed.json")]
+        was, asked = [os.stat(path).st_mtime_ns for path in files], rig.asks("c")
+        rig.wait_for(lambda: rig.asks("c") >= asked + 2)
+        self.assertEqual([os.stat(path).st_mtime_ns for path in files], was)
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["merged"], rec["staged"]), ("stopped", True, False))
+        self.assertIn("it was reading the boxes' stage: a had staged — the others were not read "
+                      "to their end", " | ".join(rec["why"]))
+        hold = rig.stands()["hold"]
+        self.assertEqual((rig.stands()["main"], hold["box"], hold["run"]["outcome"]),
+                         ("closed", "the boxes' stage", "stopped"))
+        self.assertEqual([rig.station("stage-" + box)["st"] for box in ("a", "b", "c")],
+                         ["done", "bad", "bad"])
+        self.assertIn("the press is held at the boxes' stage", out)
+
+    def test_a_roster_that_stops_at_the_merge_asks_no_box(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep)
+        self.merged(rig.merge())
+        self.assertEqual(rig.asks(), {})
+        rec = rig.record2()
+        self.assertEqual((rec["staged"], rec["stage"], rec["headline"]), (None, None, None))
+        self.assertEqual([rig.station("stage-" + box)["st"] for box in ("a", "b", "c")], ["wait"] * 3)
+        self.assertNotIn("staged", rig.stands())
+
+    def test_an_entry_that_will_not_take_the_stage_is_a_hold_not_a_staged_update_nobody_names(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep, c=[lane_text("c"), lane_text("c"), rig.staged_text(prep, "c")])
+        mod = load_stage()
+        real = mod.feed.write_stands
+
+        def write(state, **changes):
+            if "staged" in changes:
+                raise OSError("the disk is full")
+            return real(state, **changes)
+        mod.feed.write_stands = write
+        old = dict(os.environ)
+        os.environ.clear()
+        os.environ.update(rig.env)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = mod.main(["--roster", rig.staging(stage=dict(part1.STAGE, ceiling_s=60)),
+                                 "--update", "newest"])
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+            mod.feed.write_stands = real
+        rec = rig.record2()
+        self.assertEqual((code, rec["outcome"], rec["staged"]), (1, "held", True))
+        self.assertIn("every box staged the update, and the press's entry was not told: the disk "
+                      "is full", rec["why"][0])
+        self.assertEqual((rig.stands()["main"], rig.stands()["hold"]["box"], rig.stands().get("staged")),
+                         ("closed", "the boxes' stage", None))
+        self.assertIn("the press is held at the boxes' stage", out.getvalue())
+
+    # -- the lift, with an update staged ---------------------------------------------------------
+
+    def staged_run(self, **change):
+        """A run that ended staged, on a seeded entry: its preparation and its record."""
+        rig = self.rig
+        rig.seed()
+        prep = rig.prepared()
+        rig.all_stage(prep)
+        return prep, self.staged(rig.whole(**change))
+
+    def test_the_lift_marks_a_staged_update_live_once_every_box_has_booted_it(self):
+        rig = self.rig
+        prep, rec = self.staged_run()
+        # A box that rebooted and whose tick has not come round yet still names the commit
+        # as staged: it has booted the update all the same.
+        commit, system = rig.update_of(prep)["b"]
+        rig.says("a", rig.booted_text(prep, "a"))
+        rig.says("b", lane_text("b", booted=system, profile=system, staged=commit, staged_top=system))
+        rig.says("c", rig.booted_text(prep, "c"))
+        before = time.time()
+        p = rig.lift_whole()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"], stands["staged"]), ("open", None, None))
+        self.assertEqual((stands["live"]["run"], stands["live"]["by"]),
+                         (rec["update"]["run"], "the lift, by hand"))
+        self.assertGreaterEqual(feed_seconds(stands["live"]["at"]), int(before))
+        self.open_as_declared()
+        for box, word in (("a", "runs"), ("b", "which it staged for"), ("c", "runs")):
+            self.assertRegex(p.stdout, r"%s: booted — it booted \S+%s %s" % (box, "," if box == "b" else " and", word))
+        self.assertIn("the update of run %s is live: every box booted what it staged"
+                      % rec["update"]["run"], p.stdout)
+        entry = rig.entry()
+        self.assertEqual((entry["stands"]["staged"], entry["stands"]["live"]["run"],
+                          entry["stands"]["main"]), (None, rec["update"]["run"], "open"))
+        # Open again, and nothing staged: the next update can be taken.
+        self.assertEqual(feed.stage_check(rig.state)[0], None)
+
+    def test_the_lift_opens_nothing_while_a_box_has_not_booted_the_update_unless_told_anyway(self):
+        rig = self.rig
+        prep, rec = self.staged_run()
+        rig.says("a", rig.booted_text(prep, "a"))
+        rig.says("c", rig.booted_text(prep, "c"))
+        was = rig.stands()
+        for label, answer, word in (
+                ("a box that still has it staged", rig.staged_text(prep, "b"),
+                 "b: not booted — it has"),
+                ("a box that booted another commit's system", lane_text("b", boot_id="boot-2"),
+                 "b: not booted — it booted"),
+                ("a box that cannot be asked", None, "b: unread — its lane ended 255")):
+            with self.subTest(label):
+                rig.says("b", answer) if answer is not None else rig.away("b")
+                p = rig.lift_whole()
+                self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                self.assertIn(word, p.stdout)
+                self.assertIn("not lifted: the update of run %s is staged and has not booted on b "
+                              "— nothing was opened, and main stays closed" % rec["update"]["run"],
+                              p.stdout)
+                self.assertIn("manamesh-press lift --anyway", p.stdout)
+                self.assertEqual(rig.stands(), was)
+                for name in ("one", "two"):
+                    self.assertEqual(rig.gitlab.stands("group/" + name), [CLOSED_RULE])
+        # Told anyway: main opens and the stage leaves the entry — and nothing is marked
+        # live, so the days since the estate last took an update go on counting.
+        p = rig.lift_whole("--anyway")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"], stands["staged"], stands["live"]),
+                         ("open", None, None, was["live"]))
+        self.open_as_declared()
+        self.assertIn("is no longer staged in the entry — it was NOT marked live: not booted on b",
+                      p.stdout)
+
+    def test_a_lift_told_anyway_with_every_box_booted_marks_the_update_live_all_the_same(self):
+        rig = self.rig
+        prep, rec = self.staged_run()
+        for box in ("a", "b", "c"):
+            rig.says(box, rig.booted_text(prep, box))
+        p = rig.lift_whole("--anyway")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.stands()["live"]["run"], rec["update"]["run"])
+
+    def test_a_staged_update_whose_record_is_gone_is_not_lifted_unread_and_anyway_marks_nothing(self):
+        rig = self.rig
+        prep, rec = self.staged_run()
+        for box in ("a", "b", "c"):
+            rig.says(box, rig.booted_text(prep, box))
+        was = rig.stands()
+        shutil.move(os.path.join(rig.state, "runs-2", rec["id"]), os.path.join(rig.tmp, "gone"))
+        p = rig.lift_whole()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("what each box was to boot was not read — the record of run %s was not read"
+                      % rec["id"], p.stdout)
+        self.assertEqual(rig.stands(), was)
+        self.assertEqual(rig.asks("a"), 1)  # no box was asked for the lift
+        p = rig.lift_whole("--anyway")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["staged"], stands["live"]), ("open", None, was["live"]))
+
+    def test_a_hold_is_lifted_without_a_read_of_the_boxes_and_what_is_staged_stays_named(self):
+        # No station of part 2 leaves a hold with an update staged; part 3 will be the first
+        # that can. A hold is lifted as it always was: no box is asked, and the lift does not
+        # decide what becomes of the staged update.
+        rig = self.rig
+        rig.prepared()
+        rec = self.merged(rig.merge())
+        staged = {"run": rec["update"]["run"], "at": "2026-11-21T10:00:00Z", "by": rec["id"]}
+        feed.write_stands(rig.state, main="closed", staged=staged,
+                          hold={"box": "nas", "at": "2026-11-21T10:05:00Z", "why": "a drill",
+                                "lift": LIFT, "run": None})
+        p = rig.lift_whole()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.asks(), {})
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"], stands["staged"]), ("open", None, staged))
+        self.assertIn("the hold at nas is gone", p.stdout)
+        self.open_as_declared()
+
+    def test_a_lift_with_nothing_staged_reads_no_box(self):
+        rig = self.rig
+        rig.prepared()
+        self.merged(rig.merge())
+        p = rig.lift_whole()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.asks(), {})
+        self.assertEqual(rig.stands()["main"], "open")
+        self.assertNotIn("live", rig.stands())
+
+    # -- what every box says ---------------------------------------------------------------------
+
+    def test_the_boxes_are_shown_as_they_are_while_the_press_holds_them_to_nothing(self):
+        rig = self.rig
+        commit = "a" * 40
+        rig.says("a", lane_text("a", applied=commit))
+        rig.says("b", lane_text("b", applied=commit, staged=ANOTHER, staged_top=old_system("next"),
+                                profile=old_system("next")))
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], "nothing is staged by the press and nothing holds it — each "
+                                   "box as it is:")
+        self.assertRegex(lines[1], r"^a +booted 00000000…-nixos-system-a-before, runs aaaaaaaaaaaa$")
+        self.assertRegex(lines[2], r"^b +booted 00000000…-nixos-system-b-before, boots "
+                                   r"00000000…-nixos-system-next-before next, runs aaaaaaaaaaaa, "
+                                   r"staged ffffffffffff$")
+        # A box that could not be asked is never shown as fine: the line says so, and so
+        # does the exit.
+        self.assertRegex(lines[3], r"^c +unread — its lane ended 255 — ssh: connect to host")
+        # Read-only: no state folder was made, and no lock taken.
+        self.assertFalse(os.path.exists(rig.state))
+        rig.says("c", lane_text("c"))
+        self.assertEqual(rig.boxes_cmd().returncode, 0)
+
+    def test_the_boxes_are_held_to_the_update_that_is_staged_and_asked_beside_a_part(self):
+        rig = self.rig
+        prep, rec = self.staged_run()
+        rig.says("a", rig.booted_text(prep, "a"))
+        rig.says("c", lane_text("c", quarantined=ANOTHER))
+        # Beside a part: the press's lock is another's, and the boxes are asked all the same.
+        fd = os.open(os.path.join(rig.state, "lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        was = {name: os.stat(os.path.join(rig.state, name)).st_mtime_ns
+               for name in ("stands.json", "feed.json", "status-2.json")}
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], "held to the update of run %s, staged by run %s:"
+                         % (rec["update"]["run"], rec["id"]))
+        self.assertRegex(lines[1], r"^a +booted — it booted \S+ and runs [0-9a-f]{12}$")
+        self.assertRegex(lines[2], r"^b +staged — it staged [0-9a-f]{12} as \S+, which it boots next$")
+        self.assertRegex(lines[3], r"^c +waiting — it runs 000000000000 — the update's [0-9a-f]{12} "
+                                   r"has not reached it$")
+        self.assertEqual(was, {name: os.stat(os.path.join(rig.state, name)).st_mtime_ns for name in was})
+
+    def test_the_boxes_are_held_to_the_update_a_hold_was_staging(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep, b=lane_text("b", quarantined=rig.update_of(prep)["b"][0]))
+        rec = self.held_at(rig.whole(), "b", "b: it quarantined")
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], "held to the update run %s was staging when the press was held "
+                                   "at b:" % rec["id"])
+        self.assertRegex(lines[1], r"^a +staged — ")
+        self.assertRegex(lines[2], r"^b +failed — it quarantined [0-9a-f]{12}")
+
+    # -- the judgments, by themselves ------------------------------------------------------------
+
+    def test_how_a_box_stands_to_an_update_is_read_off_its_own_words_and_off_nothing_else(self):
+        commit, system = "c" * 40, "/nix/store/%s-nixos-system-b-new" % ("1" * 32)
+
+        def judged(**said):
+            return boxes.stage(boxes.parse(lane_text("b", **said)), commit, system, 2)[:2]
+
+        staged = dict(staged=commit, staged_top=system, profile=system)
+        for label, said, want in (
+                ("staged, as msa2 built it, and its next boot", staged, ("staged", "staged")),
+                ("staged, with a stage of an earlier commit long applied",
+                 dict(staged, applied=ANOTHER), ("staged", "staged")),
+                ("applied, and booted on it", dict(applied=commit, booted=system, profile=system),
+                 ("running", "runs it already")),
+                ("applied and booted on it, with another system as its next boot",
+                 dict(applied=commit, booted=system), ("failed", "took it live")),
+                ("applied, live, on the system it booted before",
+                 dict(applied=commit, profile=system), ("failed", "took it live")),
+                ("staged as another system", dict(staged, staged_top=old_system("z")),
+                 ("failed", "another system")),
+                ("staged as msa2's, and another one boots next", dict(staged, profile=old_system("z")),
+                 ("failed", "boots another system")),
+                ("quarantined", dict(quarantined=commit), ("failed", "quarantined")),
+                ("another commit quarantined", dict(quarantined=ANOTHER), ("waiting", "not there yet")),
+                ("another commit staged", dict(staged=ANOTHER, staged_top=system, profile=system),
+                 ("waiting", "not there yet")),
+                ("one failed try", dict(failed=commit + " stage 1 t how"), ("waiting", "a try failed")),
+                ("two failed tries", dict(failed=commit + " stage 2 t how"), ("failed", "failed twice")),
+                ("seven failed tries", dict(failed=commit + " stage 7 t how"), ("failed", "failed 7 times")),
+                ("a switch that failed twice", dict(failed=commit + " switch 2 t how"),
+                 ("failed", "failed twice")),
+                ("a receipt whose count is no number", dict(failed=commit + " stage many t how"),
+                 ("unread", "unread on the box")),
+                ("a receipt of another commit", dict(failed=ANOTHER + " stage 5 t how"),
+                 ("waiting", "not there yet")),
+                ("a state file the box could not read", dict(staged="unread"),
+                 ("unread", "unread on the box")),
+                ("a receipt the box could not read", dict(failed="unread"), ("unread", "unread on the box")),
+                ("an applied the box could not read", dict(applied="unread"), ("unread", "unread on the box")),
+                ("no system named as booted", dict(booted=""), ("unread", "unread on the box")),
+                ("no system named as its next boot", dict(staged, profile=""), ("unread", "unread on the box")),
+                ("nothing of the update at all", {}, ("waiting", "not there yet"))):
+            with self.subTest(label):
+                self.assertEqual(judged(**said), want)
+        # Each of the wall's few words fits under a station.
+        for said in (staged, dict(quarantined=commit), dict(failed=commit + " stage 12 t how")):
+            self.assertLessEqual(len(judged(**said)[1]), 27)
+
+    def test_whether_a_box_has_booted_an_update_is_read_off_its_own_words(self):
+        commit, system = "c" * 40, "/nix/store/%s-nixos-system-b-new" % ("1" * 32)
+
+        def judged(**said):
+            return boxes.boot(boxes.parse(lane_text("b", **said)), commit, system)[0]
+
+        for label, said, want in (
+                ("booted on it and applied", dict(booted=system, profile=system, applied=commit), "booted"),
+                ("booted on it, its tick not yet round",
+                 dict(booted=system, profile=system, staged=commit, staged_top=system), "booted"),
+                ("staged and not booted", dict(profile=system, staged=commit, staged_top=system),
+                 "not booted"),
+                ("booted on it and naming another commit", dict(booted=system, profile=system),
+                 "not booted"),
+                ("on another system altogether", {}, "not booted"),
+                ("a state file the box could not read",
+                 dict(booted=system, profile=system, applied="unread"), "unread"),
+                ("no system named as booted", dict(booted=""), "unread")):
+            with self.subTest(label):
+                self.assertEqual(judged(**said), want)
+
+    def test_a_lanes_answer_is_whole_or_it_is_no_answer(self):
+        rig = self.rig
+        box = rig.default()["boxes"][0]
+        for label, answer, word in (
+                ("a box that is away", None, "its lane ended 255 — ssh: connect to host"),
+                ("a lane that refuses the word", "!exit 2\nreboot-lane: rejected request 'stat'\n",
+                 "its lane ended 2 — reboot-lane: rejected request 'stat'"),
+                ("an answer without a line", "booted=/nix/store/x\nprofile=/nix/store/x\n",
+                 "its lane answered without boot_id, staged, staged_top, applied, quarantined, failed"),
+                ("an answer of the older lane, which has no receipt's line",
+                 lane_text("a").replace("failed=\n", ""), "its lane answered without failed"),
+                ("an answer that comes too late", "!sleep 5\n" + lane_text("a"),
+                 "its lane did not answer in 1 s")):
+            with self.subTest(label):
+                rig.says("a", answer) if answer is not None else rig.away("a")
+                with self.assertRaises(boxes.Unread) as caught:
+                    boxes.ask(box, 1)
+                self.assertIn(word, str(caught.exception))
+        with self.assertRaises(boxes.Unread) as caught:
+            boxes.ask(dict(box, lane=[os.path.join(rig.tmp, "no-such-lane")]), 1)
+        self.assertIn("its lane was not asked", str(caught.exception))
+        rig.says("a", lane_text("a", pool="ONLINE") + "a line that says nothing\n")
+        said = boxes.ask(box, 5)
+        self.assertEqual((said["applied"], said["pool"], said["failed"]), (OLD_COMMIT, "ONLINE", ""))
+        self.assertEqual(boxes.receipt("%s stage 2 2026-11-20T09:15:18Z exit-code/exited/1" % ANOTHER),
+                         {"commit": ANOTHER, "kind": "stage", "tries": 2,
+                          "when": "2026-11-20T09:15:18Z", "how": "exit-code/exited/1"})
+        self.assertIsNone(boxes.receipt(""))
+
+    def test_a_branchs_own_gate_is_read_off_its_newest_pipeline_and_its_jobs(self):
+        failed = [{"name": "flake-check", "status": "failed", "allow_failure": False}]
+        lost = [{"name": "flake-check", "status": "failed", "failure_reason": "runner_system_failure"}]
+        for label, pipe, found, want in (
+                ("no pipeline yet", None, None, "wait"),
+                ("one that runs", {"id": 7, "status": "running"}, [], "wait"),
+                ("one that passed", {"id": 7, "status": "success"}, None, "green"),
+                ("one that failed", {"id": 7, "status": "failed"}, failed, "red"),
+                ("one that was cancelled", {"id": 7, "status": "canceled"}, [], "red"),
+                ("one whose job failed while it runs", {"id": 7, "status": "running"}, failed, "red"),
+                ("one whose job the runner lost", {"id": 7, "status": "running"}, lost, "wait")):
+            with self.subTest(label):
+                self.assertEqual(gitlab.branch_verdict(pipe, found)[0], want)
+
+    def test_a_pipeline_of_the_merge_request_or_of_another_commit_is_never_read_as_mains_gate(self):
+        # The same commit has the merge request's own pipeline, under another ref, and a
+        # GitLab that ignored the question's `ref` or `sha` would hand it over: a red one
+        # there must not hold the press, and a green one must not stand in for main's.
+        rig = self.rig
+        repo = dict(rig.default()["repos"]["one"], branch="main")
+        commit = "c" * 40
+        rig.gitlab.hooks.append(lambda method, project, rest, body: (200, [
+            {"id": 900, "sha": commit, "ref": "refs/merge-requests/7/head", "status": "failed"},
+            {"id": 901, "sha": ANOTHER, "ref": "main", "status": "success"},
+            {"id": "x", "sha": commit, "ref": "main", "status": "success"},
+            "not a pipeline"]) if rest.startswith("/pipelines?") else None)
+        self.assertEqual(gitlab.branch_pipelines(repo, commit), [])
+        rig.gitlab.hooks[:] = [lambda method, project, rest, body: (200, [
+            {"id": 41, "sha": commit, "ref": "main", "status": "failed"},
+            {"id": 44, "sha": commit, "ref": "main", "status": "running"}])
+            if rest.startswith("/pipelines?") else None]
+        # Of several on the branch, the newest is the one that counts: a run started again.
+        self.assertEqual([pipe["id"] for pipe in gitlab.branch_pipelines(repo, commit)], [44, 41])
+        rig.gitlab.hooks[:] = [lambda method, project, rest, body: (200, {"message": "odd"})
+                               if rest.startswith("/pipelines?") else None]
+        with self.assertRaises(gitlab.Away):
+            gitlab.branch_pipelines(repo, commit)
+
+    # -- the builds' bound -----------------------------------------------------------------------
+
+    def test_a_build_that_outlasts_the_runs_bound_is_ended_and_no_other_is_started(self):
+        rig = self.rig
+        rig.prepared()
+        rig.plan(sleep={"a": 60})
+        mark, began = len(rig.calls_of()), time.monotonic()
+        p = rig.stage(roster=rig.roster(build_ceiling_s=2))
+        self.assertLess(time.monotonic() - began, 40)
+        rec = self.not_taken(p, "a: will not build — its build was ended after",
+                             "the run's 2 s for its builds were over",
+                             "b: not built — the run's 2 s for its builds were over")
+        self.assertEqual([rec["boxes"][box]["state"] for box in ("a", "b", "c")], ["failed"] * 3)
+        # Only the first was ever started, and msa2's build lock is free again.
+        self.assertEqual([box for box, _ in rig.builds_since(mark)], ["a"])
+        fd = os.open(rig.build_lock, os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def p_out(rig):
+    """What a run said, as its record's own lines: the run's reasons."""
+    return " | ".join(rig.record2()["why"])
+
+
+def feed_seconds(stamp):
+    """A moment the press wrote, as seconds."""
+    return int(datetime.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
+               .replace(tzinfo=datetime.timezone.utc).timestamp())
 
 
 if __name__ == "__main__":

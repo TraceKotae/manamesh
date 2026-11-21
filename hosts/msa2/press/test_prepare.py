@@ -43,6 +43,48 @@ GATES = {"branch": "press/update", "poll_s": 0, "quiet_s": 8, "ceiling_s": 20, "
 # pushes from no one, as the estate's own repo does, and `two` from Maintainers.
 MERGE = {"away_s": 4, "lift": "manamesh-press lift"}
 OPEN = {"one": {"push": 0, "merge": 40}, "two": {"push": 40, "merge": 40}}
+# Part 2's read of every box: asked without a pause, one ask bounded at a few seconds, the
+# wait for the boxes short, and a box held at its second failed try, as msa2's roster has it.
+STAGE = {"poll_s": 0, "ask_s": 5, "ceiling_s": 6, "tries": 2, "boxes": "manamesh-press boxes"}
+
+# A stand-in for a box's lane (boxes.py): it answers what the test wrote for that box, as
+# the lane's `key=value` lines. A box no test has written for is away — ssh's own exit, 255
+# — so a box is never read as anything by default. A file may hold several answers, a line
+# `---` between them: one per ask, the last one for good. An answer whose first line is
+# `!away` is that box away for that ask; `!exit N` ends it with that code and the rest on
+# stderr; `!sleep N` answers late. Every ask is counted, by box.
+FAKE_LANE = r'''#!%s
+import os, sys, time
+folder, box = sys.argv[1], sys.argv[2]
+log = os.path.join(folder, "asks.log")
+with open(log, "a") as f:
+    f.write(box + "\n")
+with open(log) as f:
+    nth = sum(1 for line in f if line.strip() == box)
+
+
+def away():
+    sys.stderr.write("ssh: connect to host 192.0.2.1 port 22: Connection timed out\n")
+    sys.exit(255)
+
+
+try:
+    with open(os.path.join(folder, box)) as f:
+        steps = f.read().split("\n---\n")
+except FileNotFoundError:
+    away()
+said = steps[min(nth, len(steps)) - 1]
+first, _, rest = said.partition("\n")
+if first.strip() == "!away":
+    away()
+if first.startswith("!exit "):
+    sys.stderr.write(rest)
+    sys.exit(int(first.split()[1]))
+if first.startswith("!sleep "):
+    time.sleep(float(first.split()[1]))
+    said = rest
+sys.stdout.write(said)
+'''
 
 FAKE_NIX = r'''#!%s
 import base64, hashlib, json, os, re, sys, time
@@ -530,6 +572,12 @@ class Rig:
         self.pins = os.path.join(tmp, "fake-pins")
         with open(self.pins, "w") as f:
             f.write(FAKE_PINS % sys.executable)
+        # What each box's lane answers (FAKE_LANE): a file per box, written by a test.
+        self.lanes = os.path.join(tmp, "lanes")
+        os.makedirs(self.lanes)
+        self.lane = os.path.join(tmp, "fake-lane")
+        with open(self.lane, "w") as f:
+            f.write(FAKE_LANE % sys.executable)
         for name in ("user", "token"):
             with open(os.path.join(tmp, name), "w") as f:
                 f.write("unused-by-a-local-path\n")
@@ -575,9 +623,9 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v7", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v8", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
-            "build_lock": self.build_lock, "build_wait_s": 20,
+            "build_lock": self.build_lock, "build_wait_s": 20, "build_ceiling_s": 60,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
             "copies": {COPY: "git+https://forge.example/estate-lib"},
             "copy_wait_s": 20, "copy_poll_s": 0,
@@ -590,15 +638,19 @@ class Rig:
             # …how far it walks — to its gates, as msa2's own roster has it — and its merge.
             "through": "gates",
             "merge": dict(MERGE),
+            # …and its read of every box: `one` is the repo whose boxes take a merge only
+            # after its own gate on main, as the estate's own repo is.
+            "stage": dict(STAGE),
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
                              "token_file": os.path.join(self.tmp, "token"),
                              "api": "http://127.0.0.1:9/api/v4", "project": "group/" + name,
                              "merge_token_file": os.path.join(self.tmp, "token"),
-                             "open": dict(OPEN[name])}
+                             "open": dict(OPEN[name]), "gated_main": name == "one"}
                       for name in ("one", "two")},
             "boxes": [{"name": box, "repo": repo, "own_store": True,
-                       "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box}
+                       "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box,
+                       "lane": [sys.executable, self.lane, self.lanes, box]}
                       for box, repo in (("a", "one"), ("b", "one"), ("c", "two"))],
         }
 
@@ -890,7 +942,8 @@ class Suite(unittest.TestCase):
         roster = rig.default()
         roster["repos"]["three"] = dict(roster["repos"]["one"], url=rig.url("three"))
         roster["boxes"].append({"name": "d", "repo": "three", "own_store": True,
-                                "attr": "nixosConfigurations.d.config.system.build.toplevel"})
+                                "attr": "nixosConfigurations.d.config.system.build.toplevel",
+                                "lane": [sys.executable, rig.lane, rig.lanes, "d"]})
         p = rig.start(rig.roster(repos=roster["repos"], boxes=roster["boxes"]))
         rec = rig.record()
         self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
@@ -2606,7 +2659,7 @@ class Suite(unittest.TestCase):
                 name: dict(repo, project="group/%s?x=1" % name)
                 for name, repo in rig.default()["repos"].items()}))),
             ("no word on how far part 2 walks", dict(roster=rig.roster(through=None))),
-            ("a walk to a station that is not built", dict(roster=rig.roster(through="stage"))),
+            ("a walk to a station that is not built", dict(roster=rig.roster(through="live"))),
             ("a walk that stops before the gates", dict(roster=rig.roster(through="take"))),
             ("no settings for the merge", dict(roster=rig.roster(merge=None))),
             ("a merge with a key too many", dict(roster=rig.roster(merge=dict(MERGE, retries=3)))),
@@ -2629,6 +2682,36 @@ class Suite(unittest.TestCase):
             ("an open main whose level is a word", dict(roster=rig.roster(repos={
                 name: dict(repo, open={"push": "maintainer", "merge": 40})
                 for name, repo in rig.default()["repos"].items()}))),
+            ("no settings for the read of the boxes", dict(roster=rig.roster(stage=None))),
+            ("a read of the boxes with a key too many",
+             dict(roster=rig.roster(stage=dict(STAGE, retries=3)))),
+            ("a read of the boxes with a key too few",
+             dict(roster=rig.roster(stage={k: v for k, v in STAGE.items() if k != "tries"}))),
+            ("a wait for the boxes that is not a number",
+             dict(roster=rig.roster(stage=dict(STAGE, ceiling_s="5h")))),
+            ("a box held at no failed try", dict(roster=rig.roster(stage=dict(STAGE, tries=0)))),
+            ("an ask of a box that may take no time",
+             dict(roster=rig.roster(stage=dict(STAGE, ask_s=0)))),
+            ("a command for the boxes of two lines",
+             dict(roster=rig.roster(stage=dict(STAGE, boxes="a\nb")))),
+            ("no bound for a run's builds", dict(roster=rig.roster(build_ceiling_s=None))),
+            ("a bound for a run's builds that is not a number",
+             dict(roster=rig.roster(build_ceiling_s="6h"))),
+            ("a repo that does not say whether its boxes wait for its gate on main",
+             dict(roster=rig.roster(repos={
+                 name: {k: v for k, v in repo.items() if k != "gated_main"}
+                 for name, repo in rig.default()["repos"].items()}))),
+            ("a gate on main that is a word", dict(roster=rig.roster(repos={
+                name: dict(repo, gated_main="yes")
+                for name, repo in rig.default()["repos"].items()}))),
+            ("a box with no lane", dict(roster=rig.roster(boxes=[
+                {k: v for k, v in box.items() if k != "lane"} for box in rig.default()["boxes"]]))),
+            ("a lane that is one string", dict(roster=rig.roster(boxes=[
+                dict(box, lane="ssh box status") for box in rig.default()["boxes"]]))),
+            ("a lane found on PATH and not at a path", dict(roster=rig.roster(boxes=[
+                dict(box, lane=["ssh", "box", "status"]) for box in rig.default()["boxes"]]))),
+            ("a lane with an empty word", dict(roster=rig.roster(boxes=[
+                dict(box, lane=[rig.lane, ""]) for box in rig.default()["boxes"]]))),
         ]
         for label, how in cases:
             with self.subTest(label):

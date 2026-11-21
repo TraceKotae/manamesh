@@ -1,5 +1,5 @@
 # hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, and
-# the first three stations of part 2 — of which a run on this box walks two.
+# part 2's four stations — of which a run on this box walks two.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -30,11 +30,15 @@
 # and stops — with the tokens that merge, which no other unit reads. Nothing is merged: a run
 # closes its merge requests and deletes its branches as it ends. The program can do more —
 # merge each commit as it is and close `main`, in its own entry and on both GitLabs
-# (ADR-0102's amendment of 2026-11-18) — and does it where its roster says so; this box's
-# says `gates` (press/roster.nix, `through`), until the part has run whole. `manamesh-press
-# lift`, on root's PATH, is the hand's command that opens `main` again and takes a hold
-# away. The wall's menu goes on saying `not built yet` of part 2: `partUnits` below holds
-# part 1 alone until the part is whole ([[press-stage]]).
+# (ADR-0102's amendment of 2026-11-18), and then read from every box, through the press's
+# lane, that it staged the system msa2 built (the amendment of 2026-11-21) — and does it
+# where its roster says so; this box's says `gates` (press/roster.nix, `through`), until
+# the part has run whole. `manamesh-press`, on root's PATH, is the hand's: `lift` opens
+# `main` again and takes a hold away — with an update staged it reads the boxes first, and
+# marks the update live once each has booted it — and `boxes` asks every box what it
+# booted, staged and applied, and changes nothing. The wall's menu goes on saying `not
+# built yet` of part 2: `partUnits` below holds part 1 alone until the part has run whole
+# ([[press-stage]]).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -72,6 +76,14 @@
 #     handed the same line, from which it asks systemd when a run was due — so the row's
 #     lateness is no number that a change of cadence would leave behind. It ends in UTC, by an
 #     assertion below: report.py's header says what any other reading costs.
+#   * EVERY BOX IS ASKED THROUGH ONE LANE, and its command is made here, once (`laneOf`):
+#     ssh onto the lane's one user with the lane's key at the address this box pins that
+#     box's host key for — so an address the press dials is, by construction, one whose key
+#     is pinned — and, for this box itself, the lane's own status script, started with no
+#     login. That script is estate-lib's (reboot-lane.nix, imported below with the lane NOT
+#     enabled: no user, no key, no door onto msa2), handed the deploy loop's state folder,
+#     so all six boxes answer in one format and the program spells no box, no address and
+#     no key (press/boxes.py).
 #   * A box's view is asked of the one cache every box trusts, under that cache's key alone
 #     (press/prepare.py's header says why msa2's own cache is not in the question). The key is
 #     estate-lib's — the one the boxes' own Nix is set to trust (nix-cache.nix) — resolved
@@ -194,10 +206,64 @@ let
   # nineteen of them.
   firstBuildsS = 45 * 60;
 
+  # PART 2'S READ OF EVERY BOX (press/stage.py, EVERY BOX STAGES; Daniel's calls of
+  # 2026-11-20 and 2026-11-21):
+  #   * Every thirty seconds each box is asked what it staged — the old press's cadence
+  #     down the same lane, whose user lingers on every box for exactly that reason
+  #     (estate-lib's reboot-lane.nix).
+  #   * Twenty-five seconds one ask may take: ssh gives up on a connection after ten, and
+  #     the rest is the box's own answer.
+  #   * Five hours from the merge a box may take to stage, then the press holds at every
+  #     box that has not. The estate's own boxes stage only once main's own gate has
+  #     passed — 16 to 88 minutes for an update — and until the hosts' quiet hours are
+  #     gone a merge whose poke a box dropped is staged when its timer comes round at
+  #     06:00 UTC ([[quiet-hours-removed]]): three hours would hold the press for a box
+  #     that is only waiting.
+  #   * At its SECOND failed try of the update's commit a box that keeps trying holds the
+  #     press (Daniel, 2026-11-20: «the second it is.»): a download that broke fails one
+  #     tick and passes the next, fifteen to thirty minutes later.
+  stagePollS = 30;
+  stageAskS = 25;
+  stageCeilingS = 5 * 60 * 60;
+  stageTries = 2;
+
+  # PART 2'S UNIT lives for as long as its waits add up to — eleven hours (Daniel,
+  # 2026-11-21, told that «about nine» had left out the wait for msa2's build lock): the
+  # lock, the builds of the first round, the gates, the merge and the boxes. Each wait
+  # ends by name before the unit does; a run its unit ends is a failed unit, which pages,
+  # and one it ends after the merge is a hold. msa2's build lock is NOT held that long:
+  # the run ends its own builds at `runCeilingS` from its start — part 1's ceiling, and
+  # the number the cache builder outwaits (the assertion below) — so the three numbers of
+  # the lock keep their order for both parts (press/stage.py, THE BUILDS' BOUND).
+  stageUnitCeilingS = buildWaitS + firstBuildsS + gatesCeilingS + mergeAwayS + stageCeilingS;
+
   # THE LIFT, by its name on root's PATH (`manamesh-press`, below): what a hold in the
   # press's entry says lifts it, and what the wall prints (the design sitting's stills,
-  # 2026-11-15, drew this very line).
+  # 2026-11-15, drew this very line). And the command a hand asks every box with.
   liftCommand = "manamesh-press lift";
+  boxesCommand = "manamesh-press boxes";
+
+  # THE LANE ONTO A BOX (the header): the command that asks it for its status. The address
+  # is the one this box pins the other's host key for (`programs.ssh.knownHosts.<box>-mesh`
+  # — hosts/msa2/backups.nix for nas, forgebee and wallbee, update-press.nix for kopia and
+  # nixci), so no address is typed here and none is dialled without a pinned key; an
+  # assertion below refuses a box with no such pin. Only the lane's key is offered, to a
+  # host whose key must match, with no question asked of anyone.
+  laneKey = config.sops.secrets.reboot_trigger_key.path;
+  pinOf = name: config.programs.ssh.knownHosts."${name}-mesh" or null;
+  laneOf = name:
+    if name == config.networking.hostName
+    then [ "${config.manamesh.rebootTrigger.scripts.status}" ]
+    else [
+      "${pkgs.openssh}/bin/ssh"
+      "-o" "BatchMode=yes"
+      "-o" "StrictHostKeyChecking=yes"
+      "-o" "IdentitiesOnly=yes"
+      "-o" "ConnectTimeout=10"
+      "-i" laneKey
+      "reboottrigger@${builtins.head (pinOf name).hostNames}"
+      "status"
+    ];
 
   # A repo's GitLab, read off its address: `https://<host>/<group>/<project>.git` is asked
   # at `https://<host>/api/v4` about the project `<group>/<project>`. null for an address of
@@ -210,7 +276,7 @@ let
     };
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v7";
+    schema = "press-roster/v8";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -219,6 +285,8 @@ let
     fetch_wait_s = fetchWaitS;
     build_lock = config.manamesh.nixcache.buildLock;
     build_wait_s = buildWaitS;
+    # Where a run of part 2 ends its own builds, counted from its start (`stageUnitCeilingS`).
+    build_ceiling_s = runCeilingS;
     # What a run writes into the commit it makes for each repo, and how it treats an input
     # that is read from two places (`pressNote` and `copyWaitS`, above; press/roster.nix).
     marker = config.manamesh.deployPull.pressStageMarker;
@@ -247,6 +315,14 @@ let
       away_s = mergeAwayS;
       lift = liftCommand;
     };
+    # Part 2's read of every box (`stagePollS`, above).
+    stage = {
+      poll_s = stagePollS;
+      ask_s = stageAskS;
+      ceiling_s = stageCeilingS;
+      tries = stageTries;
+      boxes = boxesCommand;
+    };
     repos = lib.mapAttrs
       (_: r: {
         inherit (r) url;
@@ -258,6 +334,8 @@ let
         inherit (gitlabOf r.url) api project;
         merge_token_file = secretPath r.merge_token;
         open = { inherit (r.open) push merge; };
+        # Whether its boxes take a merge only once its own gate has passed on `main`.
+        gated_main = r.gated_main or false;
       })
       roster.repos;
     boxes = map
@@ -266,6 +344,8 @@ let
         attr = b.attr or "nixosConfigurations.${b.name}.config.system.build.toplevel";
         # The box whose store this is takes nothing from it, so it has no view to read.
         own_store = b.name == config.networking.hostName;
+        # The command that asks it what it booted, staged and applied (`laneOf`).
+        lane = laneOf b.name;
       })
       roster.boxes;
   });
@@ -338,8 +418,8 @@ let
   # for `alive` — so no two of them can come to read the status differently. Part 1's also
   # imports the walk's, the stations it goes through; part 2's imports all three — what the
   # two parts do alike is written once, in part 1's (press/stage.py's header says what) —
-  # and gitlab.py, what the press says to a GitLab, which imports nothing of the folder and
-  # whose suite is part 2's; the feed's imports nothing of the
+  # and gitlab.py, what the press says to a GitLab, and boxes.py, what it asks a box, which
+  # import nothing of the folder and whose suite is part 2's; the feed's imports nothing of the
   # folder, and is handed out as a file by itself (flake.nix, update-control's suite). Each suite runs
   # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
   # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
@@ -358,12 +438,14 @@ let
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/stage.py} $out/lib/press/stage.py
       cp ${./press/gitlab.py} $out/lib/press/gitlab.py
+      cp ${./press/boxes.py} $out/lib/press/boxes.py
       cp ${./press/report.py} $out/lib/press/report.py
       cp ${./press/pins.py} $out/lib/press/pins.py
       cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
       cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
-        $out/lib/press/stage.py $out/lib/press/gitlab.py $out/lib/press/report.py $out/lib/press/pins.py \
+        $out/lib/press/stage.py $out/lib/press/gitlab.py $out/lib/press/boxes.py \
+        $out/lib/press/report.py $out/lib/press/pins.py \
         $out/lib/press/image-paths.nix $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
@@ -402,31 +484,48 @@ let
         --prefix PATH : ${lib.makeBinPath pinsTools}
     '';
 
-  # THE LIFT, and whatever else a hand says to the press by name: `manamesh-press lift` opens
-  # `main` again on every repo's GitLab and in the press's entry, and takes a hold away
-  # (press/stage.py, THE LIFT). A command and no unit: a hand that lifts reads what it did
-  # where it typed it, and its exit — 0 when `main` is open everywhere. What it says goes
-  # to the journal too, under its own name, so that a lift is on record
-  # (`journalctl -t manamesh-press`). A hold fails part 2's unit, which is what keeps
-  # hosts_msa2 red for as long as it stands: a lift that went through clears that.
+  # WHAT A HAND SAYS TO THE PRESS BY NAME. `manamesh-press lift` opens `main` again on every
+  # repo's GitLab and in the press's entry, and takes a hold away; with an update staged it
+  # reads the six boxes first and marks the update live once each has booted it, and
+  # `--anyway` opens `main` all the same and marks nothing live (press/stage.py, THE LIFT).
+  # `manamesh-press boxes` asks every box what it booted, staged and applied, and changes
+  # nothing (WHAT EVERY BOX SAYS). Commands and no units: a hand reads what they did where
+  # it typed them, and their exit — a lift's 0 when `main` is open everywhere, a read's 0
+  # when every box was read. What a lift says goes to the journal too, under its own name,
+  # so that a lift is on record (`journalctl -t manamesh-press`); a read of the boxes is no
+  # event, and is not. A hold fails part 2's unit, which is what keeps hosts_msa2 red for
+  # as long as it stands: a lift that went through clears that.
   manamesh-press = pkgs.writeShellApplication {
     name = "manamesh-press";
     runtimeInputs = [ press-prepare config.systemd.package pkgs.coreutils ];
     text = ''
-      if [ "$#" -ne 1 ] || [ "$1" != lift ]; then
-        echo "usage: manamesh-press lift — open main again on every repo of the press, and lift a hold" >&2
+      usage() {
+        {
+          echo "usage: manamesh-press lift [--anyway] — open main again on every repo of the press, and lift a hold;"
+          echo "                                         with an update staged, only once every box has booted it — or anyway"
+          echo "       manamesh-press boxes            — what every box booted, staged and applied; changes nothing"
+        } >&2
         exit 2
-      fi
+      }
+      lift() {
+        rc=0
+        press-stage --roster ${rosterFile} "$@" 2>&1 | tee >(systemd-cat -t manamesh-press) || rc=$?
+        if [ "$rc" -eq 0 ]; then
+          systemctl reset-failed 'manamesh-press-stage@*.service' 2>/dev/null || true
+        fi
+        exit "$rc"
+      }
+      [ "$#" -ge 1 ] || usage
       if [ "$(id -u)" -ne 0 ]; then
-        echo "manamesh-press: the press's state and its tokens are root's — run it as root" >&2
+        echo "manamesh-press: the press's state, its tokens and its lane's key are root's — run it as root" >&2
         exit 2
       fi
-      rc=0
-      press-stage --roster ${rosterFile} --lift 2>&1 | tee >(systemd-cat -t manamesh-press) || rc=$?
-      if [ "$rc" -eq 0 ]; then
-        systemctl reset-failed 'manamesh-press-stage@*.service' 2>/dev/null || true
-      fi
-      exit "$rc"
+      case "$*" in
+        boxes) exec press-stage --roster ${rosterFile} --boxes ;;
+        lift) lift --lift ;;
+        "lift --anyway") lift --lift --anyway ;;
+        *) usage ;;
+      esac
     '';
   };
 
@@ -445,6 +544,11 @@ let
   '';
 in
 {
+  # The lane's status script, for this box's own answer (the header; `laneOf`). The module
+  # is estate-lib's whole lane, and it is NOT enabled here: msa2 gets no lane's user and no
+  # key onto itself, only the script the other five boxes answer with.
+  imports = [ "${estate-lib}/reboot-lane.nix" ];
+
   options.manamesh.press.enable = lib.mkEnableOption ''
     the rebuilt press (ADR-0102), as far as it is built: part 1's run, on its schedule and by
     hand, which decides what an update moves — every flake input once, every pin by the old
@@ -455,9 +559,10 @@ in
     feed; and part 2 as far as its roster lets a run walk, started by hand: it takes a
     prepared update, puts its moves onto each repo's main as it stands, builds the six
     systems once more, opens a merge request in each of the four repos and reads their
-    gates, with nothing merged — the merge and the closing of main are built and stay
-    behind the roster's `through` — and `manamesh-press lift`, the hand's command that
-    opens main again
+    gates, with nothing merged — the merge, the closing of main and the read of every box's
+    stage are built and stay behind the roster's `through` — and `manamesh-press`, the
+    hand's command that opens main again (`lift`) and asks every box what it staged
+    (`boxes`)
   '';
 
   # The press's entry on the hub's feed (press/feed.py), by its path: hoststats, which relays
@@ -547,7 +652,8 @@ in
         assertion = buildWaitS < runCeilingS && runCeilingS < config.manamesh.nixcache.buildLockWaitS;
         message = ''
           hosts/msa2/press.nix: the three numbers of msa2's build lock are out of order. A run
-          waits ${toString buildWaitS} s for the lock, its unit ends it after ${toString runCeilingS} s, and the cache
+          waits ${toString buildWaitS} s for the lock, its unit ends it after ${toString runCeilingS} s — part 1's; a
+          run of part 2 ends its own builds then, by the program — and the cache
           builder waits ${toString config.manamesh.nixcache.buildLockWaitS} s for a run (hosts/msa2/nixcache.nix, `buildLockWaitS`).
           They must rise in that order: a run that could wait as long as it may live would be
           ended by its unit while waiting — a failed unit, which pages — and a builder that
@@ -567,10 +673,31 @@ in
         message = ''
           hosts/msa2/press.nix: a run of part 2 waits ${toString buildWaitS} s for msa2's build lock, then
           ${toString gatesCeilingS} s for its gates and ${toString mergeAwayS} s at its merge for a GitLab that does not answer,
-          and its unit ends it after ${toString runCeilingS} s. The three and ${toString firstBuildsS} s for the builds must
-          fit into that: a run its unit ends is a failed unit, which pages — and one it ends
-          under its merge is a hold — where a wait that ran out ends the run by name.
+          and ends its own builds ${toString runCeilingS} s after its start. The three and ${toString firstBuildsS} s for the
+          builds must fit into that: every build of a run happens before its merge, and a
+          run whose builds its own bound ends is an update not taken that was healthy.
         '';
+      }
+      {
+        # Each box the press asks over ssh has its host key pinned on this box, under one
+        # address: that address is the one the lane dials (`laneOf`).
+        assertion = lib.all
+          (b: b.name == config.networking.hostName
+            || (pinOf b.name != null && builtins.length (pinOf b.name).hostNames == 1))
+          roster.boxes;
+        message = ''
+          hosts/msa2/press.nix: a box of the press's roster has no host key pinned on this box
+          as `programs.ssh.knownHosts.<box>-mesh` with exactly one address. The press asks
+          each box through its lane at that address, and dials none whose key it cannot
+          check: pin the box's key (hosts/msa2/backups.nix has nas's, forgebee's and
+          wallbee's; update-press.nix kopia's and nixci's).
+        '';
+      }
+      {
+        # The lane's key is what update-press.nix declares; without it the roster names a
+        # path nothing renders.
+        assertion = config.sops.secrets ? reboot_trigger_key;
+        message = "hosts/msa2/press.nix: the press's lane has no key on this host — `reboot_trigger_key` (update-press.nix) is not declared.";
       }
       {
         # The pins' program runs the old press's rules as they are. Their self-test runs
@@ -645,6 +772,11 @@ in
     # which msa2 did not have (read 2026-11-15: `jq: command not found`).
     environment.systemPackages = [ press-prepare manamesh-press pkgs.jq ];
 
+    # What the lane's status script reads on THIS box (`laneOf`; the module is imported above
+    # and stays disabled): the deploy loop's state folder, as on nas and kopia. msa2 has no
+    # ZFS pool, so the script's last line says `pool=none`.
+    manamesh.rebootTrigger.stateDir = "${config.manamesh.deployPull.workDir}/state";
+
     # Where the press stands, seeded once (`standsSeed`, above): `C` copies only where no
     # file is. The folder is the unit's StateDirectory and is named here too, so that a box
     # set up anew has it before the seed is copied in.
@@ -682,7 +814,7 @@ in
       };
     };
 
-    # Part 2, as far as this box's roster lets a run walk: its first two stations
+    # Part 2, as far as this box's roster lets a run walk: its first two stations of four
     # (press/stage.py; press/roster.nix, `through`). A template,
     # whose instance names the update — the run that prepared it, or `newest` (the header
     # says why a template). No timer and no button start it: `partUnits` above holds part 1
@@ -692,7 +824,7 @@ in
     # build on this box, taken by reference: the same caps, the same ceiling and the same one
     # build lock, under which the two parts and the cache builder take turns.
     systemd.services."manamesh-press-stage@" = {
-      description = "The press's part 2, as far as its roster lets it walk: take the prepared update %i, put its moves onto each repo's main as it stands, build every box's system from it, open a merge request in every repo and read their gates — nothing is merged while the roster says `${roster.through}` (ADR-0102)";
+      description = "The press's part 2, as far as its roster lets it walk: take the prepared update %i, put its moves onto each repo's main as it stands, build every box's system from it, open a merge request in every repo and read their gates; past them, merge, close main and read every box's stage — this roster has a run stop after `${roster.through}` (ADR-0102)";
       # A landing that changes this unit must not end a run that is building (part 1's rule).
       restartIfChanged = false;
       after = [ "network-online.target" ];
@@ -702,7 +834,9 @@ in
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-stage --roster ${rosterFile} --update %i";
         StateDirectory = stateName;
-        TimeoutStartSec = "${toString runCeilingS}s";
+        # Every wait of a run, added up (`stageUnitCeilingS`, above): the wait for the boxes
+        # is in it, and the run's builds are bounded by the program, not by this.
+        TimeoutStartSec = "${toString stageUnitCeilingS}s";
         # A run that is stopped tidies the repos behind it before it ends — a pipeline
         # cancelled, a merge request closed and a branch deleted in each of the four, six
         # seconds a call at most (press/stage.py, `LEAVE_TIMEOUT_S`) — after its build has

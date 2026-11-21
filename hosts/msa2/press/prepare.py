@@ -220,7 +220,7 @@ import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 SCHEMA = "press-prepared/v7"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v7"
+ROSTER_SCHEMA = "press-roster/v8"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
 # file, is the home of both).
 PINS_PLAN_SCHEMA = "press-pins-plan/v2"
@@ -259,8 +259,9 @@ PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]
 UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
-               "build_lock", "build_wait_s", "marker", "committer", "copies", "copy_wait_s",
-               "copy_poll_s", "pins", "upstream", "gates", "through", "merge", "repos", "boxes"}
+               "build_lock", "build_wait_s", "build_ceiling_s", "marker", "committer", "copies",
+               "copy_wait_s", "copy_poll_s", "pins", "upstream", "gates", "through", "merge",
+               "stage", "repos", "boxes"}
 # Part 2's wait for the gates (stage.py; this program reads none of it): the branch it pushes
 # in every repo, how often it reads a gate, how long nothing may run or change, how long a
 # run may wait in all, and how often an update is taken before a `main` that keeps moving
@@ -269,12 +270,18 @@ GATES_KEYS = {"branch", "poll_s", "quiet_s", "ceiling_s", "rounds"}
 # How far a run of part 2 walks on this roster (stage.py; this program reads none of it): the
 # station it stops after. The stations part 2 is built to stop after, in their order — the
 # roster msa2 renders says `gates` until the part has run whole on the estate's own repos
-# ([[press-stage]]), and a drill's says `merge`.
-THROUGH = ("gates", "merge")
+# ([[press-stage]]); a drill's says `merge`, or `stage`, the part's last: every box read as
+# staged.
+THROUGH = ("gates", "merge", "stage")
 # Part 2's merge (stage.py): how long, in all, it waits for a GitLab that does not answer
 # between its first call and its last, and the command a hand opens `main` with again — the
 # module's to name, and what a hold says lifts it.
 MERGE_KEYS = {"away_s", "lift"}
+# Part 2's read of every box (stage.py, boxes.py; this program reads none of it): how often
+# each box is asked, how long one ask may take, how long from the merge a box may take to
+# stage, at which failed try of the update's commit a box that keeps trying holds the
+# press, and the command a hand asks every box with — the module's to name, as the lift is.
+STAGE_KEYS = {"poll_s", "ask_s", "ceiling_s", "tries", "boxes"}
 # What the roster declares for a repo's `main` while it is open, as its GitLab's rule has
 # it: who may push, who may merge — GitLab's levels, 0 for no one, 30 for Developers, 40 for
 # Maintainers. The press's own token is a Maintainer, so an open `main` lets one merge.
@@ -290,11 +297,15 @@ AS_KEYS = {"repo", "path"}
 SUBJECT_MAX = 255
 UPSTREAM_KEYS = {"url", "public_key"}
 # A repo: where it is read (`url`, `branch`, with the read-only pair) and, for part 2, how
-# its GitLab is asked — `api`, `project` — the file of the token that merges there, and the
-# rule its `main` has there while it is open (`open`).
+# its GitLab is asked — `api`, `project` — the file of the token that merges there, the
+# rule its `main` has there while it is open (`open`), and whether its boxes take a merge
+# only once the repo's own gate has passed on `main` (`gated_main`: the estate's own repo,
+# whose gate moves the branch its boxes read).
 REPO_KEYS = {"url", "branch", "token_user_file", "token_file", "api", "project",
-             "merge_token_file", "open"}
-BOX_KEYS = {"name", "repo", "attr", "own_store"}
+             "merge_token_file", "open", "gated_main"}
+# A box: its name, its repo, what is built for it, whether it is the store itself — and, for
+# part 2, `lane`: the command that asks it what it booted, staged and applied (boxes.py).
+BOX_KEYS = {"name", "repo", "attr", "own_store", "lane"}
 
 # What a view's record names of the paths left for the internet; the count is beside it.
 LEFT_NAMED = 20
@@ -402,7 +413,7 @@ def load_roster(path):
     if not (isinstance(upstream["public_key"], str) and PUBLIC_KEY_RE.match(upstream["public_key"])):
         raise Refusal("upstream names no public key")
     for key, least in (("keep_days", 1), ("cores", 1), ("fetch_retries", 0), ("fetch_wait_s", 0),
-                       ("build_wait_s", 0)):
+                       ("build_wait_s", 0), ("build_ceiling_s", 1)):
         if not _is_int(roster[key], least):
             raise Refusal("%s is not a whole number of at least %d" % (key, least))
     if not (isinstance(roster["build_lock"], str) and STATE_RE.match(roster["build_lock"])):
@@ -450,6 +461,15 @@ def load_roster(path):
     if not (isinstance(merge["lift"], str) and LINE_RE.match(merge["lift"])
             and merge["lift"] == merge["lift"].strip()):
         raise Refusal("merge.lift is not one line a hand can type")
+    stage = roster["stage"]
+    if not isinstance(stage, dict) or set(stage) != STAGE_KEYS:
+        raise Refusal("stage is not {%s}" % ", ".join(sorted(STAGE_KEYS)))
+    for key, least in (("poll_s", 0), ("ask_s", 1), ("ceiling_s", 0), ("tries", 1)):
+        if not _is_int(stage[key], least):
+            raise Refusal("stage.%s is not a whole number of at least %d" % (key, least))
+    if not (isinstance(stage["boxes"], str) and LINE_RE.match(stage["boxes"])
+            and stage["boxes"] == stage["boxes"].strip()):
+        raise Refusal("stage.boxes is not one line a hand can type")
     repos, boxes = roster["repos"], roster["boxes"]
     if not isinstance(repos, dict) or not repos:
         raise Refusal("the roster names no repo")
@@ -478,6 +498,8 @@ def load_roster(path):
                           "to its main and who may merge into it while it is open, as GitLab's "
                           "levels" % (name, "/".join(str(n) for n in OPEN_PUSH),
                                       "/".join(str(n) for n in OPEN_MERGE)))
+        if not isinstance(repo["gated_main"], bool):
+            raise Refusal("repo %s: gated_main is neither true nor false" % name)
     if not isinstance(boxes, list) or not boxes:
         raise Refusal("the roster names no box")
     seen = set()
@@ -496,6 +518,12 @@ def load_roster(path):
             raise Refusal("box %s names no flake attribute this program can build" % box["name"])
         if not isinstance(box["own_store"], bool):
             raise Refusal("box %s: own_store is neither true nor false" % box["name"])
+        lane = box["lane"]
+        if not (isinstance(lane, list) and lane and all(isinstance(word, str) and word
+                                                       for word in lane)
+                and os.path.isabs(lane[0])):
+            raise Refusal("box %s names no lane to ask it through: its command is a list of "
+                          "words, the first an absolute path" % box["name"])
     pins = roster["pins"]
     if not isinstance(pins, dict) or set(pins) != PINS_KEYS:
         raise Refusal("pins is not {%s}" % ", ".join(sorted(PINS_KEYS)))

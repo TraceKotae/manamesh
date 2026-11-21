@@ -1,36 +1,42 @@
 #!/usr/bin/env python3
-"""press-stage — the press's part 2 (ADR-0102), as far as it is built: its first three
-stations, `take`, `gates` and `merge`. msa2 takes a prepared update — the newest, or the
-one a hand names — reads each repo's `main` as it stands now, puts the update's moves onto
-it where it has moved since and builds every box's system from the result once more. Then
-it pushes each repo's commit to a branch of the press's own, opens a merge request in every
-repo and waits for their gates. Where its roster lets it go on, it merges each commit as it
-is and closes `main`; where the roster has it stop after the gates — msa2's own does —
-nothing is merged, and no box is touched.
+"""press-stage — the press's part 2 (ADR-0102): its four stations, `take`, `gates`, `merge`
+and every box's stage. msa2 takes a prepared update — the newest, or the one a hand names —
+reads each repo's `main` as it stands now, puts the update's moves onto it where it has
+moved since and builds every box's system from the result once more. Then it pushes each
+repo's commit to a branch of the press's own, opens a merge request in every repo and waits
+for their gates. Where its roster lets it go on, it merges each commit as it is and closes
+`main`, and then reads from every box that the system msa2 built is the one staged there;
+where the roster has it stop after the gates — msa2's own does — nothing is merged, and no
+box is touched.
 
     press-stage --roster FILE --update RUN|newest
-    press-stage --roster FILE --lift
+    press-stage --roster FILE --lift [--anyway]
+    press-stage --roster FILE --boxes
 
 FILE is the roster part 1 is handed (hosts/msa2/press.nix): the same repos, boxes, state
 folder and build lock, and for each repo its GitLab, the token that merges there and the
-rule its `main` has while it is open. RUN is the name of the run that prepared the update,
-`20261117T064500Z`; `newest` is the newest run that ended prepared. `--lift` opens `main`
-again, by hand (THE LIFT, below). This program names no repo, no box and no update.
+rule its `main` has while it is open, and for each box the command that asks it what it
+staged. RUN is the name of the run that prepared the update, `20261117T064500Z`; `newest`
+is the newest run that ended prepared. `--lift` opens `main` again, by hand (THE LIFT,
+below), and `--boxes` says what every box booted, staged and applied, and changes nothing
+(WHAT EVERY BOX SAYS, below). This program names no repo, no box and no update.
 
 WHAT IS BUILT, AND WHAT IS NOT. Part 2 is built along its walk, a session a station
-(ADR-0102's amendments of 2026-11-17): take, the gates, the merge, every box's stage. These
-are the first three. A run ends where the third ends at the latest, and so it never ends
-`staged`: its outcome is `not staged`, with `taken`, `gated` and `merged` beside it —
-whether each station made what the next one takes. The wall's menu says `not built yet` of
-part 2 until the part is whole ([[press-stage]]); a run is started by hand (the README, «A
-run of part 2»).
+(ADR-0102's amendments of 2026-11-17): take, the gates, the merge, every box's stage. All
+four are built. A run that walks them all ends `staged`, part 2's product; one that stops
+earlier — by its roster, or by something in its way — ends `not staged`, with `taken`,
+`gated`, `merged` and `staged` beside it: whether each station made what the next one
+takes. The wall's menu says `not built yet` of part 2 until the part has run whole on the
+estate's own repos ([[press-stage]]); a run is started by hand (the README, «A run of part
+2»).
 
-HOW FAR A RUN WALKS is its roster's word, `through`: the station it stops after, `gates` or
-`merge` (Daniel, 2026-11-18). The merge is proven on drill projects, one on each GitLab,
-and not on the estate's repos: from the merge on every box stages, and what reads that is
-not built. So the roster msa2 renders says `gates`, and a start by hand there merges
-nothing; a drill's roster says `merge`. The first real run of the part moves that one line
-([[press-stage]]).
+HOW FAR A RUN WALKS is its roster's word, `through`: the station it stops after — `gates`,
+`merge`, or `stage`, the part whole (Daniel, 2026-11-18). The merge and the read of the
+boxes are proven on drill projects, one on each GitLab, with lanes of the drill's own, and
+not on the estate's repos: from the merge on every box stages, and a stage ends only in a
+reboot. So the roster msa2 renders says `gates`, and a start by hand there merges nothing;
+a drill's roster says `merge` or `stage`. The first real run of the part moves that one
+line ([[press-stage]]).
 
 THE UPDATE IS TAKEN, NEVER DECIDED AGAIN (Daniel, 2026-11-14: «We explicitly use what part
 1 delivered and not more»). A prepared update is one commit per repo, kept in msa2's bare
@@ -136,13 +142,65 @@ that day). With every gate green on a `main` that stood, each repo's commit beco
       landed. A wait that runs out is the station's ending: not merged while nothing is,
       a hold after.
 
+EVERY BOX STAGES (Daniel's calls of 2026-11-17, 2026-11-20 and 2026-11-21, [[pi-consolidation]]
+#43; ADR-0102's amendment of 2026-11-21). After the merge each box learns of it by itself —
+its poke, or its timer — builds its own system and sets it for its next boot. The press
+starts none of that. It reads it:
+    * Every box is asked through the press's lane (boxes.py), all of them at every pass,
+      `stage.poll_s` apart: the five msa2 reaches over ssh, and msa2 itself by the lane's
+      own status script, so all six answer in one format.
+    * A box is held to two things the run's record names: its repo's commit, which is its
+      `main`'s tip since the merge, and the system msa2 built for it from that commit. It
+      counts as staged when it names the commit as staged with that system as its next
+      boot — or names it as applied and booted that system already, which is what a box
+      does that the update changes nothing on. The record says which (`staged`, `running`).
+    * A failure with a name ends the wait AT ONCE, and is a hold: a box that quarantined
+      the commit; one that staged it with another system than msa2 built; one that took
+      it live with no reboot; one whose receipt counts `stage.tries` failed tries of the
+      commit (Daniel: the second) — and a repo's own gate on `main` gone red, where the
+      boxes take a merge only once that gate has passed (`gated_main`: the estate's own
+      repo, whose gate moves the branch its boxes read). Every failure a pass found is
+      named, not the first alone.
+    * A box that could not be asked is UNREAD and asked again, never failed and never
+      staged: a lane that is away, a state file the box could not read. So is a gate on
+      `main` its GitLab would not show.
+    * What bounds the wait is one number, `stage.ceiling_s` from the station's start —
+      right after the last merge. Past it every box that has not staged is where the
+      press holds, each with the last thing it said. A box that never learned of the
+      merge says nothing new, and is found here.
+    * Every ending but the first is a HOLD, as after the first merge: the run ends `held`,
+      the entry names the boxes — or the gate — and the lift, `main` stays closed, the
+      unit fails. What the other boxes staged stays staged.
+    * With every box staged the run ends `staged`: the press's entry says which update is
+      staged, since when and by which run (`staged` in <state>/stands.json), and `main`
+      stays closed until part 3 has taken the update live — or a hand's lift.
+The builds of a run are ended at `build_ceiling_s` from its start, by the program: the
+unit's own ceiling now holds the wait for the boxes too, and msa2's build lock must not be
+held that long (prepare.py, MSA2'S BUILD LOCK; hosts/msa2/press.nix has the numbers).
+
 THE LIFT. `--lift` is a hand's (the module's command for it is the roster's `merge.lift`):
 it opens `main` on every repo's GitLab — the branch's own rule back as the roster declares
-it, then the covering rule off — and, once every one is open, in the press's entry, where
-it also takes a hold away. A repo whose rules the press did not make is left as it is, by
-name, and then nothing is said to be lifted. It runs under the press's one lock, so never
-beside a part. What a lift does NOT do is undo a merge: after a hold the repos that merged
-stay merged, and the record of the run that stopped says which.
+it, then the covering rule off — and, once every one is open, in the press's entry. A repo
+whose rules the press did not make is left as it is, by name, and then nothing is said to
+be lifted. It runs under the press's one lock, so never beside a part. What it finds
+decides what it does (Daniel, 2026-11-20 and 2026-11-21):
+    * A hold: it opens `main` and takes the hold away. What a lift does NOT do is undo a
+      merge or a stage: after a hold the repos that merged stay merged and the boxes that
+      staged stay staged, and the record of the run that stopped says which.
+    * An update staged, and no hold: it reads the six boxes FIRST. When each has booted
+      what it staged (boxes.py, `boot`), it marks the update live — `live` in the entry,
+      `staged` gone — and opens `main`. Otherwise it names the boxes and opens nothing.
+      Given `--anyway` it opens `main` all the same and takes the stage out of the entry,
+      names the boxes, and does not mark the update live: the days since the estate last
+      took an update go on counting. A box that was not rebooted still boots the update at
+      its next reboot.
+    * Neither: every `main` that stands closed is opened, and one that is open is left.
+
+WHAT EVERY BOX SAYS. `--boxes` asks all six through the lane and prints one line each: held
+to the update that is staged — or to the one a hold's run was staging — where there is
+one, and otherwise what the box says of itself. It takes no lock, writes nothing and can
+be asked beside a run. Exit 0 when every box was read, 1 when one was not: a box that
+could not be asked is never shown as fine.
 
 WHAT A RUN LEAVES. One folder per run under <state>/runs-2, named by the run's start in
 UTC — part 1's are under <state>/runs, and neither program lists the other's:
@@ -153,7 +211,7 @@ In each repo's bare copy, refs/taken/<run> keeps the commit the run took for as 
 the run is kept. <state>/status-2.json says where part 2 stands, in part 1's shape, and the
 press's entry on the hub's feed carries the run's walk to the wall (feed.py).
 
-THE RECORD, a `press-stage/v3`:
+THE RECORD, a `press-stage/v4`:
     update    the update that was taken: `run`, the run that prepared it; `asked`, the name
               the start was handed — a run's, or `newest`; when it was `prepared`, and its
               `moves` and `held` as part 1 counted them
@@ -175,19 +233,30 @@ THE RECORD, a `press-stage/v3`:
               ended), `merged` or `refused` — with `merged_reason` and `merged_at`; `tip`,
               its `main` at its home as read back after the merge; `door` — `open`,
               `closed`, `between`, `other` or `unread`, how its `main` stands on its
-              GitLab as this run last read it — with `door_reason`
+              GitLab as this run last read it — with `door_reason`. And where its boxes
+              wait for its own gate on `main` (`gated_main`): `main_gate` — `pending`,
+              `wait`, `green`, `red` or `unread` — with `main_gate_reason` and
+              `main_pipeline`, the pipeline GitLab made for the merged commit there
     boxes.<box>: `system`, what this run built; `prepared_system`, what part 1 built; and
               `same`, whether they are one path. From a commit of part 1's own they must
               be: the same commit gives the same system (measured 2026-11-14), and a box
               whose system is another is `failed`, by name. From a commit made again they
               differ wherever the system holds something a landing changed, and always on
-              the boxes that stamp their commit into their system
+              the boxes that stamp their commit into their system. And of its stage:
+              `stage` — `pending`, `waiting`, `staged`, `running` (it runs the update
+              already), `failed` or `unread` — with `stage_reason`; `said`, the lane's
+              lines as the box last answered them, and `read_at`; `staged_at`, when it
+              first counted as staged
     taken     whether `take` made what the next station takes: every repo's commit, and
               every box's system built from it
     gated     whether `gates` did: every repo's commit pushed and its gate green, on a
               `main` that stood through it. None for a run that never reached the gates
     merged    whether `merge` did: every repo's commit its `main`'s tip. None for a run
               that never reached the merge — every run on a roster that stops at `gates`
+    staged    whether every box staged the update, or runs it already. None for a run that
+              never reached the boxes
+    stage     the wait for the boxes: when it `began`, its `ceiling_s`, the `tries` a box
+              is held at — and `held_at`, where the press was held when it was
     closed    whether `main` is closed, in the press's entry and on every repo's GitLab.
               None for a run that never reached the merge
     through   the station the roster had the run stop after
@@ -207,16 +276,21 @@ THE RECORD, a `press-stage/v3`:
               has under a station is what it did and how long it took, in about 27
               characters: `take` says how many systems it built, `gates` how many are
               green and `merge` how many are merged, and when one is bad the count or the
-              kind first and the names after
+              kind first and the names after. Each box is a station of its own from the
+              merge on, `stage-<box>`: they begin together, and each ends by itself
+    headline  the few words the wall says in place of a station's name while the boxes
+              stage side by side: `3 of 6 staged`
 
 HOW A RUN ENDS — the record's `outcome`:
+    staged       every repo merged, `main` closed, and every box read as staged on the
+                 system msa2 built: part 2's product                               exit 0
     not staged   the ending of a run that ended by itself with the repos as they were,
-                 or with the update merged whole and `main` closed — while the part's
-                 last station is not built. `taken`, `gated` and `merged` say how far it
-                 came, and `why` what stood in the way — or that the run stops there
-                                                                                   exit 0
-    held         it stopped after its first merge with something in the way: a hold is
-                 in the press's entry, `main` stays closed, and a hand lifts it     exit 1
+                 or — on a roster that stops there — with the update merged whole and
+                 `main` closed. `taken`, `gated` and `merged` say how far it came, and
+                 `why` what stood in the way — or that the run stops there         exit 0
+    held         it stopped after its first merge with something in the way — at the
+                 merge, or at a box that did not stage: a hold is in the press's entry,
+                 `main` stays closed, and a hand lifts it                          exit 1
     crashed      the program met something it has no name for                      exit 1
     stopped      it was told to stop (SIGTERM, SIGINT)                             exit 1
     died         it ended without a word: written by the NEXT start
@@ -232,7 +306,8 @@ a failed unit pages through hosts_msa2. A hold is the other thing: the estate is
 between and needs a hand, so it fails the unit and that row is its red — the press writes
 no page of its own yet ([[press-stage]]). Part 2 has no Gatus row (Daniel, 2026-08-18):
 what says how a run ended is its last line, its record and the wall's band, which draws any
-run that did not end `staged` in red for three minutes.
+run that did not end `staged` in red for three minutes — and a hold for as long as it
+stands.
 
 A START THAT IS REFUSED writes no record, starts no run and exits 0 (ADR-0102's amendment
 of 2026-11-14: the refusal is the part's own, at its start, the same for the button, a
@@ -260,29 +335,37 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import boxes  # noqa: E402 — what the press asks a box, and how a box stands to an update
 import feed  # noqa: E402 — the press's lock, part 2's check, and the entry on the hub's feed
 import gitlab  # noqa: E402 — what the press says to a GitLab, and a gate's verdict
 import prepare  # noqa: E402 — what part 1 and this part do alike (the header's last paragraph)
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 PART = 2
-SCHEMA = "press-stage/v3"
+SCHEMA = "press-stage/v4"
 TAG = "[press-stage]"
-USAGE = "usage: press-stage --roster FILE (--update RUN|newest | --lift)"
-# The three stations this program walks, by their names in walk.py's list of part 2.
+USAGE = "usage: press-stage --roster FILE (--update RUN|newest | --lift [--anyway] | --boxes)"
+# The stations this program walks, by their names in walk.py's list of part 2: three of its
+# own, and one for each box — `stage-<box>` — from the merge on. STAGE is the roster's word
+# for a run that walks them all (`through`).
 STATION = "take"
 GATES = "gates"
 MERGE = "merge"
+STAGE = "stage"
 # Where a run's commit is kept in a repo's bare copy for as long as the run is kept.
 REFS = "refs/taken/"
-# How a run that ended by itself ends while the part's last station is not built, and how one
-# ends that stopped after its first merge with something in the way.
+# How a run ends that ended by itself short of the part's product — the repos as they were,
+# or as far as its roster let it walk — and how one ends that stopped after its first merge
+# with something in the way. With every box staged it ends on the product's own word
+# (feed.PRODUCT).
 NOT_STAGED = "not staged"
 HELD = "held"
+STAGED = feed.PRODUCT[PART]
 # A run's one `why` when it made everything its roster let it make: on a roster that has it
 # stop after the gates, and on one that lets it merge.
 STOPS_HERE = ("the update is taken, pushed and gated — every gate is green on a main that stood "
@@ -290,11 +373,13 @@ STOPS_HERE = ("the update is taken, pushed and gated — every gate is green on 
               "requests closed. The merge is proven on the drill projects and not on these "
               "repos yet")
 MERGED_STOPS_HERE = ("the update is merged — each repo's commit is its main's tip — and main is "
-                     "closed, in the press's entry and on each repo's GitLab; the run stops "
-                     "after `merge`: reading every box's stage is not built yet. main stays "
+                     "closed, in the press's entry and on each repo's GitLab; this roster has "
+                     "a run stop after `merge`, so the boxes' stage was not read. main stays "
                      "closed until a hand opens it, on msa2: %s")
-# The hold a run leaves when it stops after its first merge: what the wall names it by.
+# The hold a run leaves when it stops after its first merge: what the wall names it by —
+# the merge itself, or the boxes' stage, where a failure names the box.
 HOLD_AT = "the merge"
+HOLD_AT_BOXES = "the boxes' stage"
 # The name a push signs in with. A GitLab takes any name beside a project's access token:
 # the token is the credential.
 PUSH_USER = "update-press"
@@ -306,6 +391,11 @@ LEAVE_TIMEOUT_S = 6
 # How often a merge request's opening is tried: GitLab can answer one that lands a few
 # hundred milliseconds after its branch's push with 400 (the old press, 2026-08-13).
 OPEN_TRIES = 4
+
+# What a box's record says when the run's bound for builds ended its build, or kept it from
+# starting (`run`, THE BUILDS' BOUND).
+BUILDS_OVER = ("the run's %d s for its builds were over: msa2's build lock is not held "
+               "longer than that, and the cache builder waits for it")
 
 # What the shared functions say is said under this program's name.
 prepare.TAG = TAG
@@ -351,13 +441,18 @@ class Odd(Exception):
 
 
 def parse_args(argv):
-    """(the roster's file, the update's name) — or (the roster's file, None) for `--lift`."""
-    if len(argv) == 3 and argv[0] == "--roster" and argv[2] == "--lift":
-        return argv[1], None
-    if len(argv) != 4 or argv[0] != "--roster" or argv[2] != "--update":
-        raise Refusal("it takes --roster FILE and then --update RUN|newest or --lift, and "
-                      "nothing else, not: %s" % (" ".join(argv) or "(no argument)"))
-    return argv[1], argv[3]
+    """(the roster's file, what is asked, its word): (`update`, the update's name), (`lift`,
+    whether `--anyway` came with it) or (`boxes`, None)."""
+    if len(argv) >= 3 and argv[0] == "--roster":
+        rest = argv[2:]
+        if rest == ["--lift"] or rest == ["--lift", "--anyway"]:
+            return argv[1], "lift", len(rest) == 2
+        if rest == ["--boxes"]:
+            return argv[1], "boxes", None
+        if len(rest) == 2 and rest[0] == "--update":
+            return argv[1], "update", rest[1]
+    raise Refusal("it takes --roster FILE and then --update RUN|newest, --lift [--anyway] or "
+                  "--boxes, and nothing else, not: %s" % (" ".join(argv) or "(no argument)"))
 
 
 # ---------------------------------------------------------------- git, in a bare copy
@@ -535,7 +630,7 @@ def write_status(state, process=None):
     name. `process` is the caller's own name while its run is in flight. A record that
     cannot be read is `unread` by name and counts as the newest and as ended."""
     runs_dir = feed.runs_path(state, PART)
-    newest = finished = staged = acts = detail = None
+    newest = finished = staged = acts = detail = headline = None
     for run_id in sorted(os.listdir(runs_dir)):
         path = os.path.join(runs_dir, run_id, "record.json")
         if not prepare.ID_RE.match(run_id) or not os.path.exists(path):
@@ -546,7 +641,7 @@ def write_status(state, process=None):
             continue  # shaped like a run's name and no moment in time: not a run either
         entry = {"id": run_id, "started": started, "ended": None, "outcome": "unread",
                  "why": [], "update": None}
-        acts = detail = None
+        acts = detail = headline = None
         try:
             with open(path) as f:
                 rec = json.load(f)
@@ -555,11 +650,15 @@ def write_status(state, process=None):
                 raise ValueError("it names no outcome this program wrote")
             update = rec.get("update") if isinstance(rec.get("update"), dict) else {}
             # When each of the three products of the update this run carries was made: the
-            # first is part 1's, the second this part's once it is whole, the third part 3's.
+            # first is part 1's, the second this part's — the moment a run ended with every
+            # box staged — and the third part 3's.
             entry.update(outcome=outcome, why=[clip(line) for line in why], ended=rec.get("ended"),
-                         update={"prepared": update.get("prepared"), "staged": None, "live": None})
+                         update={"prepared": update.get("prepared"),
+                                 "staged": rec.get("ended") if outcome == STAGED else None,
+                                 "live": None})
             acts = prepare.walk_of(rec)
             detail = rec.get("detail") if isinstance(rec.get("detail"), str) else None
+            headline = rec.get("headline") if isinstance(rec.get("headline"), str) else None
         except (OSError, ValueError, AttributeError) as e:
             entry["why"] = ["its record was not read: %s" % clip(e, 200)]
         newest = entry
@@ -574,6 +673,10 @@ def write_status(state, process=None):
               "walk": ({"run": newest["id"], "point": walk.point(acts), "acts": acts,
                         "detail": detail}
                        if newest is not None and acts is not None else None)}
+    if status["walk"] is not None and headline is not None:
+        # The few words in place of a station's name, where the run has them: while the
+        # boxes stage side by side, and for as long as a hold shows that walk.
+        status["walk"]["headline"] = headline
     tmp = feed.status_path(state, PART) + ".tmp"
     with open(tmp, "w") as f:
         json.dump(status, f, indent=1)
@@ -644,10 +747,12 @@ def fits(roster, prepared):
     return None
 
 
-def take(roster, state, run_id, run_dir, rec, child, moved):
+def take(roster, state, run_id, run_dir, rec, child, moved, cut):
     """The station: read every repo's `main`, take each repo's commit — part 1's own, or
     the same moves on today's tip — and build every box's system from it. Returns why the
-    update was not taken, a line each; nothing, when it was."""
+    update was not taken, a line each; nothing, when it was. `cut` says when the run's
+    bound for builds was reached (`run`, THE BUILDS' BOUND): a build that was ended by it
+    says so, and none is started after it."""
     boxes = roster["boxes"]
     moved(walk.begin(rec["walk"], STATION, time.time(), doing="reading the repos", n=len(boxes)))
     mirrors = {}
@@ -714,6 +819,13 @@ def take(roster, state, run_id, run_dir, rec, child, moved):
     for box in boxes:
         name = box["name"]
         entry, repo = rec["boxes"][name], rec["repos"][box["repo"]]
+        if cut["at"] is not None:
+            # The bound was reached under an earlier build, or while the run waited: this
+            # box's build is not started, and msa2's build lock is given back.
+            entry.update(state="failed", reason=BUILDS_OVER % roster["build_ceiling_s"])
+            say("%s: not built — %s" % (name, entry["reason"]))
+            why.append("%s: not built — %s" % (name, entry["reason"]))
+            continue
         entry["state"] = "building"
         moved(walk.count(rec["walk"], STATION,
                          sum(1 for other in rec["boxes"].values() if other["state"] == "built"),
@@ -723,6 +835,9 @@ def take(roster, state, run_id, run_dir, rec, child, moved):
         system, reason = prepare.build_box(run_dir, box, mirrors[box["repo"]], repo["commit"],
                                            roster["cores"], child)
         entry["seconds"] = int(time.monotonic() - began)
+        if not system and cut["at"] is not None:
+            reason = "its build was ended after %d s — %s" % (
+                entry["seconds"], BUILDS_OVER % roster["build_ceiling_s"])
         if not system:
             entry.update(state="failed", reason=clip(reason))
             say("%s: will not build — %s" % (name, entry["reason"]))
@@ -1497,25 +1612,252 @@ def past_the_merge(rec):
     return rec["entry"] == "closed"
 
 
-def write_hold(roster, state, rec, why):
+def write_hold(roster, state, rec, why, where=HOLD_AT):
     """The hold a run leaves in the press's entry when it stopped after its first merge
-    (feed.py, WHERE THE PRESS STANDS): where, since when, why, the command that lifts it,
-    and the run itself in the entry's own shape, which the wall's band draws for as long as
-    the hold stands. `main` stays closed there. Written after the run's last status, so the
-    run it carries is the run as it ended."""
+    (feed.py, WHERE THE PRESS STANDS): where — the merge, the boxes' stage, or the boxes
+    that did not stage, by name — since when, why, the command that lifts it, and the run
+    itself in the entry's own shape, which the wall's band draws for as long as the hold
+    stands. `main` stays closed there. Written after the run's last status, so the run it
+    carries is the run as it ended."""
     status = feed.read_status(feed.status_path(state, PART), what="part 2's status")
     feed.write_stands(state, main="closed", hold={
-        "box": HOLD_AT, "at": rec["ended"], "why": clip("; ".join(why), 300),
+        "box": where, "at": rec["ended"], "why": clip("; ".join(why), 300),
         "lift": roster["merge"]["lift"], "run": feed.run_of(PART, status)})
+
+
+# ---------------------------------------------------------------- every box's stage
+
+def box_station(name):
+    """A box's own station in part 2's walk (walk.py)."""
+    return "stage-" + name
+
+
+def gated(roster):
+    """The repos whose boxes take a merge only once the repo's own gate has passed on its
+    `main`, in the press's order."""
+    return [name for name in order(roster) if roster["repos"][name]["gated_main"]]
+
+
+def span(seconds):
+    """A wait in a sentence."""
+    seconds = int(seconds)
+    if seconds >= 3600 and seconds % 3600 == 0:
+        return "%d h" % (seconds // 3600)
+    if seconds >= 120:
+        return "%d min" % (seconds // 60)
+    return "%d s" % seconds
+
+
+def main_gate(repo, commit):
+    """One read of a repo's own gate on its `main` for the commit this run merged there
+    (gitlab.py, A BRANCH'S OWN GATE): (`green` | `red` | `wait` | `unread`, the words for
+    it, the pipeline or None). A GitLab that does not answer, or will not show it, is
+    unread: nothing was read, and the boxes are asked all the same."""
+    try:
+        found = gitlab.branch_pipelines(repo, commit)
+        pipe = found[0] if found else None
+        # Its jobs say a gate is red while the pipeline still runs, and name what failed.
+        its_jobs = (gitlab.jobs(repo, pipe["id"])
+                    if pipe is not None and pipe.get("status") != "success" else None)
+        how, words = gitlab.branch_verdict(pipe, its_jobs)
+    except gitlab.Away as e:
+        return "unread", clip(e, 200), None
+    except gitlab.Refused as e:
+        return "unread", clip(refusal(e, "would not show it"), 200), None
+    return how, words, ({"id": pipe["id"], "url": pipe.get("web_url"), "status": pipe.get("status")}
+                        if pipe is not None else None)
+
+
+def stage_boxes(roster, state, run_id, run_dir, rec, moved):
+    """The station (the header, EVERY BOX STAGES): read from every box that it staged the
+    update this run merged. Returns (how it ended, why, where): (`staged`, nothing, None);
+    or (`held`, a line each, what the press is held at — the boxes, or a repo's gate)."""
+    conf, repos = roster["stage"], roster["repos"]
+    lanes = {box["name"]: box for box in roster["boxes"]}
+    names = list(lanes)
+    waits = gated(roster)
+    until = time.monotonic() + conf["ceiling_s"]
+    said = set()
+    rec["stage"] = {"began": iso(now()), "ceiling_s": conf["ceiling_s"], "tries": conf["tries"],
+                    "held_at": None}
+
+    def staged():
+        return [name for name in names
+                if rec["boxes"][name]["stage"] in (boxes.STAGED, boxes.RUNNING)]
+
+    def left():
+        return [name for name in names if name not in staged()]
+
+    def once(what, words):
+        if what not in said:
+            said.add(what)
+            say(words)
+
+    def seen():
+        """What the passes have read so far, without the moment of the last ask: a pass
+        that heard nothing new writes nothing, and the wall is not redrawn every pass."""
+        return json.dumps([rec["repos"], {name: {key: value for key, value in entry.items()
+                                                 if key != "read_at"}
+                                          for name, entry in rec["boxes"].items()}], sort_keys=True)
+
+    acts = rec["walk"]
+    for name in names:
+        acts = walk.begin(acts, box_station(name), time.time(), doing="waiting for the box")
+    rec["headline"] = "0 of %d staged" % len(names)
+    moved(acts)
+    say("every repo is merged and main is closed: asking the %d boxes what they staged, every "
+        "%d s, for %s at most%s"
+        % (len(names), conf["poll_s"], span(conf["ceiling_s"]),
+           " — the boxes of %s stage once its own gate on %s has passed"
+           % (", ".join(waits), repos[waits[0]]["branch"]) if waits else ""))
+
+    while True:
+        acts, before = rec["walk"], seen()
+        # (what the press is held at, the wall's few words, the sentence), one per failure.
+        failures = []
+        for name in waits:
+            entry = rec["repos"][name]
+            if entry["main_gate"] == "green":
+                continue
+            how, words, pipe = main_gate(repos[name], entry["commit"])
+            entry.update(main_gate=how, main_gate_reason=words)
+            if pipe is not None:
+                entry["main_pipeline"] = pipe
+            if how == "red":
+                failures.append(("%s's gate on %s" % (name, repos[name]["branch"]), None,
+                                 "%s: its own gate on %s is red for the merged commit — %s%s — so "
+                                 "no box of that repo is handed the update"
+                                 % (name, repos[name]["branch"], words,
+                                    ": %s" % pipe["url"] if pipe and pipe.get("url") else "")))
+            elif how == "unread":
+                once("gate:" + name, "%s: its own gate on %s was not read — %s; asked again at "
+                                     "every pass, and the boxes are asked all the same"
+                                     % (name, repos[name]["branch"], words))
+            elif how == "green":
+                say("%s: its own gate on %s passed for the merged commit — %s"
+                    % (name, repos[name]["branch"], words))
+        for name in left():
+            entry, box = rec["boxes"][name], lanes[name]
+            repo = rec["repos"][box["repo"]]
+            try:
+                heard = boxes.ask(box, conf["ask_s"])
+                how, brief, words = boxes.stage(heard, repo["commit"], entry["system"], conf["tries"])
+            except boxes.Unread as e:
+                heard, how, brief, words = None, boxes.UNREAD, "its lane is away", str(e)
+            entry.update(stage=how, stage_brief=brief, stage_reason=clip(words))
+            if heard is not None:
+                entry.update(said={key: heard[key] for key in boxes.FACTS}, read_at=iso(now()))
+            if how in (boxes.STAGED, boxes.RUNNING):
+                entry["staged_at"] = iso(now())
+                acts = walk.end(acts, box_station(name), time.time(), did=brief)
+                say("%s: %s" % (name, words))
+            elif how == boxes.FAILED:
+                failures.append((name, brief, "%s: %s" % (name, words)))
+            elif how == boxes.UNREAD:
+                acts = walk.count(acts, box_station(name), None, doing=brief)
+                once("box:" + name, "%s: unread — %s; asked again at every pass" % (name, words))
+            else:
+                # A box whose repo's own gate has not passed cannot have the update yet.
+                waiting_on_gate = box["repo"] in waits and repo["main_gate"] != "green"
+                acts = walk.count(acts, box_station(name), None,
+                                  doing="waiting for main's gate" if waiting_on_gate else brief)
+        rec["headline"] = "%d of %d staged" % (len(staged()), len(names))
+        if seen() != before or acts != rec["walk"]:
+            moved(acts)
+
+        over = time.monotonic() >= until
+        if failures or (over and left()):
+            red = {name for name in waits if rec["repos"][name]["main_gate"] == "red"}
+            named_ = {where: brief for where, brief, _ in failures if brief is not None}
+            lines = [line for _, _, line in failures]
+            others = []
+            acts = rec["walk"]
+            for name in left():
+                entry = rec["boxes"][name]
+                if name in named_:
+                    acts = walk.fail(acts, box_station(name), time.time(), named_[name])
+                elif lanes[name]["repo"] in red:
+                    acts = walk.fail(acts, box_station(name), time.time(), "main's gate red")
+                elif over:
+                    acts = walk.fail(acts, box_station(name), time.time(), "did not stage")
+                    lines.append("%s: did not stage within %s of the merge — %s"
+                                 % (name, span(conf["ceiling_s"]),
+                                    entry["stage_reason"] or "it was never read"))
+                    named_[name] = "did not stage"
+                else:
+                    # Not this box's failure, and not read to its end: it waits again, and
+                    # what it stages by itself from here on stays staged.
+                    acts = walk.wait(acts, box_station(name))
+                    others.append(name)
+            if others:
+                lines.append("not read to their end, since the press held first: %s — what a "
+                             "box stages by itself from here on stays staged"
+                             % ", ".join(others))
+            where = ", ".join([w for w, brief, _ in failures if brief is None]
+                              + [name for name in names if name in named_])
+            rec["stage"]["held_at"] = where
+            moved(acts)
+            return HELD, lines, where
+        if not left():
+            return STAGED, [], None
+        time.sleep(max(0.05, min(conf["poll_s"], until - time.monotonic())))
+
+
+def record_of(state, run_id):
+    """The record of a run of this part, as far as a later read needs it: its repos' commits
+    and its boxes' systems. prepare.Unread when it is not kept, or is no record."""
+    path = os.path.join(feed.runs_path(state, PART), str(run_id), "record.json")
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+    except (OSError, ValueError) as e:
+        raise prepare.Unread("the record of run %s was not read: %s" % (run_id, clip(e, 160)))
+    if not (isinstance(rec, dict) and isinstance(rec.get("repos"), dict)
+            and isinstance(rec.get("boxes"), dict)):
+        raise prepare.Unread("%s is no record of a run of part 2" % path)
+    return rec
+
+
+def expected(roster, rec):
+    """What a run's record holds each box of today's roster to: {box: (commit, system)}.
+    prepare.Unread where the record names no commit or no system for a box the press has."""
+    found = {}
+    for box in roster["boxes"]:
+        name = box["name"]
+        commit = (rec["repos"].get(box["repo"]) or {}).get("commit")
+        system = (rec["boxes"].get(name) or {}).get("system")
+        if not (isinstance(commit, str) and commit and isinstance(system, str) and system):
+            raise prepare.Unread("the record of run %s names no commit and system for %s"
+                                 % (rec.get("id"), name))
+        found[name] = (commit, system)
+    return found
 
 
 # ---------------------------------------------------------------- the lift
 
-def lift(roster, state):
+def booted_boxes(roster, rec, ask_s):
+    """Every box of the roster, held to the update a run's record names, as the lift reads
+    them: [(box, booted | not booted | unread, the words for it)]."""
+    want = expected(roster, rec)
+    rows = []
+    for box in roster["boxes"]:
+        name = box["name"]
+        try:
+            how, words = boxes.boot(boxes.ask(box, ask_s), *want[name])
+        except boxes.Unread as e:
+            how, words = boxes.UNREAD, str(e)
+        rows.append((name, how, words))
+    return rows
+
+
+def lift(roster, state, anyway=False):
     """`--lift` (the header, THE LIFT): open `main` again on every repo's GitLab and, once
-    every one is open, in the press's entry — a hold there goes with it. Exit 0 when `main`
-    is open everywhere and the entry says so; exit 1 when it is not, with what is left, and
-    then the entry is as it was."""
+    every one is open, in the press's entry — a hold there goes with it. With an update
+    staged and no hold, every box is read first: the update is marked live when each has
+    booted it, and otherwise nothing is opened — unless `anyway`, which opens `main`, takes
+    the stage out of the entry and marks nothing live. Exit 0 when `main` is open
+    everywhere and the entry says so; exit 1 when it is not, with what is left, and then
+    the entry is as it was."""
     lock_fd, holder = feed.claim(state)
     if lock_fd is None:
         say("not lifted: %s (%s) — main is opened when no part runs"
@@ -1524,6 +1866,42 @@ def lift(roster, state):
     try:
         os.ftruncate(lock_fd, 0)
         os.pwrite(lock_fd, ("part %d, the lift, pid %d\n" % (PART, os.getpid())).encode(), 0)
+        try:
+            was = feed.read_stands(feed.stands_path(state))
+        except feed.Unread as e:
+            say("not lifted: %s — nothing was opened" % clip(e, 200))
+            return 1
+        hold, staged = was.get("hold"), was.get("staged")
+        # An update is staged and nothing holds: the boxes are read before anything opens.
+        reads_boxes = hold is None and staged is not None
+        live, not_booted = None, []
+        if reads_boxes:
+            update = staged.get("run") or "an update it does not name"
+            try:
+                rows = booted_boxes(roster, record_of(state, staged.get("by")),
+                                    roster["stage"]["ask_s"])
+            except prepare.Unread as e:
+                if not anyway:
+                    say("not lifted: the update of run %s is staged, and what each box was to "
+                        "boot was not read — %s; nothing was opened. To open main without that "
+                        "read: %s --anyway" % (update, clip(e, 200), roster["merge"]["lift"]))
+                    return 1
+                rows = None
+                say("the update of run %s is staged, and what each box was to boot was not "
+                    "read — %s; main is opened all the same, and nothing is marked live"
+                    % (update, clip(e, 200)))
+            if rows is not None:
+                for name, how, words in rows:
+                    say("%s: %s — %s" % (name, how, words))
+                not_booted = [name for name, how, _ in rows if how != boxes.BOOTED]
+                if not_booted and not anyway:
+                    say("not lifted: the update of run %s is staged and has not booted on %s — "
+                        "nothing was opened, and main stays closed. Reboot them "
+                        "(docs/runbook-reboot-round.md) and lift again, or open main all the "
+                        "same: %s --anyway" % (update, ", ".join(not_booted), roster["merge"]["lift"]))
+                    return 1
+                if not not_booted:
+                    live = {"at": iso(now()), "run": staged.get("run"), "by": "the lift, by hand"}
         conf, names = roster["merge"], order(roster)
         until, said, left = time.monotonic() + conf["away_s"], set(), []
         for name in names:
@@ -1539,21 +1917,90 @@ def lift(roster, state):
             say("not lifted: main is not open in %s — the press's entry is left as it was, and "
                 "the hold with it" % ", ".join(left))
             return 1
+        changes = {"main": "open", "hold": None}
+        if reads_boxes:
+            changes["staged"] = None
+            if live is not None:
+                changes["live"] = live
         try:
-            was = feed.read_stands(feed.stands_path(state))
-            feed.write_stands(state, main="open", hold=None)
+            feed.write_stands(state, **changes)
         except (OSError, ValueError, feed.Unread) as e:
             say("not lifted: main is open on each repo's GitLab, and the press's entry was not "
                 "written: %s" % clip(e, 200))
             return 1
-        hold = was.get("hold")
+        if reads_boxes and live is not None:
+            more = (", and the update of run %s is live: every box booted what it staged"
+                    % (staged.get("run") or "?"))
+        elif reads_boxes:
+            more = (", and the update of run %s is no longer staged in the entry — it was NOT "
+                    "marked live%s; a box that was not rebooted still boots it at its next "
+                    "reboot" % (staged.get("run") or "?",
+                                ": not booted on %s" % ", ".join(not_booted) if not_booted else ""))
+        elif isinstance(hold, dict):
+            more = (", and the hold at %s is gone — what a box staged stays staged, and `%s` "
+                    "says what each holds" % (hold.get("box") or "the press",
+                                              roster["stage"]["boxes"]))
+        else:
+            more = ""
         say("lifted: main is open in %s and in the press's entry%s — a merge the press made "
-            "stays merged" % (", ".join(names),
-                              ", and the hold at %s is gone" % (hold.get("box") or "the press")
-                              if isinstance(hold, dict) else ""))
+            "stays merged" % (", ".join(names), more))
         return 0
     finally:
         tell_feed(state, "ended")
+
+
+# ---------------------------------------------------------------- what every box says
+
+def show_boxes(roster, state):
+    """`--boxes` (the header, WHAT EVERY BOX SAYS): ask every box and print a line each —
+    held to the update that is staged, or to the one a hold's run was staging, where the
+    press's entry names one. Read-only, and under no lock. Exit 0 when every box was read,
+    1 when one was not, or when the update to hold them to was named and not read."""
+    code, want, which = 0, None, None
+    try:
+        stands = feed.read_stands(feed.stands_path(state))
+    except feed.Unread as e:
+        stands = {}
+        code = 1
+        print("where the press stands was not read — %s; each box is shown as it is" % clip(e, 200))
+    hold, staged = stands.get("hold"), stands.get("staged")
+    run = None
+    if isinstance(staged, dict):
+        run, which = staged.get("by"), "the update of run %s, staged by run %s" % (
+            staged.get("run"), staged.get("by"))
+    elif isinstance(hold, dict) and isinstance(hold.get("run"), dict) and hold["run"].get("part") == PART:
+        run, which = hold["run"].get("id"), ("the update run %s was staging when the press "
+                                             "was held at %s" % (hold["run"].get("id"), hold.get("box")))
+    if run is not None:
+        try:
+            want = expected(roster, record_of(state, run))
+        except prepare.Unread as e:
+            code = 1
+            print("%s — and what each box was to stage was not read: %s; each box is shown as "
+                  "it is" % (which, clip(e, 200)))
+    if want is not None:
+        print("held to %s:" % which)
+    elif run is None:
+        print("nothing is staged by the press and nothing holds it — each box as it is:")
+    for box in roster["boxes"]:
+        name = box["name"]
+        try:
+            heard = boxes.ask(box, roster["stage"]["ask_s"])
+        except boxes.Unread as e:
+            code = 1
+            print("%-9s unread — %s" % (name, e))
+            continue
+        if want is None:
+            print("%-9s %s" % (name, boxes.stands(heard)))
+            continue
+        commit, system = want[name]
+        how, words = boxes.boot(heard, commit, system)
+        if how != boxes.BOOTED:
+            how, _brief, words = boxes.stage(heard, commit, system, roster["stage"]["tries"])
+        if how == boxes.UNREAD:
+            code = 1
+        print("%-9s %s — %s" % (name, how, words))
+    return code
 
 
 # ---------------------------------------------------------------- a run
@@ -1598,12 +2045,16 @@ def run(roster, state, lock_fd, asked, prepared):
         "schema": SCHEMA, "id": run_id, "started": iso(started), "ended": None,
         "outcome": "running", "why": [],
         # Whether each station made what the next one takes: None until `take` has ended,
-        # for `gated` in a run that never reached the gates, and for `merged` and `closed`
-        # in one that never reached the merge.
+        # for `gated` in a run that never reached the gates, for `merged` and `closed` in
+        # one that never reached the merge, and for `staged` in one that never reached the
+        # boxes.
         "taken": None,
         "gated": None,
         "merged": None,
         "closed": None,
+        "staged": None,
+        # The wait for the boxes, once it has begun (`stage_boxes`).
+        "stage": None,
         # How far this roster lets a run walk, and what the run did to `main` in the
         # press's entry: None, `closed`, or `opened again` when nothing was merged.
         "through": roster["through"],
@@ -1625,13 +2076,19 @@ def run(roster, state, lock_fd, asked, prepared):
                          "gate_s": None, "swept": None, "tidied": None, "tidied_reason": None,
                          "ready": None, "may_merge": None, "merged": "pending",
                          "merged_reason": None,
-                         "merged_at": None, "tip": None, "door": None, "door_reason": None}
+                         "merged_at": None, "tip": None, "door": None, "door_reason": None,
+                         # Its own gate on main, where its boxes wait for it (`gated_main`).
+                         "main_gate": "pending" if repo["gated_main"] else None,
+                         "main_gate_reason": None, "main_pipeline": None}
                   for name, repo in roster["repos"].items()},
         "boxes": {box["name"]: {"repo": box["repo"], "attr": box["attr"], "state": "pending",
                                 "system": None,
                                 "prepared_system": prepared["boxes"][box["name"]]["system"],
                                 "same": None, "seconds": None, "reason": None,
-                                "log": "logs/%s.log" % box["name"]}
+                                "log": "logs/%s.log" % box["name"],
+                                # How it stands to the update, as its lane last said.
+                                "stage": "pending", "stage_brief": None, "stage_reason": None,
+                                "said": None, "read_at": None, "staged_at": None}
                   for box in roster["boxes"]},
         # Which update, by the name a hand starts it with. When it was prepared is the
         # band's own to say, from `update.prepared` in the status.
@@ -1639,13 +2096,32 @@ def run(roster, state, lock_fd, asked, prepared):
             prepared["id"],
             ": %s%s" % (prepare.moves_word(moves), ", %d held" % held if held else "")
             if moves is not None else ""),
+        # The few words the wall says in place of a station's name while the boxes stage.
+        "headline": None,
         "walk": walk.usual(walk.stations(PART, roster["boxes"]), earlier_walks(runs_dir)),
     }
     child = {"proc": None}
     code = 0
     # msa2's build lock while this run holds it: had for a round's builds and given back for
     # its gates, which build nothing on this box (the header, THE GATES).
-    lock, reached, at = {"fd": None}, False, {"merge": False, "how": None}
+    lock, reached = {"fd": None}, False
+    at = {"merge": False, "boxes": False, "how": None, "where": None}
+    # THE BUILDS' BOUND. A run's unit lives for as long as its waits add up to, the wait
+    # for the boxes among them, and msa2's build lock must not be held that long: the cache
+    # builder waits for it, and gives up on a run it takes for one that hangs
+    # (hosts/msa2/press.nix holds the numbers in order). So the run ends its own builds at
+    # `build_ceiling_s` from its start — the build in flight is ended, none is started
+    # after it, and the update is then not taken, by name. A timer, since a build is one
+    # blocking read of nix.
+    cut = {"at": None}
+
+    def builds_over():
+        cut["at"] = time.monotonic()
+        prepare.end_child(child)
+
+    bound = threading.Timer(roster["build_ceiling_s"], builds_over)
+    bound.daemon = True
+    bound.start()
 
     def moved(acts):
         told(state, run_dir, rec, acts)
@@ -1665,6 +2141,14 @@ def run(roster, state, lock_fd, asked, prepared):
                                 for entry in repos)
             rec["closed"] = rec["entry"] == "closed" and all(entry["door"] == "closed"
                                                              for entry in repos)
+        if at["boxes"]:
+            rec["staged"] = all(entry["stage"] in (boxes.STAGED, boxes.RUNNING)
+                                for entry in rec["boxes"].values())
+
+    def held_at():
+        """What a hold of this run names: the boxes, or the gate, a failure named; else the
+        station the run stood at."""
+        return at["where"] or (HOLD_AT_BOXES if at["boxes"] else HOLD_AT)
 
     def hold_it(why):
         """Leave the hold a run past its first merge owes (`write_hold`), as far as the
@@ -1672,9 +2156,9 @@ def run(roster, state, lock_fd, asked, prepared):
         there all the same, by the write before the first merge."""
         try:
             write_status(state)
-            write_hold(roster, state, rec, why)
+            write_hold(roster, state, rec, why, held_at())
             say("the press is held at %s — %s; lifted by hand on msa2: %s"
-                % (HOLD_AT, clip("; ".join(why), 300), roster["merge"]["lift"]))
+                % (held_at(), clip("; ".join(why), 300), roster["merge"]["lift"]))
         except Exception as e:  # noqa: BLE001 — the run's record stands, and says the same
             say("the hold was not written into the press's entry (%s) — main is closed there "
                 "all the same, and this run's record says why"
@@ -1706,6 +2190,13 @@ def run(roster, state, lock_fd, asked, prepared):
             rec["why"].append("it had closed main for its merge%s: main stays closed, and a "
                               "hand lifts it on msa2: %s" % (merged_so_far(rec, order(roster)),
                                                              roster["merge"]["lift"]))
+            if at["boxes"]:
+                got = [name for name, entry in rec["boxes"].items()
+                       if entry["stage"] in (boxes.STAGED, boxes.RUNNING)]
+                rec["why"].append("it was reading the boxes' stage: %s — the others were not "
+                                  "read to their end, and what a box stages by itself stays "
+                                  "staged" % ("%s had staged" % ", ".join(got) if got
+                                              else "none had staged yet"))
         hurried()
 
     try:
@@ -1721,7 +2212,7 @@ def run(roster, state, lock_fd, asked, prepared):
         while not why:
             # One round: the update taken on each `main` as it stands, then its gates.
             rec["rounds"] += 1
-            why = take(roster, state, run_id, run_dir, rec, child, moved)
+            why = take(roster, state, run_id, run_dir, rec, child, moved, cut)
             if why:
                 break
             os.close(lock["fd"])
@@ -1731,12 +2222,18 @@ def run(roster, state, lock_fd, asked, prepared):
                 deadline = time.monotonic() + conf["ceiling_s"]
             reached = True
             why, turned_ = gates(roster, state, run_id, run_dir, rec, moved, deadline)
-            if not why and not turned_ and roster["through"] == MERGE:
+            if not why and not turned_ and roster["through"] in (MERGE, STAGE):
                 # Every gate is green on a main that stood, and this roster lets the run go
                 # on: the merge (the header, HOW FAR A RUN WALKS).
                 at["merge"] = True
                 at["how"], why = merge(roster, state, run_id, run_dir, rec, moved)
                 turned_ = at["how"] == "turned"
+                if at["how"] == "merged" and roster["through"] == STAGE:
+                    # Merged everywhere, main closed: every box stages by itself, and the
+                    # run reads that it did (the header, EVERY BOX STAGES).
+                    at["boxes"] = True
+                    at["how"], why, at["where"] = stage_boxes(roster, state, run_id, run_dir,
+                                                              rec, moved)
             if why or not turned_:
                 break
             if rec["rounds"] >= conf["rounds"]:
@@ -1764,9 +2261,22 @@ def run(roster, state, lock_fd, asked, prepared):
                 "it over" % (name, rec["repos"][name]["tidied_reason"])
                 for name in leave(roster, rec)]
         held = at["how"] == HELD
-        rec["why"] = (why or [MERGED_STOPS_HERE % roster["merge"]["lift"] if rec["merged"]
-                              else STOPS_HERE]) + left
-        rec["outcome"] = HELD if held else NOT_STAGED
+        if at["how"] == STAGED:
+            # Every box is staged: the press's entry says which update, since when and by
+            # which run — what part 3, the lift and a later start read. An entry that would
+            # not take it is a hold: the estate is staged and nothing says so.
+            try:
+                feed.write_stands(state, staged={"run": rec["update"]["run"], "at": iso(now()),
+                                                 "by": run_id})
+            except (OSError, ValueError, feed.Unread) as e:
+                held, at["where"] = True, HOLD_AT_BOXES
+                why = ["every box staged the update, and the press's entry was not told: %s — "
+                       "main stays closed, and a hand lifts it" % clip(e, 200)]
+        staged_ = at["how"] == STAGED and not held
+        rec["why"] = [] if staged_ else (
+            why or [MERGED_STOPS_HERE % roster["merge"]["lift"] if rec["merged"]
+                    else STOPS_HERE]) + left
+        rec["outcome"] = STAGED if staged_ else HELD if held else NOT_STAGED
         if held:
             code = 1
         # How it ended goes into the run's sentence: the wall says that in place of `why`.
@@ -1774,8 +2284,15 @@ def run(roster, state, lock_fd, asked, prepared):
         again = ", made again on today's main in %s" % ", ".join(made) if made else ""
         under = (", main having moved under the run %s" % times(len(rec["turned"]))
                  if rec["turned"] else "")
-        if held:
-            rec["detail"] += " — held at the merge, main closed: %s" % " · ".join(why + left)
+        if staged_:
+            runs_it = sorted(name for name, entry in rec["boxes"].items()
+                             if entry["stage"] == boxes.RUNNING)
+            rec["detail"] += " — merged in %d repos%s%s and staged on all %d boxes%s; main is closed until every box has booted it" % (
+                len(rec["repos"]), again, under, len(rec["boxes"]),
+                " (%s %s it already)" % (", ".join(runs_it), "runs" if len(runs_it) == 1 else "run")
+                if runs_it else "")
+        elif held:
+            rec["detail"] += " — held at %s, main closed: %s" % (held_at(), " · ".join(why + left))
         elif rec["merged"]:
             rec["detail"] += " — merged in %d repos%s%s, and main closed; the boxes' stage is not read%s" % (
                 len(rec["repos"]), again, under, "".join(" · " + line for line in left))
@@ -1800,11 +2317,14 @@ def run(roster, state, lock_fd, asked, prepared):
         cut_short("crashed")
     rec["ended"] = iso(now())
     prepare.write_record(run_dir, rec)
+    bound.cancel()
     say("run %s: %s, the update %s — %s" % (
         run_id, rec["outcome"],
-        "merged, and main closed" if rec["merged"] and rec["closed"]
+        "merged, main closed, and staged on every box" if rec["staged"]
+        else "merged, and main closed" if rec["merged"] and rec["closed"]
         else "taken and gated" if rec["gated"] else "taken, not gated" if rec["taken"]
-        else "not taken", "; ".join(rec["why"])))
+        else "not taken",
+        "; ".join(rec["why"]) or "part 3, or a reboot of every box by hand, takes it live"))
     try:
         write_status(state)
     except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
@@ -1827,15 +2347,18 @@ def run(roster, state, lock_fd, asked, prepared):
 
 def main(argv):
     try:
-        roster_path, asked = parse_args(argv)
+        roster_path, what, asked = parse_args(argv)
         roster = prepare.load_roster(roster_path)
     except (Refusal, prepare.Refusal) as e:
         print("%s refused: %s — nothing touched\n%s" % (TAG, e, USAGE), file=sys.stderr)
         return 2
     state = roster["state_dir"]
+    if what == "boxes":
+        # Read-only: no lock, no state folder made, nothing written.
+        return show_boxes(roster, state)
     os.makedirs(state, exist_ok=True)
-    if asked is None:
-        return lift(roster, state)
+    if what == "lift":
+        return lift(roster, state, anyway=asked)
     # The press's one lock (feed.py): the kernel's, gone with this process however it ends.
     lock_fd, holder = feed.claim(state)
     if lock_fd is None:

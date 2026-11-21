@@ -56,6 +56,15 @@ every Developer in between — and for good when the second call is lost, which 
 drops for a few minutes makes of it. Changing a rule in place is one call, and GitLab's own
 page marks it as needing a licence: it went through on the forge on 2026-11-18 all the
 same, and the press does not build on what its page says it may take away.
+
+A BRANCH'S OWN GATE (`branch_verdict`) is the third judgment (ADR-0102's amendment of
+2026-11-21 on the read of every box). After its merge a repo's `main` gets a pipeline of
+its own, and in the estate's own repo that pipeline is what hands the merge to the boxes:
+its last job moves the branch they read. A red one means no box of that repo ever stages,
+so the press reads it while it waits for the boxes. It is the newest pipeline GitLab made
+for the commit on that branch, judged by the words of a gate's verdict: green, red — at
+its first failed job, or however else it ended — or wait, while there is none yet or it
+has not ended. It never says `gone`: a branch is not a merge request.
 """
 import http.client
 import json
@@ -384,6 +393,37 @@ def verdict(mr, found, commit):
     pipe = pipeline_of(mr, commit)
     if pipe is None:
         return "wait", "no pipeline for the pushed commit yet"
+    status = pipe.get("status") or "created"
+    failed = failed_jobs(found)
+    names = ", ".join(sorted(str(job.get("name")) for job in failed))
+    if status == "success":
+        return "green", "pipeline %d passed" % pipe["id"]
+    if status in ENDED:
+        return "red", "pipeline %d %s%s" % (pipe["id"], status, " — %s" % names if names else "")
+    if failed:
+        return "red", "%s failed in pipeline %d, which still runs" % (names, pipe["id"])
+    return "wait", "pipeline %d is %s" % (pipe["id"], status)
+
+
+def branch_pipelines(repo, commit, timeout=TIMEOUT_S):
+    """The pipelines GitLab made for `commit` on the repo's own branch — the push that put
+    the commit there, and any run started again — newest first. None of a merge request's:
+    those run for the same commit under another ref."""
+    found = call(repo, "GET", "/pipelines?sha=%s&ref=%s&per_page=20"
+                 % (urllib.parse.quote(commit, safe=""), _branch(repo["branch"])), timeout=timeout)
+    if not isinstance(found, list):
+        raise Away("%s answered a list of pipelines with something else" % repo["api"])
+    mine = [pipe for pipe in found if isinstance(pipe, dict) and isinstance(pipe.get("id"), int)
+            and pipe.get("sha") == commit and pipe.get("ref") == repo["branch"]]
+    return sorted(mine, key=lambda pipe: pipe["id"], reverse=True)
+
+
+def branch_verdict(pipe, found):
+    """One read of a branch's own gate (the header): (`green` | `red` | `wait`, the words for
+    it). `pipe` is the newest pipeline for the commit on that branch, or None while GitLab
+    has made none; `found` its jobs — None where they were not read."""
+    if pipe is None:
+        return "wait", "no pipeline on the branch for the merged commit yet"
     status = pipe.get("status") or "created"
     failed = failed_jobs(found)
     names = ", ".join(sorted(str(job.get("name")) for job in failed))

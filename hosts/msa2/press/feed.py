@@ -51,10 +51,13 @@ at once, and what it last said of itself is dropped: it is no longer true.
 
 WHERE THE PRESS STANDS. <state>/stands.json, a `press-stands/v1`, holds what parts 2 and 3
 write once they are built, and each key that is missing is the quiet answer:
-    staged   null, or the update every box has staged: its run, and since when
-    live     null, or when the estate last went live on an update: `at`, and `run`, the
-             update that went live — null for the one time the old press's last run gave it,
-             which the module seeds the file with (hosts/msa2/press.nix)
+    staged   null, or the update every box has staged: `run`, the run that prepared it —
+             an update's name — `at`, since when, and `by`, the run of part 2 that staged
+             it, whose record holds each box's commit and system
+    live     null, or when the estate last went live on an update: `at`, `run`, the update
+             that went live — null for the one time the old press's last run gave it,
+             which the module seeds the file with (hosts/msa2/press.nix) — and `by`, who
+             says so: the old press, or a hand's lift once every box had booted it
     main     `open` or `closed`: closed from part 2's merge until part 3 has ended
     hold     null, or the press held where a part stopped and needs a hand: its `box`, `at`,
              `why`, `lift` — the command that lifts it, by hand on msa2 — and `run`, the
@@ -62,10 +65,13 @@ write once they are built, and each key that is missing is the quiet answer:
              for as long as the hold stands
 A file that is not there is all four quiet. One that cannot be read is said in `unread`.
 Its writers hold the press's one lock, so no two write at once: part 2's merge, which
-closes `main` there before it merges and leaves a hold when it stops half-way, and the lift
-by hand, which opens `main` and takes the hold away (stage.py). Each writes through
-`write_stands`: the keys it names change and the others stay — `live`, which the module
-seeds, among them — and a file that could not be read is never written over.
+closes `main` there before it merges and leaves a hold when it stops half-way; its last
+station, which names the staged update once every box has staged it, and leaves a hold
+with the boxes named when one does not; and the lift by hand, which opens `main`, takes a
+hold away and — with an update staged — takes the stage away and names the update live
+once every box has booted it (stage.py). Each writes through `write_stands`: the keys it
+names change and the others stay — `live`, which the module seeds, among them — and a
+file that could not be read is never written over.
 
 WHO WRITES IT. A run of part 1, when it starts, at every station and when it ends; and the
 reporter of part 1's row at every pass — after every ending of the run's unit, however it ended, and every thirty
@@ -97,10 +103,10 @@ says after it (ADR-0102's amendments of 2026-11-14 and 2026-11-15):
     last     when the part last ran and how that ended, or null (in the entry only: `--answer`
              asks the lock alone and reads no status)
 Part 1 starts whenever no part is running (Daniel, 2026-11-15), so its answer is the lock.
-Parts 2 and 3 say `not built yet` to the wall's menu. Part 2 is being built along its walk
-(ADR-0102's amendments of 2026-11-17), and its own start already runs its check
+Parts 2 and 3 say `not built yet` to the wall's menu. Part 2's four stations are built
+(ADR-0102's amendments of 2026-11-17 to 2026-11-21), and its own start runs its check
 (`stage_check`, PART 2'S CHECK below): the menu is given that answer in the session that
-builds the part whole ([[press-stage]]).
+runs the part whole for the first time ([[press-stage]]).
 
 PART 2'S CHECK — would it start now, and on which update. Asked with the update's name: a
 run's, as part 1 named it, or `newest`. It would not start while a part is running, while

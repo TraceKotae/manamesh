@@ -20,8 +20,15 @@
   amendment of that date), and so is the second: it pushes each repo's commit, opens a merge
   request in each of the four repos, reads their gates and closes the merge requests again,
   with nothing merged ([[press-opens-and-gates]]; the amendment of that date on the merge
-  requests and their gates). nixci, forgebee and wallbee say through the press's lane which
-  apply failed since 2026-11-20 ([[self-update-failed-receipt]]; the amendment of that date).
+  requests and their gates). The third — it merges each repo's commit as it is and closes
+  `main` — is built since 2026-11-18 and proven on a drill project on each GitLab
+  ([[press-merges-and-closes]]; the amendment of that date). nixci, forgebee and wallbee say
+  through the press's lane which apply failed since 2026-11-20
+  ([[self-update-failed-receipt]]; the amendment of that date). The last — msa2 reads from
+  every box, through that lane, that it staged the system msa2 built, and holds the press at
+  one that did not — is built since 2026-11-21 ([[press-reads-every-box]]; the amendment of
+  that date). A run on msa2 still stops at its gates, until the part's first real run
+  ([[press-stage]]).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -2060,3 +2067,92 @@ Not decided here: what the press does with a receipt — whether it holds a box 
 try of the update's commit or at the second. That is [[press-reads-every-box]]'s to put to Daniel.
 His other calls of that sitting, on what counts as staged, on how long the press waits, on the lift
 and on the two reboots, are that station's to build and are in the goal's Briefing until then.
+
+## Amendment (2026-11-21): part 2 reads every box's stage — Daniel's calls, and what the build of its last station settled ([[pi-consolidation]] #43)
+
+Part 2's product is the update merged in the four repos and every box staged on it. Its last
+station is the second half: after the merge each box builds its own system and sets it for its
+next boot, by itself, and msa2 reads that it did. The station was laid out on 2026-11-20 with
+six calls, of which Daniel took four for it that day, *"D1 As recommended"*, *"D2 As
+recommended"*, *"D4 as recommended"* and *"D5 as recommended, any time is ok."*, and one more
+after the receipt's session, *"the second it is."* Laid out again on 2026-11-21 as the session
+that builds it, with six more: *"D0 ok all in one i tell you if context gets full"*, *"D1 ok as
+recommended"*, *"D2 as recommended"*, *"D3 as recommended (open main, drop stage and so on)"*,
+*"D4 as recommended"*, *"D5 ok as recommended"*.
+
+His calls:
+
+- **A box counts as staged when the system it boots next is the one msa2 built and the box
+  itself names the update's commit** — as staged, or as applied with that system booted. The
+  second is what a box does that the update changes nothing on: msa2, nas and kopia stamp no
+  commit into their system, and a box of theirs that still runs what it booted records such a
+  landing applied and stages nothing. The record says which. Put beside it and not taken:
+  making those three stage at every press.
+- **The wait ends at once on a failure with a name**: a box that quarantined the commit; the
+  estate's own gate on `main` gone red, so that its boxes are never handed the merge; a box
+  that staged the commit with another system than msa2 built; and, added on 2026-11-21, a box
+  that took the commit live with no reboot — it names the commit as applied and booted
+  another system. A lane that does not answer is unread and waited for.
+- **Otherwise one ceiling, five hours from the merge**, ends it, and every box that has not
+  staged by then is where the press holds. Put beside it and not taken: three hours with the
+  hosts' quiet hours counted out.
+- **The press holds a box at its second failed try of the update's commit, not its first.**
+  nixci, forgebee and wallbee try a commit again at every tick and leave a receipt with a
+  count (the amendment of 2026-11-20). One failed try is waited on, since a download that
+  broke passes at the next tick; the second ends the wait by name, fifteen to thirty minutes
+  behind the first.
+- **Part 2's unit lives for eleven hours.** He had been told «about nine» on 2026-11-20; the
+  sum of the waits it must hold is eleven — two hours for msa2's build lock, 45 minutes of
+  builds, three hours of gates, 15 minutes at the merge and five hours for the boxes.
+- **With an update staged and no hold, the lift reads the six boxes first.** It marks the
+  update live and opens `main` when each has booted what it staged, and otherwise names the
+  boxes and opens nothing. A hold is lifted as before. A read-only command beside it says
+  what every box booted, staged and applied.
+- **`--anyway` opens `main` and marks nothing live.** With a box that has not booted the
+  update, the lift told so opens `main`, takes the stage out of the press's entry and names
+  the boxes; the days since the estate last took an update go on counting. Put beside it and
+  not taken: marking the update live anyway.
+- **forgebee and wallbee stage and boot once in this session**, their reboots sent through
+  the lane's own word from msa2, wallbee first, both plain; forgebee's own reboot unit, which
+  stops the forge first, stays part 3's. The session's closing proof is one real run to the
+  gates and drills with throwaway tokens: msa2's roster keeps a run at its gates, and the
+  station reading six real boxes after a real merge is the part's first real run
+  ([[press-stage]]).
+
+What the build settled, the agent's:
+
+- **The lane is one command per box, made where the roster is rendered.** For the five boxes
+  msa2 reaches it is ssh onto the lane's user at the address msa2 pins that box's host key
+  for, so no address is typed and none is dialled without a pinned key; the build refuses a
+  box with no such pin. For msa2 itself it is the lane's own status script, started with no
+  login: estate-lib's module is imported there and not enabled, so msa2 gets no lane's user.
+  All six answer in one format, and the program names no box, no address and no key.
+- **nas and kopia answer through estate-lib's lane** since this session's first landing, as
+  the amendment of 2026-11-17 foresaw; manamesh's own copy is deleted. A state file a box
+  cannot read says `unread` on all five, never empty.
+- **The estate's own gate on `main` is read by commit and branch**: the newest pipeline
+  GitLab made for the merged commit on `main`, red at its first failed job as a merge
+  request's gate is. Which repos are so is one word of the roster, true of manamesh alone.
+  A gate that could not be read — its GitLab away, or unwilling — is unread, and the boxes
+  are asked all the same: the lane is the truth, the gate only a failure heard earlier.
+- **Every failure a pass found is named**, not the first alone, and the hold names the boxes
+  — or the gate. A box that was not read to its end when the press held waits again on the
+  wall; what it stages by itself from then on stays staged.
+- **A staged update is named three ways in the press's entry**: the run that prepared it,
+  which is an update's name; since when; and the run of part 2 that staged it, whose record
+  holds each box's commit and system. The lift and part 3 hold the boxes to that record. An
+  entry that will not take it is a hold: an estate that is staged while nothing says so is
+  not left behind.
+- **A run ends its own builds six hours after its start.** The unit's ceiling no longer
+  bounds how long msa2's build lock is held, and the cache builder waits seven hours for
+  it; so the program ends the build in flight and starts none after it, and the update is
+  then not taken, by name. The lock's three numbers keep their order for both parts.
+- **The lift holds a box to "booted", not to "rebooted since".** A box has booted the update
+  when the system it booted is msa2's and it names the commit, as applied or still as
+  staged. A box the update changed nothing on has that from the start. Part 3 reboots every
+  box whatever it runs, and reads the boot id for it; the lift does not.
+
+Not decided here: what part 3 does with a hold while an update is staged — the lift leaves
+`staged` as it is under a hold, and part 3 is the first that can leave one there
+([[press-backup-and-reboot]]); and whether the press writes a page of its own for a hold,
+which is still `hosts_msa2`'s red and nothing else ([[press-stage]]).

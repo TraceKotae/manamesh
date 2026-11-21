@@ -1,6 +1,6 @@
 # Applying Updates
 
-**Where the press stands (2026-11-16).** The estate updates by **the press**, and the press
+**Where the press stands (2026-11-21).** The estate updates by **the press**, and the press
 is being built again in three parts
 ([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
 [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what is built and how to
@@ -8,11 +8,14 @@ run and read it). **The old press can no longer run:** its two units,
 `manamesh-update` and `manamesh-update-resume`, and its command left msa2 on 2026-11-15
 ([[pi-consolidation]] #35), and the wall's update chip opens the rebuilt press's menu
 instead of starting it. So nothing moves the estate's inputs until parts 2 and 3 of the
-rebuilt press exist — Daniel's rule for the meantime is two paragraphs down. What runs
+rebuilt press have run — Daniel's rule for the meantime is two paragraphs down. What runs
 today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu, it
 decides what an update would move in every repo — its lock, and since 2026-11-16 its pins
 — builds every box's system from that on msa2, and changes no repo and no box: its commits
-stay on msa2.
+stay on msa2. Part 2 is built since 2026-11-21 — it takes a prepared update to the four
+repos' gates, merges it, closes `main` and reads from every box that it staged — and a
+start on msa2 still stops at the gates, with nothing merged, until its first real run
+([[press-stage]]). Part 3, the backups and the reboots, is not built.
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the

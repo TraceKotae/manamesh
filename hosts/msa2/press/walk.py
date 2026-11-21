@@ -35,22 +35,24 @@ this file spells none. A box is a dict with its `name`; `own_store` marks the bo
 itself runs on, whose reboot takes the services and the hub; `away` is what the reboot of any
 other box takes away, in the wall's words.
 
-WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Of part 2's, `take` and `gates`
-are walked by stage.py since 2026-11-17, and `merge` since 2026-11-18 — on a roster that
-lets a run go on past its gates, which msa2's own does not yet (press/roster.nix,
-`through`). `take` is one station for all it does there: reading the repos, putting the
-update onto today's `main` and building every box's system once more, counted by the
-systems built. `gates` is one station for the four repos' merge requests: the push, the
-opening and the wait for every gate, counted by the gates that are green. `merge` is one
-station for the four merges and the closing of `main`, counted by the repos merged. A
-`main` that moves under the gates, or before the first merge, sends the run back to
-`take`, and the stations behind it wait again (`wait`). A run ends at `gates`, or at
-`merge`, with the stations after it still waiting. The rest of
-part 2's list and all of part 3's are the stations the design sitting's stills drew
-(2026-11-15, [[press-on-the-wall]]), here so that the band is built and checked against
-lists a part will write. Each is its part's own to change when the part is built
-([[press-stage]], [[press-backup-and-reboot]]): a station added, dropped or renamed here
-needs no change on the page.
+WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Part 2's is what stage.py walks:
+`take` and `gates` since 2026-11-17, `merge` since 2026-11-18 and the boxes' stations
+since 2026-11-21 — on a roster that lets a run go on past its gates, which msa2's own
+does not yet (press/roster.nix, `through`). `take` is one station for all it does there:
+reading the repos, putting the update onto today's `main` and building every box's system
+once more, counted by the systems built. `gates` is one station for the four repos' merge
+requests: the push, the opening and the wait for every gate, counted by the gates that
+are green. `merge` is one station for the four merges and the closing of `main`, counted
+by the repos merged. A `main` that moves under the gates, or before the first merge,
+sends the run back to `take`, and the stations behind it wait again (`wait`). Then every
+box is a station of its own, `stage-<box>`: all of them begin at the merge's end, since
+each box stages by itself, and each ends when msa2 has read that it staged — or goes bad
+with the few words for why, while a box the press never read to its end waits again. A
+run ends at `gates`, at `merge` or with the last box, the stations after its ending
+still waiting. All of part 3's list is what the design sitting's stills drew (2026-11-15,
+[[press-on-the-wall]]), here so that the band is built and checked against a list the
+part will write, and its own to change when it is built ([[press-backup-and-reboot]]): a
+station added, dropped or renamed here needs no change on the page.
 """
 import statistics
 

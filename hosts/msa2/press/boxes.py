@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""press-boxes — what the press asks a box, and the two judgments it takes from the answer
+(ADR-0102's amendments of 2026-11-17 and 2026-11-21 on the read of every box). Part 2
+imports it (stage.py); it is no program of its own.
+
+A BOX IS ASKED THROUGH THE PRESS'S LANE, and only so (Daniel, 2026-11-17, against a feed of
+its own on each box). The roster hands each box the command that asks it — `lane`, a list
+of words: for the five boxes msa2 reaches, ssh onto the lane's one user with the lane's
+key, whose forced command answers `status` (estate-lib's reboot-lane.nix, which every one
+of them carries); for the box the press runs on, that same status script, started here
+with no login. Nothing in this file knows a box, an address or a key, and both ways give
+the same lines:
+    booted       the system the box booted
+    profile      the system it boots next
+    boot_id      this boot's own id: it changes at every boot, and at nothing else
+    staged       the commit the box staged, and `staged_top`, the system it staged for it
+    applied      the commit the box runs
+    quarantined  the commit the box rolled back and will not try again (msa2, nas, kopia)
+    failed       the receipt of an apply that did not go through (nixci, forgebee, wallbee):
+                 `<commit> <stage|switch> <tries> <when> <how the unit ended>`
+A state file that is not there prints empty. One that is there and could not be read
+prints `unread`, which matches nothing below.
+
+AN ANSWER, OR NONE. `ask` returns what the box said, or raises Unread: the lane did not
+answer in time, ended badly, or answered without one of the lines above. Whoever asked has
+then read NOTHING, and a box that could not be read is unread — never staged, and never
+failed. A lane that is away is waited for by its caller, bounded by the caller's own wait.
+
+HOW A BOX STANDS TO AN UPDATE BEFORE ITS REBOOT (`stage`). An update is, for a box, one
+commit — its repo's `main` after the press's merge — and one system, the path msa2 built
+for it from that commit. Daniel's calls of 2026-11-20 and 2026-11-21:
+    staged    the box names the commit as staged, the system it staged is msa2's, and that
+              system is the one it boots next
+    running   the box names the commit as applied and booted msa2's system already: an
+              update that changes nothing on a box that still runs what it booted is never
+              staged there (modules/deploy-pull.nix), and that box has the update all the
+              same. The record says which of the two it was
+    failed    by name, and the caller's wait ends at once:
+                * it quarantined the commit
+                * it staged the commit with another system than msa2 built, or boots
+                  another one next
+                * it names the commit as applied and booted another system: it took the
+                  update live, with no reboot
+                * its receipt names the commit and counts `tries` or more: one failed try
+                  is waited on — a download that broke passes at the next tick — and the
+                  second is the box that does not stage (Daniel: «the second it is.»)
+    waiting   none of those: the box has not got that far, and says where it stands
+    unread    a state file it needs printed `unread`, or a path where a system belongs was
+              empty. A caller that cannot tell must not take that for "not staged yet"
+
+WHETHER A BOX HAS BOOTED THE UPDATE (`boot`), for the lift: it booted msa2's system and
+names the commit — as applied, or still as staged for the minutes between its reboot and
+its next tick, which is what turns a stage into `applied`.
+"""
+import subprocess
+
+# The lines an answer must have: with one missing, the box was not read.
+FACTS = ("booted", "profile", "boot_id", "staged", "staged_top", "applied", "quarantined", "failed")
+# What the lane prints for a state file that is there and could not be read.
+NOT_READ = "unread"
+# How long one ask may take. ssh gives up on a box that does not take the connection after
+# ten seconds by itself (the lane's command, hosts/msa2/press.nix); this bounds the rest.
+ASK_S = 25
+
+STAGED, RUNNING, FAILED, WAITING, UNREAD = "staged", "running", "failed", "waiting", "unread"
+BOOTED, NOT_BOOTED = "booted", "not booted"
+
+
+class Unread(Exception):
+    """The box did not say. Nothing was read."""
+
+
+def one_line(text, n=200):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def short(commit):
+    """A commit in a sentence."""
+    return commit[:12] if isinstance(commit, str) and commit else "nothing"
+
+
+def named(system):
+    """A system in a sentence: its store path without the store, cut to what tells two apart."""
+    if not (isinstance(system, str) and system):
+        return "no system"
+    base = system.rsplit("/", 1)[-1]
+    return base[:8] + "…" + base[32:] if len(base) > 40 else base
+
+
+def parse(text):
+    """`key=value` lines, as the lane prints them: the first `=` parts a line, a line without
+    one says nothing, and a key said twice keeps its last word."""
+    said = {}
+    for line in text.splitlines():
+        key, eq, value = line.partition("=")
+        if eq and key.strip():
+            said[key.strip()] = value.strip()
+    return said
+
+
+def ask(box, timeout=ASK_S):
+    """One ask of a box: its `lane` command, as the roster has it. Returns what it said, a
+    dict with every line of FACTS — or Unread (the header)."""
+    try:
+        p = subprocess.run(list(box["lane"]), stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Unread("its lane did not answer in %d s" % timeout)
+    except OSError as e:
+        raise Unread("its lane was not asked: %s" % one_line(e))
+    if p.returncode != 0:
+        raise Unread("its lane ended %d — %s"
+                     % (p.returncode, one_line(p.stderr or p.stdout) or "it said nothing"))
+    said = parse(p.stdout)
+    missing = [key for key in FACTS if key not in said]
+    if missing:
+        raise Unread("its lane answered without %s" % ", ".join(missing))
+    return {key: said[key] for key in said}
+
+
+def receipt(text):
+    """The receipt of an apply that did not go through, as the box's `failed` line has it
+    (estate-lib's self-update.nix, THE RECEIPT): {commit, kind, tries, when, how}, or None
+    for a box whose last apply went through. A count that is no number is None: the receipt
+    names a commit, and how often it failed there was not read."""
+    words = text.split() if isinstance(text, str) else []
+    if not words:
+        return None
+    words += [""] * (5 - len(words))
+    tries = int(words[2]) if words[2].isdigit() else None
+    return {"commit": words[0], "kind": words[1], "tries": tries, "when": words[3],
+            "how": " ".join(words[4:]).strip()}
+
+
+def _unread(said, keys):
+    """Why a judgment cannot be taken from this answer, or None: a state file it needs was
+    not read on the box, or a system's path is not there."""
+    for key in keys:
+        if said.get(key) == NOT_READ:
+            return "its `%s` was not read on the box" % key
+    for key in ("booted", "profile"):
+        if not said.get(key):
+            return "it named no system as `%s`" % key
+    return None
+
+
+def times(count):
+    return "once" if count == 1 else "twice" if count == 2 else "%d times" % count
+
+
+def stage(said, commit, system, tries):
+    """How a box stands to an update before its reboot (the header): (staged | running |
+    failed | waiting | unread, a few words, the sentence). `said` is what `ask` returned,
+    `commit` and `system` the update for this box, and `tries` the failed try at which a
+    box that keeps trying counts as one that does not stage. The few words are the wall's,
+    under the box's station: about 27 characters hold there."""
+    why = _unread(said, ("staged", "staged_top", "applied", "quarantined", "failed"))
+    if why:
+        return UNREAD, "unread on the box", why
+    if said["quarantined"] == commit:
+        return FAILED, "quarantined", ("it quarantined %s: the commit would not apply there, "
+                                       "and it will not try again" % short(commit))
+    if said["staged"] == commit:
+        if said["staged_top"] != system:
+            return FAILED, "another system", (
+                "it staged %s as %s, another system than msa2 built (%s)"
+                % (short(commit), named(said["staged_top"]), named(system)))
+        if said["profile"] != system:
+            return FAILED, "boots another system", (
+                "it staged %s as msa2 built it, and boots another system next: %s"
+                % (short(commit), named(said["profile"])))
+        return STAGED, "staged", "it staged %s as %s, which it boots next" % (
+            short(commit), named(system))
+    if said["applied"] == commit:
+        if said["booted"] == system and said["profile"] == system:
+            return RUNNING, "runs it already", (
+                "it runs %s already: it booted %s, and the update changes nothing there"
+                % (short(commit), named(system)))
+        return FAILED, "took it live", (
+            "it names %s as applied and booted %s, not the system msa2 built (%s): it took "
+            "the update live, with no reboot"
+            % (short(commit), named(said["booted"]), named(system)))
+    got = receipt(said["failed"])
+    if got is not None and got["commit"] == commit:
+        count = got["tries"]
+        what = "its %s of %s" % (got["kind"] or "apply", short(commit))
+        how = " (%s%s)" % (got["how"] or "it does not say how",
+                           ", %s" % got["when"] if got["when"] else "")
+        if count is None:
+            return UNREAD, "unread on the box", (
+                "%s failed, and how often was not read off its receipt%s" % (what, how))
+        if count >= tries:
+            return FAILED, "failed %s" % times(count), "%s failed %s%s" % (what, times(count), how)
+        return WAITING, "a try failed", ("%s failed %s%s — it tries again at its next tick"
+                                         % (what, times(count), how))
+    stands_ = "it runs %s" % short(said["applied"])
+    if said["staged"]:
+        stands_ += ", with %s staged" % short(said["staged"])
+    return WAITING, "not there yet", "%s — the update's %s has not reached it" % (
+        stands_, short(commit))
+
+
+def boot(said, commit, system):
+    """Whether a box has booted an update (the header): (booted | not booted | unread, the
+    words for it)."""
+    why = _unread(said, ("staged", "staged_top", "applied"))
+    if why:
+        return UNREAD, why
+    if said["booted"] == system:
+        if said["applied"] == commit:
+            return BOOTED, "it booted %s and runs %s" % (named(system), short(commit))
+        if said["staged"] == commit and said["staged_top"] == system:
+            return BOOTED, ("it booted %s, which it staged for %s — its next tick records it "
+                            "applied" % (named(system), short(commit)))
+        return NOT_BOOTED, ("it booted %s and names another commit: it runs %s%s"
+                            % (named(system), short(said["applied"]),
+                               ", with %s staged" % short(said["staged"]) if said["staged"] else ""))
+    if said["staged"] == commit and said["staged_top"] == system:
+        return NOT_BOOTED, "it has %s staged and has not booted it: it booted %s" % (
+            named(system), named(said["booted"]))
+    return NOT_BOOTED, "it booted %s, not the update's %s" % (named(said["booted"]), named(system))
+
+
+def stands(said):
+    """What a box says of itself, with no update to hold it to: one line. A box that boots
+    another system next than it booted owes a reboot, whoever staged it."""
+    parts = ["booted %s" % named(said.get("booted"))]
+    if said.get("profile") != said.get("booted"):
+        parts.append("boots %s next" % named(said.get("profile")))
+    for key, word in (("applied", "runs"), ("staged", "staged"), ("quarantined", "quarantined")):
+        value = said.get(key)
+        if value == NOT_READ:
+            parts.append("its `%s` was not read on the box" % key)
+        elif value:
+            parts.append("%s %s" % (word, short(value)))
+    got = receipt(said.get("failed")) if said.get("failed") != NOT_READ else None
+    if said.get("failed") == NOT_READ:
+        parts.append("its `failed` was not read on the box")
+    elif got is not None:
+        parts.append("its %s of %s failed %s" % (
+            got["kind"] or "apply", short(got["commit"]),
+            times(got["tries"]) if got["tries"] is not None else "an unread number of times"))
+    return ", ".join(parts)
