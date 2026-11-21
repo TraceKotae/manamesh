@@ -1364,6 +1364,10 @@ external-endpoints:
   # clears when the session is re-run and passes, when the file leaves failed/, when the session
   # branch is deleted, or when a file named for the session lies in the queue repo's
   # recording-jobs/given-up/. A token names a campaign and a session id, never a channel or a note.
+  # Before GitLab, the lane's first stage: a recording Craig's exporter has not archived onto the
+  # share two hours after it ended (craig:<session>:<why>, from the list the exporter writes at
+  # every sweep — given up, still retried, or past Craig's seven days), cleared by the exporter's
+  # `retry` or `give-up`, and craig:exporter-stalled when that list is two hours old.
   # What each one means and what to do about it: docs/dnd-pipeline/README.md, "When the recording
   # lane is red".
   # ⚠ UNREAD IS SILENCE HERE, NOT RED. When GitLab cannot be read the reporter pushes NOTHING — it is
@@ -1380,7 +1384,7 @@ external-endpoints:
       - type: email
         failure-threshold: 1
         success-threshold: 1
-        description: "A recorded session is stuck for good: its transcription failed after its retries, its transcript landed with no notes asked for, or its notes were given up on after three tries. It stays red until the session is re-run or given up. Each token is campaign:session:what; what to do is in docs/dnd-pipeline/README.md, 'When the recording lane is red'. No push at all for 36 minutes means msa2 is down, the reporter is wedged, or the campaigns GitLab could not be read for that long."
+        description: "A recorded session is stuck for good: Craig's exporter has not delivered it to the share two hours after it ended (craig:session:what, or craig:exporter-stalled), its transcription failed after its retries, its transcript landed with no notes asked for, or its notes were given up on after three tries. It stays red until the session is re-run or given up. Each token is campaign:session:what; what to do is in docs/dnd-pipeline/README.md, 'When the recording lane is red'. No push at all for 36 minutes means msa2 is down, the reporter is wedged, or the campaigns GitLab or the exporter's list could not be read for that long."
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1

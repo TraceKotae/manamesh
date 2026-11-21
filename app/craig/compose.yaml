@@ -247,7 +247,7 @@ services:
       - /var/lib/craig-rec/rec:/rec:ro    # .ogg.info reads (guild/channel names)
       - /var/lib/craig-rec/output:/cooked:ro # kitchen's cooked zips, unpacked from by name
       - /tank/recordings:/recordings      # the archive share (Nextcloud external storage)
-      - /var/lib/craig/exporter:/state    # exported-IDs and failed-cook files (NVMe, rides the Kopia source)
+      - /var/lib/craig/exporter:/state    # its state: exported, failed and cut-short ids, and owed.txt, which msa2's recording lane reads (NVMe, rides the Kopia source)
     restart: unless-stopped
 
 volumes:

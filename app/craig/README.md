@@ -89,13 +89,13 @@ documents none of them and promises nothing; each has kept its shape since at le
 
 ## The exporter (the Craig → pipelines seam)
 
-`exporter/export-recordings.sh` polls Craig's Postgres for ended recordings
-(2-min settle; every unexpired one, oldest first — the sweep took the 25 oldest
-ended recordings of all time until 2026-09-06, when a burst of recordings filled
-that window with exported ones and seven newer recordings sat invisible for twenty
-minutes, no log line, nothing on the wall: [[craig-exporter-sweep-window]]), cooks
-each in the pod (per-track FLAC, zip, dynaudnorm — the bee1 contract) and unpacks it
-atomically onto the recordings share:
+`exporter/export-recordings.sh` reads every row of Craig's `Recording` table each sweep
+and cooks the ones that have ended (2-min settle) and that Craig still holds (unexpired),
+oldest first — never a window of them: the sweep took the 25 oldest ended recordings of all
+time until 2026-09-06, when a burst of recordings filled that window with exported ones and
+seven newer recordings sat invisible for twenty minutes, no log line, nothing on the wall
+([[craig-exporter-sweep-window]]). Each is cooked in the pod (per-track FLAC, zip,
+dynaudnorm — the bee1 contract) and unpacked atomically onto the recordings share:
 
     /tank/recordings/craig/<guild>/<channel>/<YYYY-MM-DD>_<id>/
         1-<speaker>.flac ...    one track per speaker
@@ -152,18 +152,41 @@ date_id shape). The ingest waits until the newest file is >10 min old, so a
 trickling WebDAV upload can't be half-consumed (a hand-dropped folder carries no
 `.complete` marker, so it always settles).
 
+**A recording Craig cut short is cooked like any other** (Daniel, 2026-11-21: *"Cook it like
+any other"*). When the bot starts, it deletes the database row of every recording that never
+ended — the bot was killed or crashed under it — and DMs its owner that it "abruptly ended";
+the raw files stay until their expiry (`checkForErroredRecordings` in the pinned build's
+recorder). Kitchen needs only the files, so each sweep also takes every recording in `rec/`
+that has audio, no row and no write for two minutes, dates it by its last write and cooks it.
+It reaches the pipeline as its own session: an evening restarted after a crash gives two sets
+of notes, one per part.
+
 State, in `/var/lib/craig/exporter`: `exported.txt` (one id/line; `# reason`
 marks permanent skips — expired rec files, a cook kitchen refuses, a cook given
-up) plus target-folder existence, and `cook-failures.txt` (`<id> <reason>`, one
-line per failed cook; an archived recording's lines go). Transient failures —
-kitchen away or restarting, a cook still running, the share refusing — retry every
-sweep forever. A cook that **fails** (kitchen says `error`, or its zip does not read
-back) is asked again until it has failed three times, then the recording is given
-up with the last reason, so a cook that fails the same way every time does not
-burn a CPU every two minutes. **A give-up turns nothing red** — only the journal
-says it ([[craig-exporter-give-up-red]]). A recording that vanishes from the share
-while its rec files still exist (≤7d retention) gets re-exported unless its id
-stays in the state file.
+up, a recording given up by hand) plus target-folder existence, `cook-failures.txt`
+(`<id> <reason>`, one line per failed cook; an archived recording's lines go) and
+`cut-short.txt` (`<id> <day> <epoch found>`, each recording Craig cut short, kept after
+its files expire). Transient failures — kitchen away or restarting, a cook still
+running, the share refusing — retry every sweep. A cook that **fails** (kitchen says
+`error`, or its zip does not read back) is asked again until it has failed three
+times, then the recording is given up with the last reason, so a cook that fails the
+same way every time does not burn a CPU every two minutes. A recording that vanishes
+from the share while its rec files still exist (≤7d retention) gets re-exported unless
+its id stays in the state file.
+
+**What the exporter has not delivered turns the recording lane red**
+([[craig-exporter-give-up-red]]; Daniel, 2026-11-21: *"D1 a)"*, *"D2 a)"*, *"D3 a)"*). A
+recording is owed when it is not archived two hours after it ended — two hours after it was
+found, for one Craig cut short — whether it was given up, is still retried, or ran out of
+Craig's seven days with no mark at all. The exporter writes `owed.txt` at the start and the
+end of every sweep that could read the database and `rec/` — a sweep that could not writes
+nothing, so the list ages — and msa2's recording-lane check turns `services_recording-lane`
+red from it: `craig:<session>:<why>`, or `craig:exporter-stalled` once the list is two hours
+old. The words, and the two acts that clear one, are the runbook's
+([`docs/dnd-pipeline/README.md`](../../docs/dnd-pipeline/README.md), "When the recording lane
+is red"): the script's own subcommands, run in the container so the state stays uid 33's —
+`docker exec craig-exporter /export-recordings.sh retry <id>` (cooked again at the next
+sweep) or `… give-up <id>` (owed no more; its raw files stay until Craig's expiry).
 
 `checks.craig-exporter` fires every one of these ways in the build, on the image's
 own tools, against a stand-in kitchen (`exporter/check.nix`, `tools/exporter_test.py`).
@@ -173,7 +196,7 @@ own tools, against a stand-in kitchen (`exporter/check.nix`, `tools/exporter_tes
 | Path | What | Class |
 |---|---|---|
 | `/var/lib/craig/db` (msa2 NVMe) | v3's database: accounts, recording metadata and keys — begun empty with v3 (Daniel: *"if simply starting anew is easier we can do it"*) | **declared Kopia source** `/var/lib/craig` — coordinated stop→snapshot→start (tiny; losing it kills download keys, not archives) |
-| `/var/lib/craig/exporter` (msa2 NVMe) | exporter state files (`exported.txt`, `cook-failures.txt`) | rides the same source |
+| `/var/lib/craig/exporter` (msa2 NVMe) | exporter state files (`exported.txt`, `cook-failures.txt`, `cut-short.txt`) and `owed.txt`, which the recording lane reads | rides the same source |
 | `/var/lib/craig/postgres` (msa2 NVMe) | v2's database, read by nothing since v3 | rides the source until [[craig-rec-dataset-retire]] removes it |
 | `/var/lib/craig-rec` (msa2 NVMe) | upstream's `/data`: `rec/` (raw `<id>.ogg.*`), `downloads/` and `output/` (cooks) | **exempt** — outside the source on purpose; tasks expire `rec/` after the tier's 168 h, kitchen its jobs after a day |
 | `/tank/recordings` (NAS) | the cooked **staging window** | **exempt** — `recording-ingest` on msa2 pushes every completed session into its campaign repo (`session/<date>_<id>`, audio in LFS on /tank/gitlab = existing Kopia coverage) and then DELETES the folder. A folder that lingers on the Nextcloud share is the stuck-state alarm, not an archive. |

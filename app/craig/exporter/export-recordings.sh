@@ -33,8 +33,25 @@
 # kitchen says `error`, or hands over a zip that does not read back — is asked again until it has
 # failed $COOK_MAX_FAILURES times, then the recording is skipped for good with the last reason:
 # retrying a cook that fails the same way every time would burn a CPU every two minutes forever.
-# ⚠ A permanent skip turns nothing red today — [[craig-exporter-give-up-red]]. The loop never
-# dies on one bad recording (hence no -e).
+# The loop never dies on one bad recording (hence no -e).
+#
+# WHAT IS OWED IS WRITTEN DOWN ([[craig-exporter-give-up-red]]; Daniel, 2026-11-21: "D1 a)",
+# "D2 a)", "D3 a)"). A recording not archived $OWED_MINUTES after it ended — given up, still
+# retried, or past Craig's expiry with no mark at all — is owed until it is archived or somebody
+# gives it up by hand. $STATE_DIR/owed.txt says so at the start and the end of every sweep that
+# read the database and the rec dir (write_owed), and msa2's recording-lane-check turns
+# `services_recording-lane` red from it — `craig:<date>_<id>:<why>`, or `craig:exporter-stalled`
+# when the list has not been written for two hours. The hand acts are this script's own
+# subcommands, run in this container so the files stay uid 33's (hand_act, at the bottom).
+#
+# A RECORDING CRAIG CUT SHORT IS COOKED LIKE ANY OTHER (Daniel, 2026-11-21: "Cook it like any
+# other"). When the bot starts it deletes the row of every recording that never ended — the bot
+# was killed or crashed under it — DMs its owner that it "abruptly ended", and leaves its raw
+# files until their expiry (apps/bot/src/modules/recorder/index.ts, checkForErroredRecordings, at
+# a5a6de69). Kitchen cooks from the files alone (its recordingExists is the .ogg.info), so the
+# sweep also takes every recording in the rec dir that has audio, no row and no write for
+# $SETTLE_MINUTES minutes, dated by its last write and remembered in $STATE_DIR/cut-short.txt
+# ('<id> <YYYY-MM-DD> <epoch found>'), so it stays owed after its files expire.
 #
 # Runs as uid 33 (www-data): Nextcloud's php-fpm co-owns everything it writes
 # (share root is 33:33 setgid 2775; umask 002 here).
@@ -45,6 +62,7 @@ SETTLE_MINUTES="${SETTLE_MINUTES:-2}"        # endedAt must be this old (bee1 co
 COOK_POLL_SECONDS="${COOK_POLL_SECONDS:-5}"  # between two looks at a running cook
 COOK_POLL_TRIES="${COOK_POLL_TRIES:-720}"    # x5s = 1h ceiling per sweep's wait on one cook
 COOK_MAX_FAILURES="${COOK_MAX_FAILURES:-3}"  # failed cooks of one recording before it is given up
+OWED_MINUTES="${OWED_MINUTES:-120}"          # not archived this long after it ended = owed (Daniel: 2 h)
 MAX_SWEEPS="${MAX_SWEEPS:-0}"                # 0 = forever; checks.craig-exporter runs one
 KITCHEN_URL="${KITCHEN_URL:-http://127.0.0.1:9000}"
 JOB_FROM="exporter"                          # how this script's jobs are told from the page's
@@ -58,6 +76,9 @@ export PGUSER="${PGUSER:-craig}" PGDATABASE="${PGDATABASE:-craig}"
 
 STATE_FILE="$STATE_DIR/exported.txt"
 FAILURES_FILE="$STATE_DIR/cook-failures.txt"
+OWED_FILE="$STATE_DIR/owed.txt"
+CUT_FILE="$STATE_DIR/cut-short.txt"
+GIVEN_UP_BY_HAND="given up by hand"          # the reason hand_act writes; owed.txt leaves such an id out
 umask 002
 
 log() { echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] $*"; }
@@ -76,6 +97,76 @@ mark()      { echo "$1${2:+ # $2}" >> "$STATE_FILE"; }
 # An id is matched as the line's first field, exactly — never as a pattern.
 is_marked() { awk -v id="$1" '$1 == id { found = 1 } END { exit !found }' "$STATE_FILE" 2>/dev/null; }
 failures()  { awk -v id="$1" '$1 == id { n++ } END { print n + 0 }' "$FAILURES_FILE" 2>/dev/null; }
+
+# remember_cut <id> <YYYY-MM-DD> — a recording Craig cut short, written down once with when it was
+# found: its raw files go at their expiry, and what is owed must outlive them.
+remember_cut() {
+  awk -v id="$1" '$1 == id { found = 1 } END { exit !found }' "$CUT_FILE" 2>/dev/null && return 0
+  echo "$1 $2 $(date +%s)" >> "$CUT_FILE"
+  log "[$1] Craig deleted its row — a recording cut short; it is cooked from its raw files"
+}
+
+# owed_line <date> <id> <why> — one line of owed.txt. An id that is not Craig's shape never reaches
+# the file, whose words travel on to ntfy and mail: it is said as `- malformed-id`.
+owed_line() {
+  if [[ "$2" =~ ^[0-9A-Za-z]+$ ]]; then echo "${1}_$2 $3"; else echo "- malformed-id"; fi
+}
+
+# write_owed — owed.txt, which msa2's recording-lane-check reads (hosts/msa2/recording-lane-check:
+# change the two together): a first line `# owed <epoch> <UTC time>`, then one line per recording
+# owed, `<YYYY-MM-DD>_<id> <why>`, sorted. Owed: not archived $OWED_MINUTES after it ended — after it
+# was found, for one Craig cut short — and not given up by hand. <why> is one word: the exporter's
+# own give-up (cook-failed, cook-refused, rec-missing, malformed-id, or skipped for a reason this
+# function does not know), errored (Craig marked it so; v3 never does, at a5a6de69) or not-archived
+# (still retried, or past Craig's expiry with no mark at all). A give-up of an id that neither the
+# database nor cut-short.txt holds is owed at once, dated `unknown`. Called by sweep, whose rows are
+# in known/row_date/row_overdue/row_errored.
+write_owed() {
+  local -A marks=()
+  local id st day found now
+  now=$(date +%s)
+  # every id's standing in exported.txt: archived beats given up by hand, which beats a give-up
+  while read -r id st; do marks["$id"]=$st; done < <(awk -v hand="# $GIVEN_UP_BY_HAND" '
+      NF == 0 { next }
+      { id = $1; rest = substr($0, length($1) + 1); sub(/^ +/, "", rest) }
+      rest == ""                    { st[id] = "archived"; next }
+      st[id] == "archived"          { next }
+      index(rest, hand) == 1        { st[id] = "hand"; next }
+      st[id] == "hand"              { next }
+      rest ~ /^# rec files missing/ { st[id] = "rec-missing"; next }
+      rest ~ /^# cook refused/      { st[id] = "cook-refused"; next }
+      rest ~ /^# cook failed/       { st[id] = "cook-failed"; next }
+      rest ~ /^# malformed id/      { st[id] = "malformed-id"; next }
+                                    { st[id] = "skipped" }
+      END { for (i in st) print i, st[i] }' "$STATE_FILE")
+  {
+    echo "# owed $now $(date -u -d "@$now" '+%Y-%m-%dT%H:%M:%SZ')"
+    {
+      for id in "${!row_overdue[@]}"; do
+        st=${marks["$id"]-}
+        case "$st" in archived | hand) continue ;; esac
+        if [[ -z "$st" ]]; then
+          if [[ -n "${row_errored["$id"]-}" ]]; then st=errored; else st=not-archived; fi
+        fi
+        owed_line "${row_date["$id"]}" "$id" "$st"
+      done
+      while read -r id day found; do
+        [[ -n "$id" && -z "${known["$id"]-}" && "$found" =~ ^[0-9]+$ ]] || continue
+        (( now - found >= OWED_MINUTES * 60 )) || continue
+        st=${marks["$id"]-}
+        case "$st" in archived | hand) continue ;; esac
+        owed_line "$day" "$id" "${st:-not-archived}"
+      done < "$CUT_FILE"
+      for id in "${!marks[@]}"; do
+        case "${marks["$id"]}" in archived | hand) continue ;; esac
+        [[ -z "${known["$id"]-}" ]] || continue
+        awk -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$CUT_FILE" && continue
+        owed_line unknown "$id" "${marks["$id"]}"
+      done
+    } | sort -u
+  } > "$OWED_FILE.new" && mv -f "$OWED_FILE.new" "$OWED_FILE" \
+    || log "owed.txt not written — it ages, and the recording lane says exporter-stalled at two hours"
+}
 
 # kitchen <method> <path> [json] — kitchen's answer: its body, then a last line holding the HTTP
 # code. Fails only when kitchen could not be asked at all (refused, timed out). Bodies arrive by
@@ -108,7 +199,7 @@ cook_failed() {
   return 1
 }
 
-# args: <id> <YYYY-MM-DD of endedAt>
+# args: <id> <YYYY-MM-DD it ended — its last write, for a recording Craig cut short>
 # returns 0 when settled (archived or permanently skipped), 1 on transient failure
 export_one() {
   local id="$1" rec_date="$2"
@@ -313,34 +404,114 @@ export_one() {
 stopping=""
 trap 'stopping=1' TERM INT
 
+# sweep — one read of Craig's database and one listing of its rec dir, then a cook for every
+# recording that wants one, oldest first, with owed.txt written before the cooks and after them.
+# A sweep that could read neither cooks nothing and leaves owed.txt as it was: a list written then
+# would say "nothing owed" without having looked, so the list ages instead — and an unreadable rec
+# dir would otherwise read as every recording's raw files gone, each given up for good.
+sweep() {
+  local rows names
+  # EVERY row, every time — never a window. `LIMIT 25` (bee1's) worked until the 25 oldest ended
+  # recordings of all time were all exported: from then on a new recording never entered the window
+  # and the loop slept on, logging nothing (measured 2026-09-06 22:34Z–22:57Z: 32 ended, the 25
+  # oldest marked, seven of Daniel's recordings invisible — [[craig-exporter-sweep-window]]). A cook
+  # is asked only for what Craig still holds (`expiresAt`: an expired recording has no raw files to
+  # cook); what is owed reads every row, expired or not; and the ids say which recordings in the
+  # rec dir have lost theirs. A handful of rows a week, each judged by the database's own clock.
+  rows=$(psql -t -A -F '|' -c "
+    SELECT id,
+           COALESCE(to_char(\"endedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD'), ''),
+           COALESCE(\"endedAt\" < NOW() - INTERVAL '${SETTLE_MINUTES} minutes', false),
+           COALESCE(\"endedAt\" < NOW() - INTERVAL '${OWED_MINUTES} minutes', false),
+           COALESCE(\"expiresAt\" > NOW(), false),
+           COALESCE(\"errored\", false)
+      FROM \"Recording\"
+     ORDER BY \"endedAt\" ASC NULLS LAST;" 2>&1) || { log "psql sweep failed: $rows"; return 1; }
+  # `ls`, not a glob: a glob over a folder it cannot read answers "no files"; a listing fails
+  names=$(ls -1A -- "$REC_DIR" 2>&1) || { log "rec dir unread — nothing cooked: ${names:0:200}"; return 1; }
+
+  local -A known=() row_date=() row_overdue=() row_errored=() cut=()
+  local cook=() id rec_date settled overdue live errored name mt now
+  while IFS='|' read -r id rec_date settled overdue live errored; do
+    [[ -n "$id" ]] || continue
+    known["$id"]=1
+    row_date["$id"]=$rec_date
+    [[ "$overdue" == t ]] && row_overdue["$id"]=1
+    [[ "$errored" == t ]] && row_errored["$id"]=1
+    [[ "$settled" == t && "$live" == t && "$errored" == f ]] && cook+=("$id")
+  done <<<"$rows"
+
+  now=$(date +%s)
+  while IFS= read -r name; do
+    [[ "$name" =~ ^([0-9A-Za-z]+)\.ogg\.info$ ]] || continue
+    id=${BASH_REMATCH[1]}
+    # Craig holds its row (the database says when it ended), or its audio was deleted on the
+    # download page, which keeps the .info and removes the rest (ferret's deleteRecording)
+    [[ -z "${known["$id"]-}" && -e "$REC_DIR/$id.ogg.data" ]] || continue
+    mt=$(stat -c %Y -- "$REC_DIR/$id.ogg.data" 2>/dev/null) || continue
+    (( now - mt >= SETTLE_MINUTES * 60 )) || continue   # written to minutes ago: not settled yet
+    cut["$id"]=$mt
+    remember_cut "$id" "$(date -u -d "@$mt" +%F)"
+  done <<<"$names"
+
+  write_owed
+  for id in "${cook[@]}"; do
+    [[ -n "$stopping" ]] && return 0
+    is_marked "$id" && continue
+    export_one "$id" "${row_date["$id"]}" || true
+  done
+  while read -r mt id; do
+    [[ -n "$id" ]] || continue
+    [[ -n "$stopping" ]] && return 0
+    is_marked "$id" && continue
+    export_one "$id" "$(date -u -d "@$mt" +%F)" || true   # dated by its last write
+  done < <(for id in "${!cut[@]}"; do echo "${cut["$id"]} $id"; done | sort -n)
+  write_owed
+}
+
+# hand_act retry|give-up <id> — the two acts that take a recording off owed.txt (docs/dnd-pipeline/
+# README.md, «When the recording lane is red»), run in this container so the files stay uid 33's:
+#   docker exec craig-exporter /export-recordings.sh retry <id>    — cooked again at the next sweep
+#   docker exec craig-exporter /export-recordings.sh give-up <id>  — owed no more; its audio is kept
+# An archived recording is refused both: nothing is owed, and the ingest has taken it off the share,
+# so a second cook would land the session twice. A retry rewrites the two files while a sweep may be
+# appending to them, which can lose that sweep's line; the target folder still guards an archive.
+hand_act() {
+  local act="$1" id="${2-}" f
+  if [[ $# -ne 2 || ! "$id" =~ ^[0-9A-Za-z]+$ ]]; then
+    echo "usage: export-recordings.sh retry|give-up <recording id: letters and digits>" >&2
+    return 2
+  fi
+  touch "$STATE_FILE" "$FAILURES_FILE" || return 1
+  if awk -v id="$id" '$1 == id && NF == 1 { found = 1 } END { exit !found }' "$STATE_FILE"; then
+    echo "$id is archived — nothing is owed, and a second cook would land it twice" >&2
+    return 1
+  fi
+  case "$act" in
+    retry)
+      for f in "$STATE_FILE" "$FAILURES_FILE"; do
+        awk -v id="$id" '$1 != id' "$f" > "$f.new" && mv -f "$f.new" "$f" || return 1
+      done
+      echo "$id: its marks and failed cooks are gone — the next sweep cooks it, while Craig holds its raw files"
+      ;;
+    give-up)
+      if awk -v line="$id # $GIVEN_UP_BY_HAND" 'index($0, line) == 1 { found = 1 } END { exit !found }' "$STATE_FILE"; then
+        echo "$id was given up by hand already"
+      else
+        mark "$id" "$GIVEN_UP_BY_HAND" || return 1
+        echo "$id: given up by hand — owed no more and never cooked again; its raw files stay until Craig's expiry"
+      fi
+      ;;
+  esac
+}
+
 main() {
   mkdir -p "$STATE_DIR" "$SHARE_DIR/.tmp"
-  touch "$STATE_FILE" "$FAILURES_FILE"
-  log "exporter up — share=$SHARE_DIR rec=$REC_DIR cooked=$COOKED_DIR kitchen=$KITCHEN_URL poll=${POLL_INTERVAL}s settle=${SETTLE_MINUTES}m"
-  local rows id rec_date sweeps=0
+  touch "$STATE_FILE" "$FAILURES_FILE" "$CUT_FILE"
+  log "exporter up — share=$SHARE_DIR rec=$REC_DIR cooked=$COOKED_DIR kitchen=$KITCHEN_URL poll=${POLL_INTERVAL}s settle=${SETTLE_MINUTES}m owed=${OWED_MINUTES}m"
+  local sweeps=0
   while [[ -z "$stopping" ]]; do
-    # The sweep is EVERY unexpired ended recording, oldest first — never a fixed number
-    # of the oldest. `LIMIT 25` (bee1's) worked until the 25 oldest ended recordings of
-    # all time were all exported: from then on a new recording never entered the window
-    # and the loop slept on, logging nothing (measured 2026-09-06 22:34Z–22:57Z: 32
-    # ended, the 25 oldest marked, seven of Daniel's recordings invisible —
-    # [[craig-exporter-sweep-window]]). `expiresAt` bounds it to what Craig still holds
-    # (7 days): an expired recording has no rec files to cook and needs no mark.
-    rows=$(psql -t -A -F '|' -c "
-      SELECT id,
-             to_char(\"endedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD')
-        FROM \"Recording\"
-       WHERE \"endedAt\" IS NOT NULL
-         AND \"errored\" = false
-         AND \"endedAt\" < NOW() - INTERVAL '${SETTLE_MINUTES} minutes'
-         AND \"expiresAt\" > NOW()
-       ORDER BY \"endedAt\" ASC;" 2>&1) || { log "psql sweep failed: $rows"; rows=""; }
-    while IFS='|' read -r id rec_date; do
-      [[ -n "$id" ]] || continue
-      [[ -n "$stopping" ]] && break
-      is_marked "$id" && continue
-      export_one "$id" "$rec_date" || true
-    done <<<"$rows"
+    sweep || true
     [[ -n "$stopping" ]] && break
     if (( MAX_SWEEPS > 0 && ++sweeps >= MAX_SWEEPS )); then
       log "$sweeps sweep(s) done — exporter stopping (MAX_SWEEPS)"
@@ -354,4 +525,8 @@ main() {
   log "SIGTERM received — exporter stopping"
 }
 
-main
+case "${1-}" in
+  "") main ;;
+  retry | give-up) hand_act "$@" ;;
+  *) echo "usage: export-recordings.sh [retry|give-up <recording id>]" >&2; exit 2 ;;
+esac

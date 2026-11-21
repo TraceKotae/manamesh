@@ -6,10 +6,12 @@ that fails after its retries, a landing that loses a race, a GitLab that answers
 one request of ten — so every verdict is fired here against a stand-in GitLab that keeps
 branches, pipelines, jobs and the queue's directories and answers the same routes.
 
-TWO CONTRACTS WITH THE PRODUCERS are enforced by reading their own files, handed in by
+THREE CONTRACTS WITH THE PRODUCERS are enforced by reading their own files, handed in by
 the flake check (checks.recording-lane-check-tests) and failing rather than skipping
 without them: the pipeline's job names (ci/) and the queue's directory names and job-file
-suffixes (app/obsidianai), plus the collector's list of pipeline states still walking.
+suffixes (app/obsidianai), plus the collector's list of pipeline states still walking; and
+the list Craig's exporter writes (app/craig/exporter), every word of which the runbook's
+table must name.
 
 Run locally from this directory:
     nix shell --inputs-from ../../.. nixpkgs#python3 --command python3 -m unittest -v
@@ -157,9 +159,17 @@ def world():
             .project(AVERNUS["id"], queue_dirs=()).project(AVERNUS["queue"]))
 
 
-def run(gl, repos=(MEETINGS,), extra=(), now=NOW):
+def run(gl, repos=(MEETINGS,), extra=(), now=NOW, craig_owed=None):
     api = rlc.Api("https://gitlab.example", "tok", fetch=gl.fetch)
-    return rlc.verdict(api, list(repos), list(extra), now=now)
+    return rlc.verdict(api, list(repos), list(extra), now=now, craig_owed=craig_owed)
+
+
+def owed_list(directory, *lines, at=NOW):
+    """An owed.txt as Craig's exporter writes it (export-recordings.sh, write_owed)."""
+    path = os.path.join(directory, "owed.txt")
+    with open(path, "w") as fh:
+        fh.write("".join(f"{line}\n" for line in (f"# owed {at} 2027-01-15T08:00:00Z", *lines)))
+    return path
 
 
 FAILED_TRANSCRIBE = (("transcribe", "failed"), ("land-enqueue", "skipped"))
@@ -565,6 +575,14 @@ class TestMain(unittest.TestCase):
         self.assertEqual((rc, out), (rlc.EXIT_UNREAD, ""))
         self.assertIn("unread: meetings branches: HTTP 502", err)
 
+    def test_craigs_list_reaches_the_verdict_and_its_absence_is_unread(self):
+        path = owed_list(self.dir.name, f"{S1} not-archived")
+        self.assertEqual(self.call(world(), "--craig-owed", path)[:2],
+                         (0, f"craig:{S1}:not-archived\n"))
+        rc, out, err = self.call(world(), "--craig-owed", path + ".gone")
+        self.assertEqual((rc, out), (rlc.EXIT_UNREAD, ""))
+        self.assertIn("craig's owed list", err)
+
     def test_the_extra_queue_reaches_the_verdict(self):
         gl = world().project("campaigns/avernus-dm-vault")
         gl.queue_file("campaigns/avernus-dm-vault", "failed", f"{S2}__analysis.json")
@@ -590,6 +608,87 @@ class TestMain(unittest.TestCase):
                 rlc.main(["--env-file", self.env, *args])
             if isinstance(cm.exception, SystemExit):
                 self.assertNotIn(cm.exception.code, (0, rlc.EXIT_UNREAD), breakage)
+
+
+class TestCraig(unittest.TestCase):
+    """Rule C: the list Craig's exporter writes of the recordings it owes."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = os.path.join(self.dir.name, "owed.txt")
+
+    def raw(self, data):
+        with open(self.path, "wb") as fh:
+            fh.write(data)
+
+    def unread(self, why):
+        with self.assertRaises(rlc.Unread) as cm:
+            rlc.craig_findings(self.path, NOW)
+        self.assertIn(why, str(cm.exception))
+
+    def test_nothing_owed_says_nothing(self):
+        owed_list(self.dir.name)
+        self.assertEqual(rlc.craig_findings(self.path, NOW), [])
+
+    def test_each_recording_owed_is_said_by_its_session_and_the_exporters_word(self):
+        owed_list(self.dir.name, f"{S1} cook-failed", "unknown_ZyXwVu654321 not-archived",
+                  "- malformed-id")
+        self.assertEqual(rlc.craig_findings(self.path, NOW), [
+            f"craig:{S1}:cook-failed", "craig:unknown_ZyXwVu654321:not-archived",
+            "craig:malformed-id"])
+
+    def test_a_list_older_than_two_hours_is_the_exporter_stalled(self):
+        owed_list(self.dir.name, f"{S1} cook-failed", at=NOW - rlc.CRAIG_STALL_S - 1)
+        self.assertEqual(rlc.craig_findings(self.path, NOW),
+                         ["craig:exporter-stalled", f"craig:{S1}:cook-failed"])
+        owed_list(self.dir.name, at=NOW - rlc.CRAIG_STALL_S)
+        self.assertEqual(rlc.craig_findings(self.path, NOW), [])
+
+    def test_an_absent_list_is_unread(self):
+        self.unread("absent")
+
+    def test_a_list_that_will_not_open_is_unread(self):
+        os.mkdir(self.path)
+        self.unread("owed.txt")
+
+    def test_a_list_without_its_first_line_is_unread(self):
+        self.raw(b"")
+        self.unread("first line")
+        self.raw(b"# owed soon\n")
+        self.unread("first line")
+        self.raw(f"{S1} cook-failed\n".encode())
+        self.unread("first line")
+
+    def test_a_line_it_does_not_read_is_unread_never_dropped(self):
+        for line in ("2026-10-07_AbCdEf123456 Cook-Failed", "2026-10-07_AbCdEf123456",
+                     "Project Mana/Trace cook-failed", f"{S1} cook failed 3x: boom",
+                     "../etc/passwd cook-failed"):
+            owed_list(self.dir.name, line)
+            self.unread("does not read")
+
+    def test_a_list_that_is_not_text_is_unread(self):
+        self.raw(f"# owed {NOW} x\n".encode() + b"\xff\xfe\n")
+        self.unread("owed.txt")
+
+    def test_the_lane_says_craigs_and_gitlabs_together(self):
+        gl = world().queue_file(MEETINGS["id"], "failed", f"{S2}__meeting.json")
+        path = owed_list(self.dir.name, f"{S1} rec-missing")
+        self.assertEqual(run(gl, craig_owed=path),
+                         [f"craig:{S1}:rec-missing", f"meetings:{S2}:notes-failed"])
+        self.assertEqual(run(gl), [f"meetings:{S2}:notes-failed"], "nothing read when not handed in")
+
+    def test_an_unread_list_makes_the_lane_unread_before_gitlab_is_asked(self):
+        gl = world().queue_file(MEETINGS["id"], "failed", f"{S2}__meeting.json")
+        with self.assertRaises(rlc.Unread):
+            run(gl, craig_owed=self.path)
+        self.assertEqual(gl.asked, [])
+
+    def test_only_the_label_a_session_and_a_word_travel(self):
+        path = owed_list(self.dir.name, f"{S1} cook-refused", "unknown_ZyXwVu654321 skipped",
+                         "- malformed-id", at=NOW - 3 * 3600)
+        for token in rlc.render(rlc.craig_findings(path, NOW)).split(","):
+            self.assertRegex(token, r"^craig:((\d{4}-\d\d-\d\d|unknown)_[A-Za-z0-9]+:)?[a-z][a-z-]*$")
 
 
 class TestContractsWithTheProducers(unittest.TestCase):
@@ -625,6 +724,24 @@ class TestContractsWithTheProducers(unittest.TestCase):
             handler = fh.read()
         self.assertIn(f'os.path.join(vault_path, "{rlc.QUEUE_ROOT}", "done")', handler)
         self.assertIn("done", rlc.QUEUE_DIRS)
+
+    def test_craigs_exporter_writes_what_this_file_reads_and_the_runbook_names_each_word(self):
+        with open(self.source("CRAIG_EXPORTER_SH", "app", "craig", "exporter",
+                              "export-recordings.sh")) as fh:
+            script = fh.read()
+        self.assertIn('echo "# owed $now ', script, "the list's first line moved or changed")
+        words = set(re.findall(r'st\[id\] = "([a-z-]+)"', script)) - {"archived", "hand"}
+        words |= set(re.findall(r'\bst=([a-z-]+)\b', script))
+        words |= set(re.findall(r'\$\{st:-([a-z-]+)\}', script))
+        words |= set(re.findall(r'echo "- ([a-z-]+)"', script))
+        self.assertLessEqual({"cook-failed", "rec-missing", "not-archived", "malformed-id"}, words,
+                             f"read only {sorted(words)} out of the exporter — the reading broke")
+        for word in sorted(words):
+            self.assertRegex(f"{S1} {word}", rlc.CRAIG_LINE_RE, word)
+        with open(self.source("DND_PIPELINE_README", "docs", "dnd-pipeline", "README.md")) as fh:
+            readme = fh.read()
+        for word in sorted(words | {"exporter-stalled"}):
+            self.assertTrue(f"`{word}`" in readme, f"the runbook's table does not name `{word}`")
 
     def test_every_state_the_collector_calls_walking_is_walking_here(self):
         with open(self.source("RECORDING_STATS_PY", "hosts", "msa2", "recording-stats",

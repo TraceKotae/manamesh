@@ -3,7 +3,8 @@
 # against a stand-in for kitchen's job API as the pinned build answers it and a stand-in psql.
 # The archive it writes is read back the way the pipeline reads it — the folder, its tracks, the
 # .complete marker, the poke — and kitchen's side is read back from the stand-in: what was asked,
-# which job was gone on with, which was dropped.
+# which job was gone on with, which was dropped. owed.txt, which the recording lane reads, is read
+# back for every reason a recording can be owed, and the hand acts are run as the README has them.
 #
 # THE TEETH, on every run (the needs-lint idiom): copies of the script broken on purpose must each
 # fail the test that guards what was broken. A suite that stopped asserting, a runner that stopped
@@ -56,5 +57,18 @@ pkgs.runCommand "craig-exporter-tests"
     mutant no-complete-marker test_archived 's|: > "$tmp/.complete"|: no marker|'
     # the wait on a cook deaf to a stop: docker would SIGKILL it at the leash
     mutant deaf-to-a-stop test_stop_during_a_wait_leaves_at_once '/kitchen keeps cooking job/d'
+    # a sweep that could not read the database writing owed.txt anyway: "nothing owed", unlooked
+    mutant unread-says-nothing-owed test_psql_failing_leaves_the_owed_list_as_it_was \
+      '/psql sweep failed/s/return 1/rows=""/'
+    # a give-up by hand not read: the recording lane would stay red after the act that clears it
+    mutant hand-give-up-unread test_a_recording_given_up_by_hand_is_owed_no_more \
+      '/index(rest, hand) == 1/d'
+    # a recording Craig cut short left on the disk: its session would never reach the share
+    mutant cut-short-left-behind test_a_recording_cut_short_is_cooked_from_its_raw_files \
+      '/cut\[".id"\]=.mt$/d'
+    # a recording cut short owed the moment it is found — a page for a cook a second away
+    mutant cut-short-owed-at-once \
+      test_a_recording_cut_short_is_owed_two_hours_after_it_was_found_and_after_its_files \
+      '/now - found >= OWED_MINUTES/d'
     touch $out
   ''

@@ -1071,7 +1071,8 @@
         # templates, the queue's directories and job-file suffixes out of obsidianai's scanner
         # and recording handler, and the pipeline states that are still walking out of the
         # wall's collector. A rename in any of them reds here instead of turning the row green
-        # for ever.
+        # for ever. Craig's exporter and the runbook too: the list the exporter writes must be
+        # the shape the checker reads, and every word in it must be named in the runbook's table.
         recording-lane-check-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "recording-lane-check-tests"
@@ -1082,6 +1083,8 @@
               env.RECORDING_SCAN_PY = "${./app/obsidianai/src/worker/recording_scan.py}";
               env.RECORDING_HANDLER_PY = "${./app/obsidianai/src/worker/handlers/recording.py}";
               env.RECORDING_STATS_PY = "${./hosts/msa2/recording-stats/recording_stats.py}";
+              env.CRAIG_EXPORTER_SH = "${./app/craig/exporter/export-recordings.sh}";
+              env.DND_PIPELINE_README = "${./docs/dnd-pipeline/README.md}";
             } ''
             cd ${./hosts/msa2/recording-lane-check}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .

@@ -23,6 +23,22 @@
 # only while the wall is watched (hub-demand), and a failure at midnight has no viewer. This unit
 # runs on its own timer whether or not anyone is looking.
 #
+# CRAIG'S EXPORTER IS THE LANE'S FIRST STAGE ([[craig-exporter-give-up-red]]; Daniel, 2026-11-21:
+# "D2 a)"). A recording that never reaches the share never reaches GitLab either, so the checker
+# also reads the list the exporter writes of the recordings it owes (app/craig/exporter/
+# export-recordings.sh, write_owed): `craig:<session>:<why>`, and `craig:exporter-stalled` for a
+# list two hours old. Read from the exporter's state folder on this disk, as root; the path is
+# compose's bind for it, held to compose.yaml at eval below.
+#
+# FIRING THE CRAIG RED ON PURPOSE (Daniel, 2026-11-21: "D4 ok"). A recording cannot be made to
+# go undelivered cheaply, so the drill plants the list instead, through the seam CRAIG_OWED: one
+# hand run of this unit's own script, the health-publisher drill's form, with CRAIG_OWED naming a
+# list on /run (memory) in the exporter's shape. It pushes a real red and pages — this row's alerts
+# fire on the first red — and the next timer run, within five minutes, turns it green from the real
+# list; remove the planted one after. The unit's PATH lives in its environment, not its script:
+#   s=$(systemctl show recording-lane-reporter -p ExecStart --value | grep -o 'path=[^ ;]*' | cut -d= -f2)
+#   env $(systemctl show recording-lane-reporter -p Environment --value) CRAIG_OWED=/run/<list> "$s"
+#
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2 — NOT redeclared
 # here; sopsFile is single-value).
 { config, lib, pkgs, ... }:
@@ -40,6 +56,12 @@ let
   # alert says.
   extraQueues = [ "campaigns/avernus-dm-vault=avernus-dm" ];
 
+  # Craig's exporter's state folder, as compose binds it (/state in the container); its list is
+  # read only where the craig pod is declared. CRAIG_OWED is the drill's seam (the header).
+  craigState = "/var/lib/craig/exporter";
+  hasCraig = config.manamesh.pods ? craig;
+  craigArg = lib.optionalString hasCraig "--craig-owed \"\${CRAIG_OWED:-${craigState}/owed.txt}\"";
+
   recording-lane-check = pkgs.runCommand "recording-lane-check"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
     install -Dm755 ${./recording-lane-check}/recording_lane_check.py $out/bin/recording-lane-check
@@ -48,10 +70,18 @@ let
   '';
 in
 {
-  assertions = [{
-    assertion = config.manamesh.recordingStats.enable;
-    message = "recording-lane-reporter reads recording-stats' rendered env (its GitLab address, repos and token): enable manamesh.recordingStats on this host, or give the reporter an env of its own.";
-  }];
+  assertions = [
+    {
+      assertion = config.manamesh.recordingStats.enable;
+      message = "recording-lane-reporter reads recording-stats' rendered env (its GitLab address, repos and token): enable manamesh.recordingStats on this host, or give the reporter an env of its own.";
+    }
+    {
+      # the folder the reporter reads is the one the exporter writes: a path that drifted from the
+      # bind would leave the list absent, which is unread, and the row silent until its heartbeat
+      assertion = !hasCraig || lib.hasInfix "- ${craigState}:/state" (builtins.readFile ../../app/craig/compose.yaml);
+      message = "recording-lane-reporter reads Craig's owed list from ${craigState}, which app/craig/compose.yaml no longer binds to the exporter's /state: move the two together.";
+    }
+  ];
 
   systemd.services.recording-lane-reporter = {
     description = "Push whether a recorded session is stuck for good to Gatus on the Pi (ADR-0027)";
@@ -74,7 +104,8 @@ in
       # (estate-lib's errexit-lint.py; unit-script-set-e-lint).
       rc=0
       err="$(timeout 150 ${recording-lane-check}/bin/recording-lane-check \
-        --env-file ${envFile} ${lib.concatMapStringsSep " " (q: "--queue ${lib.escapeShellArg q}") extraQueues} 2>"$why")" || rc=$?
+        --env-file ${envFile} ${lib.concatMapStringsSep " " (q: "--queue ${lib.escapeShellArg q}") extraQueues} \
+        ${craigArg} 2>"$why")" || rc=$?
       # Which of its exits the run took is said in the journal, with what the checker gave as
       # the reason — the row itself can only say up or down.
       case "$rc" in

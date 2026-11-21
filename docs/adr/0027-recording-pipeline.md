@@ -213,3 +213,35 @@ whisper again. The session it leaves is the recording lane's row to announce.
 probably the best"*). Craig leaves a 65-byte empty track for it; that comes back as 0.0 s too,
 keeps its empty transcript and gets its note, as before. What tells the two apart is what was
 stored, never what came back.
+
+## Amendment 2026-11-21 — what Craig's exporter has not delivered holds the row red too (craig-exporter-give-up-red)
+
+The row of 2026-10-07 starts at the session branch, so it saw nothing before the share. Craig's
+exporter gave a recording up for good — a cook that failed three times, a cook kitchen refused,
+raw files gone before the cook — and said so only in its journal and its state file. Quieter
+still, a recording it kept retrying left Craig's seven days with no mark at all, and one the bot
+cut short (killed or crashed under it) lost its database row at the bot's next start while its
+raw files stayed on disk, a row the exporter would never ask about.
+
+**The lane's first stage is Craig's exporter, on the same row** (Daniel, 2026-11-21: *"D1 a)"*,
+*"D2 a)"*). A recording is owed when it is not archived onto the share two hours after it ended —
+after it was found, for one Craig cut short — and the exporter writes what it owes at every sweep
+that could read Craig's database and its folder of raw recordings. The reporter reads that list on
+msa2's disk: one token per recording, `craig:<session>:<why>`, and `craig:exporter-stalled` for a
+list two hours old, because an exporter that does not sweep writes no list.
+
+**Cleared by an act** (*"D3 a)"*): archived after the exporter's `retry`, or its `give-up`, which
+keeps the raw files until Craig's expiry. Never by the expiry itself — that is when the loss
+becomes permanent.
+
+**A recording Craig cut short is cooked like any other** (Daniel, the same day: *"Cook it like any
+other"*): kitchen cooks from the raw files alone, so it reaches the pipeline as its own session,
+and an evening restarted after a crash gives two sets of notes.
+
+**Failure signals.** A list that cannot be read, or holds a line the checker does not read, is
+unread, like a GitLab that does not answer: nothing is pushed, and the heartbeat bounds it. The
+words the exporter writes are its own; the checker holds their shape, and its suite holds them to
+the runbook's table. Every way is fired in the build (`checks.craig-exporter`,
+`checks.recording-lane-check-tests`); the drill that fires the live row is in
+`hosts/msa2/recording-lane-reporter.nix`, and the acts are `docs/dnd-pipeline/README.md`, "When
+the recording lane is red".

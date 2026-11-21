@@ -5,7 +5,9 @@ stand-in for kitchen — Craig v3's cook — and a stand-in psql. Every way a re
 fired here once: archived; a job of ours gone on with; the raw files gone; kitchen away, refusing,
 starting; a cook failing until it is given up; a cook cancelled, forgotten, past its ceiling; a
 zip that is missing or does not read back; a share that will not take the unpacking; a stop in
-the middle of a wait.
+the middle of a wait; a recording Craig cut short, cooked from its raw files; what is owed, in
+owed.txt, for every reason it can be owed and every way it stops being owed; and the two hand
+acts, retry and give-up.
 
 The stand-in answers the way kitchen's routes answer in the pinned build (a5a6de69:
 apps/kitchen/src/index.ts, packages/types/src/kitchen.d.ts): JobJSON bodies; 400 {"error": …}
@@ -219,8 +221,13 @@ class ExporterTest(unittest.TestCase):
         env.update(extra)
         return env
 
+    @staticmethod
+    def row(rec, date=DATE, settled="t", overdue="f", live="t", errored="f"):
+        """One row as the sweep's query prints it: id|ended day|settled|owed|unexpired|errored."""
+        return f"{rec}|{date}|{settled}|{overdue}|{live}|{errored}\n"
+
     def sweep(self, rows=((REC, DATE),), **extra):
-        self.rows_file.write_text("".join(f"{r}|{d}\n" for r, d in rows))
+        self.rows_file.write_text("".join(self.row(*r) for r in rows))
         env = self.env(**extra)
         bash = shutil.which("bash", path=env["PATH"])
         p = subprocess.run([bash, EXPORTER], env=env, capture_output=True, text=True, timeout=120)
@@ -273,9 +280,11 @@ class ExporterTest(unittest.TestCase):
         self.recording()
         self.sweep()
         query = (self.tmp / "psql-args").read_text()
-        for needle in ('FROM "Recording"', '"endedAt" IS NOT NULL', '"errored" = false',
-                       '"expiresAt" > NOW()', 'ORDER BY "endedAt" ASC'):
+        for needle in ('FROM "Recording"', '"endedAt" < NOW() - INTERVAL \'2 minutes\'',
+                       '"endedAt" < NOW() - INTERVAL \'120 minutes\'', '"expiresAt" > NOW()',
+                       '"errored"', 'ORDER BY "endedAt" ASC NULLS LAST'):
             self.assertIn(needle, query)
+        self.assertNotIn("WHERE", query, "what is owed reads every row, expired or not")
         self.assertNotIn("accessKey", query, "v3's exporter needs no access key")
 
     def test_names_become_safe_path_parts(self):
@@ -519,11 +528,198 @@ class ExporterTest(unittest.TestCase):
         self.assert_archived()
         self.assertEqual(self.failure_lines(), ["Zz9Yy8Xx7Ww6 other"])
 
+    # ---- which rows are cooked ----
+    def test_only_an_ended_settled_unexpired_row_is_cooked(self):
+        self.recording()
+        for row in ((REC, "", "f"), (REC, DATE, "f"), (REC, DATE, "t", "f", "f"), (REC, DATE, "t", "f", "t", "t")):
+            self.sweep(rows=(row,))
+            self.assertEqual(self.kitchen.requests, [], f"cooked {row}")
+        self.sweep()
+        self.assert_archived()
+
+    # ---- what is owed: owed.txt, read by msa2's recording-lane-check ----
+    def owed(self):
+        lines = (self.state / "owed.txt").read_text().splitlines()
+        self.assertTrue(lines and lines[0].startswith("# owed "), f"{lines} / {self.log}")
+        return int(lines[0].split()[2]), lines[1:]
+
+    def test_nothing_owed_is_a_list_that_says_when_and_nothing_else(self):
+        self.recording()
+        t0 = int(time.time())
+        self.sweep(rows=((REC, DATE, "t", "t"),))
+        self.assert_archived()
+        at, lines = self.owed()
+        self.assertEqual(lines, [], "an archived recording is owed nothing")
+        self.assertLessEqual(abs(at - t0), 10)
+
+    def test_a_give_up_is_owed_once_two_hours_have_passed(self):
+        (self.state / "exported.txt").write_text(f"{REC} # cook failed 3x: Error: boom\n")
+        self.sweep(rows=((REC, DATE, "t", "f"),))
+        self.assertEqual(self.owed()[1], [], "owed before its two hours")
+        self.sweep(rows=((REC, DATE, "t", "t"),))
+        self.assertEqual(self.owed()[1], [f"{DATE}_{REC} cook-failed"])
+        self.assertEqual(self.kitchen.requests, [], "a recording given up was cooked again")
+
+    def test_each_give_up_is_owed_by_its_own_word(self):
+        reasons = {"Aa1111111111": "rec files missing", "Bb2222222222": "rec files missing (kitchen)",
+                   "Cc3333333333": "cook refused: Invalid recording ID", "Dd4444444444": "cook failed 3x: x",
+                   "Ee5555555555": "a reason nobody has written yet"}
+        (self.state / "exported.txt").write_text("".join(f"{i} # {r}\n" for i, r in reasons.items()))
+        self.sweep(rows=[(i, DATE, "t", "t") for i in reasons])
+        self.assertEqual(self.owed()[1], [
+            f"{DATE}_Aa1111111111 rec-missing", f"{DATE}_Bb2222222222 rec-missing",
+            f"{DATE}_Cc3333333333 cook-refused", f"{DATE}_Dd4444444444 cook-failed",
+            f"{DATE}_Ee5555555555 skipped"])
+
+    def test_a_recording_still_retried_past_two_hours_is_owed(self):
+        self.recording()
+        self.kitchen.post_answer = (502, {"error": "Bad Gateway"})
+        self.sweep(rows=((REC, DATE, "t", "t"),))
+        self.assert_untouched()
+        self.assertEqual(self.owed()[1], [f"{DATE}_{REC} not-archived"])
+
+    def test_an_expired_recording_never_archived_stays_owed_and_is_not_cooked(self):
+        self.recording()
+        self.sweep(rows=((REC, DATE, "t", "t", "f"),))
+        self.assertEqual(self.kitchen.requests, [], "an expired recording was cooked")
+        self.assertEqual(self.owed()[1], [f"{DATE}_{REC} not-archived"])
+
+    def test_an_errored_recording_is_owed_by_that_word_and_not_cooked(self):
+        self.recording()
+        self.sweep(rows=((REC, DATE, "t", "t", "t", "t"),))
+        self.assertEqual(self.kitchen.requests, [])
+        self.assertEqual(self.owed()[1], [f"{DATE}_{REC} errored"])
+
+    def test_a_recording_given_up_by_hand_is_owed_no_more(self):
+        (self.state / "exported.txt").write_text(f"{REC} # cook failed 3x: x\n{REC} # given up by hand\n")
+        self.sweep(rows=((REC, DATE, "t", "t"),))
+        self.assertEqual(self.owed()[1], [])
+
+    def test_a_give_up_the_database_does_not_hold_is_owed_at_once(self):
+        (self.state / "exported.txt").write_text(f"{REC} # cook refused: x\nZz9Yy8Xx7Ww6\n")
+        self.sweep(rows=())
+        self.assertEqual(self.owed()[1], [f"unknown_{REC} cook-refused"])
+
+    def test_a_malformed_id_is_owed_without_its_name(self):
+        self.sweep(rows=(("../etc.passwd", DATE, "t", "t"),))
+        self.assertEqual(self.owed()[1], ["- malformed-id"])
+        self.assertNotIn("passwd", (self.state / "owed.txt").read_text())
+
+    def test_psql_failing_leaves_the_owed_list_as_it_was(self):
+        (self.state / "owed.txt").write_text("# owed 1 the last sweep that looked\n")
+        self.sweep(PSQL_FAIL="1")
+        self.assertEqual((self.state / "owed.txt").read_text(), "# owed 1 the last sweep that looked\n")
+
+    def test_an_unreadable_rec_dir_cooks_nothing_gives_nothing_up_and_leaves_the_list(self):
+        self.recording()
+        (self.state / "owed.txt").write_text("# owed 1 the last sweep that looked\n")
+        self.sweep(REC_DIR=str(self.tmp / "no-such-folder"))
+        self.assertIn("rec dir unread", self.log)
+        self.assertEqual(self.kitchen.requests, [])
+        self.assertNotIn(REC, [l.split()[0] for l in self.state_lines() if l.strip()],
+                         "a recording was given up over a folder that could not be read")
+        self.assertEqual((self.state / "owed.txt").read_text(), "# owed 1 the last sweep that looked\n")
+
+    # ---- a recording Craig cut short: its row deleted, its raw files on disk ----
+    def cut_short(self, rec=REC, age=3600, data=True):
+        self.recording(rec)
+        if data:
+            path = self.rec / f"{rec}.ogg.data"
+            path.write_bytes(b"OggS-raw")
+            t = time.time() - age
+            os.utime(path, (t, t))
+        return time.strftime("%Y-%m-%d", time.gmtime(time.time() - age))
+
+    def test_a_recording_cut_short_is_cooked_from_its_raw_files(self):
+        day = self.cut_short()
+        self.sweep(rows=())
+        target = self.share / "craig" / "Dungeon Crew" / "Trace" / f"{day}_{REC}"
+        self.assertTrue(target.is_dir(), self.log)
+        self.assertIn(REC, self.state_lines())
+        self.assertIn("a recording cut short", self.log)
+        (line,) = (self.state / "cut-short.txt").read_text().splitlines()
+        self.assertTrue(line.startswith(f"{REC} {day} "), line)
+        self.assertEqual(self.owed()[1], [])
+
+    def test_a_recording_cut_short_is_written_down_once(self):
+        self.cut_short()
+        self.kitchen.post_answer = (502, {"error": "Bad Gateway"})
+        self.sweep(rows=())
+        self.sweep(rows=())
+        self.assertEqual(len((self.state / "cut-short.txt").read_text().splitlines()), 1)
+
+    def test_audio_still_being_written_is_not_cut_short(self):
+        self.cut_short(age=10)
+        self.sweep(rows=())
+        self.assertEqual(self.kitchen.requests, [])
+        self.assertEqual((self.state / "cut-short.txt").read_text(), "")
+
+    def test_a_recording_craig_holds_is_not_cut_short(self):
+        self.cut_short()
+        self.sweep(rows=((REC, "", "f"),))  # its row, not ended: still recording
+        self.assertEqual(self.kitchen.requests, [])
+
+    def test_audio_deleted_on_the_download_page_is_not_cut_short(self):
+        self.cut_short(data=False)  # the page removes .data and keeps .info
+        self.sweep(rows=())
+        self.assertEqual(self.kitchen.requests, [])
+
+    def test_a_recording_cut_short_is_owed_two_hours_after_it_was_found_and_after_its_files(self):
+        self.cut_short(age=86400)
+        self.kitchen.post_answer = (502, {"error": "Bad Gateway"})
+        self.sweep(rows=())
+        self.assertEqual(self.owed()[1], [], "owed when found, though its last write was a day old")
+        day = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400))
+        (self.state / "cut-short.txt").write_text(f"{REC} {day} {int(time.time()) - 3 * 3600}\n")
+        for path in self.rec.iterdir():  # expired since: its files gone must not clear it
+            path.unlink()
+        self.sweep(rows=())
+        self.assertEqual(self.owed()[1], [f"{day}_{REC} not-archived"])
+
+    # ---- the two hand acts ----
+    def hand(self, *args):
+        env = self.env()
+        bash = shutil.which("bash", path=env["PATH"])
+        p = subprocess.run([bash, EXPORTER, *args], env=env, capture_output=True, text=True, timeout=30)
+        self.log = p.stdout + p.stderr
+        return p.returncode
+
+    def test_retry_takes_the_marks_and_failed_cooks_away(self):
+        other = "Zz9Yy8Xx7Ww6"
+        (self.state / "exported.txt").write_text(f"{REC} # cook failed 3x: x\n{other}\n")
+        (self.state / "cook-failures.txt").write_text(f"{REC} one\n{other} two\n{REC} three\n")
+        self.assertEqual(self.hand("retry", REC), 0, self.log)
+        self.assertEqual(self.state_lines(), [other])
+        self.assertEqual(self.failure_lines(), [f"{other} two"])
+        self.recording()
+        self.sweep()
+        self.assert_archived()
+
+    def test_retry_refuses_an_archived_recording(self):
+        (self.state / "exported.txt").write_text(f"{REC}\n")
+        self.assertEqual(self.hand("retry", REC), 1, self.log)
+        self.assertEqual(self.state_lines(), [REC])
+
+    def test_give_up_is_written_once_and_the_recording_never_cooked(self):
+        self.assertEqual(self.hand("give-up", REC), 0, self.log)
+        self.assertEqual(self.hand("give-up", REC), 0, self.log)
+        self.assertEqual(self.state_lines(), [f"{REC} # given up by hand"])
+        self.recording()
+        self.sweep(rows=((REC, DATE, "t", "t"),))
+        self.assertEqual(self.kitchen.requests, [])
+        self.assertEqual(self.owed()[1], [])
+
+    def test_what_a_hand_act_does_not_understand_is_refused(self):
+        for args in (("give-up", "../x"), ("retry",), ("retry", REC, "extra"), ("frobnicate",)):
+            self.assertEqual(self.hand(*args), 2, f"{args}: {self.log}")
+        self.assertFalse((self.state / "exported.txt").exists(), "a refused act wrote state")
+        self.assertEqual(self.kitchen.requests, [], "an argument it did not understand ran a sweep")
+
     # ---- a stop while it waits ----
     def test_stop_during_a_wait_leaves_at_once(self):
         self.recording()
         self.kitchen.walk = ["running"] * 1000
-        self.rows_file.write_text(f"{REC}|{DATE}\n")
+        self.rows_file.write_text(self.row(REC))
         env = self.env(COOK_POLL_SECONDS="1", COOK_POLL_TRIES="600", MAX_SWEEPS="0")
         bash = shutil.which("bash", path=env["PATH"])
         p = subprocess.Popen([bash, EXPORTER], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

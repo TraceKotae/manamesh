@@ -41,6 +41,13 @@ its own that stays true however old it is:
      one plain push; a main that moved under it fails the job.
   N  a job-file in the queue repo's `recording-jobs/failed/`: obsidianai gave up on the
      notes after its attempts and moved the file there (recording_scan._escalate).
+  C  a recording Craig's exporter owes: not archived onto the share two hours after it
+     ended — given up, still retried, or past Craig's expiry with no mark at all — read
+     from the list the exporter writes at every sweep (--craig-owed; app/craig/exporter/
+     export-recordings.sh, write_owed — change the two together). A list older than two
+     hours is the exporter itself not sweeping: `craig:exporter-stalled`. A recording
+     never reaches GitLab without the exporter, so this is the lane's first stage
+     ([[craig-exporter-give-up-red]]; Daniel, 2026-11-21: "D2 a)").
 
 CLEARED BY what a person does about it, each read from the same places:
   * a re-run that passes — the pipeline's own Retry, or the runbook's re-ingest: the
@@ -50,7 +57,9 @@ CLEARED BY what a person does about it, each read from the same places:
   * the session branch being deleted (T only): somebody acted, and the audio's fate was
     theirs to decide;
   * a file named for the session in the queue repo's `recording-jobs/given-up/`: the
-    session keeps its audio and its branch and stops being announced.
+    session keeps its audio and its branch and stops being announced;
+  * for C, the exporter's own two hand acts, read back from its list: the recording
+    archived after a `retry`, or a `give-up` (app/craig/README.md, the exporter).
 
 WHAT THE STRING MAY CARRY. It travels to ntfy and through Mailgun. So a token is a
 label from the config, a session id (a date and Craig's id) and one of a fixed set of
@@ -58,6 +67,12 @@ words — never a channel, a note's path or a job's error text:
 
     <label>:<session>:transcribe-failed | land-enqueue-failed | pipeline-failed
                       | canceled | no-pipeline | not-landed | notes-failed | analysis-failed
+    craig:<session>:<the exporter's word>     craig:malformed-id     craig:exporter-stalled
+
+The exporter's words are its own (cook-failed, cook-refused, rec-missing, errored,
+not-archived, skipped — docs/dnd-pipeline/README.md's table, which the suite holds to the
+exporter's script); this file checks their shape, never their spelling, so a word is
+spelled in one place. A list line of any other shape is unread, never dropped.
 
 WHAT THIS CANNOT SEE, named rather than dressed up:
   * a job-file that sits in `pending/` — obsidianai down, the usage gate, a long queue.
@@ -68,6 +83,8 @@ WHAT THIS CANNOT SEE, named rather than dressed up:
   * an L older than the repo's first page of failed pipelines (FAILED_PAGE rows).
   * a campaign's analysis job that was never queued while its notes job was.
   * the publish leg ([[publish-refusal-unseen]]).
+  * for C, a recording the exporter never learns of: one Craig never wrote a row or raw
+    files for, and anything the exporter's own list gets wrong — this file only relays it.
 """
 
 from __future__ import annotations
@@ -117,6 +134,15 @@ GIVEN_UP_DIR = "given-up"
 ANALYSIS_SUFFIX = "__analysis.json"
 # What one alert can usefully say; the rest is counted, and read on msa2.
 MAX_TOKENS = 6
+# Rule C, Craig's exporter. Its list's first line says when it was written: at the start and
+# the end of every sweep that could look, two minutes apart when nothing is owed. Older than
+# this, the exporter is not sweeping — longer than one cook's ceiling (an hour) and a press's
+# window, and as long as a recording waits before it is owed.
+CRAIG_LABEL = "craig"
+CRAIG_STALL_S = 7200
+CRAIG_HEAD_RE = re.compile(r"^# owed (\d+)(?: |$)")
+CRAIG_LINE_RE = re.compile(
+    r"^(?:((?:\d{4}-\d{2}-\d{2}|unknown)_[A-Za-z0-9]+)|-) ([a-z][a-z-]{0,30})$")
 
 SESSION_RE = re.compile(r"\d{4}-\d{2}-\d{2}_[A-Za-z0-9]+")
 BRANCH_PREFIX = "session/"
@@ -364,12 +390,42 @@ def repo_findings(api: Api, repo: dict, queue: dict, now: int) -> list[tuple[str
     return found
 
 
+def craig_findings(path: str, now: int) -> list[str]:
+    """Rule C: a token for each recording Craig's exporter says it owes, and one for a list
+    gone stale. Raises Unread for a list it cannot read, or that holds a line it does not."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        raise Unread(f"craig's owed list {path}: absent — no sweep has written one") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Unread(f"craig's owed list {path}: {exc}") from None
+    head = CRAIG_HEAD_RE.match(lines[0]) if lines else None
+    if head is None:
+        raise Unread(f"craig's owed list {path}: no `# owed <epoch>` first line")
+    tokens = []
+    if now - int(head.group(1)) > CRAIG_STALL_S:
+        tokens.append(f"{CRAIG_LABEL}:exporter-stalled")
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        m = CRAIG_LINE_RE.match(line)
+        if m is None:
+            raise Unread(f"craig's owed list {path}: a line this checker does not read: {line[:60]!r}")
+        session, why = m.groups()
+        tokens.append(f"{CRAIG_LABEL}:{session}:{why}" if session else f"{CRAIG_LABEL}:{why}")
+    return tokens
+
+
 def verdict(api: Api, repos: list[dict], extra_queues: list[tuple[str, str]],
-            now: int | None = None) -> list[str]:
+            now: int | None = None, craig_owed: str | None = None) -> list[str]:
     """Every stuck session as a sorted list of tokens. Raises Unread."""
     now = int(time.time()) if now is None else now
     tokens: set[str] = set()
     queues: dict[str, dict] = {}
+    if craig_owed is not None:
+        # first: a local file, and an unreadable one makes the GitLab walk pointless
+        tokens.update(craig_findings(craig_owed, now))
 
     def queue_for(qid_raw: str, label: str) -> dict:
         if qid_raw not in queues:
@@ -421,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
                          "GL_TOKEN_CAMPAIGNS")
     ap.add_argument("--queue", action="append", default=[], metavar="PROJECT=LABEL",
                     help="a queue repo no recordings repo names (the DM vault's analysis jobs)")
+    ap.add_argument("--craig-owed", metavar="PATH",
+                    help="the list of recordings Craig's exporter owes (rule C)")
     args = ap.parse_args(argv)
 
     # A reporter that was handed nothing to read is broken, not unread: these raise, the
@@ -438,7 +496,8 @@ def main(argv: list[str] | None = None) -> int:
         extra.append((project, label))
 
     try:
-        tokens = verdict(Api(base, token, fetch=http_fetch), repos, extra)
+        tokens = verdict(Api(base, token, fetch=http_fetch), repos, extra,
+                         craig_owed=args.craig_owed)
     except Unread as exc:
         print(f"unread: {exc}", file=sys.stderr)
         return EXIT_UNREAD

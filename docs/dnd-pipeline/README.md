@@ -85,16 +85,44 @@ One Gatus row, `services_recording-lane`, says whether a recorded session is stu
 it has stopped at a point where nothing is running any more, and it will get no transcript,
 or no notes, until somebody acts. The wall shows a failed transcription red for three
 minutes, and only while it is being watched; this row stays red, and pages by mail and ntfy,
-until the session is re-run or given up. msa2 asks the campaigns GitLab every five minutes
-(`hosts/msa2/recording-lane-reporter.nix`; the rules and what they cannot see are the header
-of `hosts/msa2/recording-lane-check/recording_lane_check.py`; the decision is ADR-0027's
-amendment of 2026-10-07). A failure reaches the row within about seven minutes: the reporter
-waits two minutes before it takes an ended pipeline as final, and looks every five. GitLab
-itself also mails Daniel once when a session pipeline fails
-([`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md), "Failure-email wiring");
-that is a message, and this row is the state.
+until the session is re-run or given up. Every five minutes msa2 reads the list Craig's
+exporter keeps of the recordings it has not delivered, and asks the campaigns GitLab about
+the rest of the way (`hosts/msa2/recording-lane-reporter.nix`; the rules and what they cannot
+see are the header of `hosts/msa2/recording-lane-check/recording_lane_check.py`; the
+decisions are ADR-0027's amendments of 2026-10-07 and 2026-11-21). A failure in GitLab reaches
+the row within about seven minutes: the reporter waits two minutes before it takes an ended
+pipeline as final, and looks every five. GitLab itself also mails Daniel once when a session
+pipeline fails ([`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md),
+"Failure-email wiring"); that is a message, and this row is the state.
 
-The alert carries one token per stuck session, `<campaign>:<session>:<what>`:
+**A recording that never reached the share** is Craig's exporter's to deliver
+([`../../app/craig/README.md`](../../app/craig/README.md), the exporter). It is owed when it
+is not archived two hours after it ended — two hours after the exporter found it, for one
+that Craig cut short — and its token is `craig:<session>:<what>`:
+
+| `<what>` | What happened | Where to look |
+|---|---|---|
+| `cook-failed` | Kitchen's cook of it failed three times, and the exporter gave it up. | On msa2, `journalctl CONTAINER_NAME=craig-exporter`, then `CONTAINER_NAME=craig-kitchen`. |
+| `cook-refused` | Kitchen refused to cook it at all — after an image move, its job API may have changed. | The exporter's journal; `app/craig/image.nix`, TO BUMP BY HAND. |
+| `rec-missing` | Its raw files were gone before it could be cooked. The audio is lost. | The exporter's journal. |
+| `not-archived` | No give-up, and still not on the share: the exporter keeps retrying (kitchen away, the share refusing), or Craig's seven days ran out with nothing archived. | The exporter's journal. |
+| `errored` | Craig marked it errored, so it was never cooked. v3 never does (read at the pinned build). | Craig's database. |
+| `skipped` | Given up for a reason this table has no word for. | `/var/lib/craig/exporter/exported.txt` on msa2. |
+| `malformed-id` | The token is `craig:malformed-id`: a recording whose id is not Craig's shape, so it is named nowhere the alert travels. | `exported.txt`. |
+| `exporter-stalled` | The token is `craig:exporter-stalled`: the exporter has not written its list for two hours. It is stopped or wedged, or cannot read Craig's database or its folder of raw recordings. | `docker ps -a --filter name=craig`, then the exporter's journal. |
+
+Both acts that clear one run on msa2, and the id is the part of the session after the `_`:
+
+- **Cook it again**: `docker exec craig-exporter /export-recordings.sh retry <id>`. The
+  exporter forgets its marks and failed cooks, and the next sweep, within two minutes, cooks it
+  again — while Craig still holds its raw files, for seven days. The token goes once it is
+  archived. An archived recording is refused: the ingest has taken it off the share already.
+- **Give it up**: `docker exec craig-exporter /export-recordings.sh give-up <id>`. It is owed
+  no more and never cooked again; its raw files stay until Craig's seven days are over.
+
+`craig:exporter-stalled` clears when the exporter writes its list again.
+
+**Past the share**, a stuck session's token is `<campaign>:<session>:<what>`:
 
 | `<what>` | What happened | Where to look |
 |---|---|---|
@@ -118,15 +146,16 @@ The row turns green again by itself, at the reporter's next look, once one of th
   deleting the file from `failed/` does the same.
 - **The session branch was deleted.** If it never merged, that takes its audio with it.
 
-**When GitLab cannot be read, the row says nothing** — neither red nor green — because a
-press takes GitLab away for a quarter of an hour, and a row that paged for that would be
-ignored. If it lasts 36 minutes the row turns red as a missed heartbeat. The reporter's
-journal on msa2 says which read failed, and which of its three answers every run gave:
-`journalctl -u recording-lane-reporter`.
+**When GitLab or the exporter's list cannot be read, the row says nothing** — neither red nor
+green — because a press takes GitLab away for a quarter of an hour, and a row that paged for
+that would be ignored. If it lasts 36 minutes the row turns red as a missed heartbeat. The
+reporter's journal on msa2 says which read failed, and which of its three answers every run
+gave: `journalctl -u recording-lane-reporter`.
 
-What the row does not see: a job-file that waits in `pending/` (obsidianai down, the usage
-gate, a long queue — the wall names it while it is watched), a pipeline that never leaves
-`pending`, and a publish that was refused (the task `publish-refusal-unseen`).
+What the row does not see: a recording Craig never wrote a row or raw files for, a job-file
+that waits in `pending/` (obsidianai down, the usage gate, a long queue — the wall names it
+while it is watched), a pipeline that never leaves `pending`, and a publish that was refused
+(the task `publish-refusal-unseen`).
 
 ## Operating notes
 
