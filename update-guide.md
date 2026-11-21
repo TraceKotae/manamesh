@@ -1156,8 +1156,16 @@ sops-nix moved on all four repos, nothing else did.
 - [ ] **BIOS / UEFI** — msa2 **1.02** (2025-06-16), nas **1820** (2025-05-15), kopia **P3.40**
       (2024-01-18). No mechanism, and each is an attended reboot.
 - [x] **rpi3-reaper** — retired 2026-11-08 ([[reaper-retired]]); nothing left to update.
-- [ ] **OC200 / router / switch** — not declarative in any form, no mechanism.
-      [[triangle-containment]] and its three children are the queued answer.
+- [x] **Router, switch and access point firmware** — the controller moves it: its Periodic
+      Upgrade checks each device every day and installs a newer Stable release by itself,
+      outside the press — Daniel's schedule, read back on 2026-11-21
+      ([[lan-gear-firmware-schedule]]). Its hours, why they sit there and what watches a move:
+      `control/lan/README.md`, «Changing it».
+- [ ] **OC200 (the controller)** — in no schedule: upgraded by hand, and every upgrade changes
+      its certificate, which `omada-stats` must be re-pinned to
+      (`docs/runbook-omada-stats.md`, «After a controller firmware upgrade»). The gear's
+      settings are not declarative in any form — [[triangle-containment]] and its three
+      children are the queued answer.
 
 ### 9 · Infrastructure-as-code providers — ⊘ never covered — 2 boxes
 

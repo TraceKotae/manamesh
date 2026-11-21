@@ -226,6 +226,10 @@ reporter only if a single timer is ever seen to silently miss.
   04:00→03:42) and a **pre-flight reachability wait** rides out a transient blip; a real (>~4 min)
   outage still fails the unit. Clear a stuck failure by hand once the line is back:
   `systemctl start kopia-backup-<svc>` then `systemctl start health-publisher backup-reporter`.
+  *(2026-11-21: kopia's NetBird log shows no such drop near 04:00 UTC from 2026-11-15 to 11-21.
+  And the controller seems to keep UTC+1 all year, so its 04:30 restart of the router and the
+  switch ran at 03:30 UTC in summer as in winter — inside the slots, and a likely source of the
+  ~03:30 drop. It runs at 07:15 since that day: `control/lan/README.md`, «Changing it».)*
 
 ## Coverage audit (verified 2026-06-14 — `docker inspect` + snapshot-content listing)
 

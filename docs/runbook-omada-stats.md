@@ -12,11 +12,15 @@ Module: `hosts/msa2/omada-stats.nix` · collector: `hosts/msa2/omada-stats/omada
 | Role | Device | Address |
 |---|---|---|
 | Controller | OC200 **v1.0**, controller `6.2.14.11`, firmware `1.41.11` | `192.168.0.2` |
-| Gateway | ER7412-M2 v1.20, firmware `1.2.1 Build 20260811` (self-upgrades unattended) | `.1` on **every** subnet it serves |
+| Gateway | ER7412-M2 v1.20, firmware `1.2.1 Build 20260811` (takes new firmware by itself, daily — below) | `.1` on **every** subnet it serves |
 | Switch | SG2008P v3.20 | `192.168.0.3` |
 | AP | EAP650(EU) v1.0 | `192.168.0.4` |
 
 Site `home` = `6674379b6b9920278859b257` · omadacId = `ed0d554d194ca48005675f3bb0bf4ec3`
+
+Each device's firmware as it runs now, read on msa2 at the app's Viewer role (the path refuses
+without `page` and `pageSize`): `sudo omada-stats --env-file "$ENV" --raw
+"sites/6674379b6b9920278859b257/devices?page=1&pageSize=100"`, each row's `firmwareVersion`.
 
 ## Two sources, because one is not enough
 
@@ -400,10 +404,17 @@ sudo rm /run/lan-gear-doors-drill.json
 3. **Re-probe the surface** — `omada-stats --discover`. Note "not found" changed form
    between versions: HTTP 404 on 5.14, `errorCode -1600 "Unsupported request path."` on
    6.2. Any probe classifier needs to handle both.
+4. **Read both schedules again** — Global View → Firmware → Periodic Upgrade (each
+   device's daily check) and Site → Network Config → Schedule (`MonthlyRestart`). A
+   controller upgrade removed one once, without a word (Daniel, 2026-10-17), and nothing
+   on the estate reads them (`control/lan/README.md`, «Changing it»).
 
-The **gateway's** firmware moves on its own schedule too (unattended — measured
-2026-08-31, a ~04:05 UTC self-upgrade + reboot), and when it does, the SNMP ifIndex
-table can renumber wholesale. Symptom and procedure: "The WAN interface" above.
+The **gear's** firmware moves by itself: the controller checks the router, the switch and
+the access point every day and installs a newer Stable release, which restarts the device —
+its hours, and why they sit where they do, are `control/lan/README.md`, «Changing it». When
+the router's moves, the SNMP ifIndex table can renumber wholesale (measured 2026-08-31,
+the upgrade at ~04:05 UTC): the collector finds the WAN interface again by its name and
+says it did. Symptom and procedure: "The WAN interface" above.
 
 ### Upgrading the OC200 itself
 

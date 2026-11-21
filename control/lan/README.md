@@ -377,9 +377,29 @@ access point re-provisioned once more as the controller came up, a drop of about
 Every device came back at its reserved address, the controller's whole configuration read back
 unchanged, and the access point's link on port 3 came back at 100 Mbit/s again.
 
-The router and the switch also restart on a schedule of the controller's, `DailyRestart` —
-monthly, whatever its name says: the 1st of each month at 04:30 Amsterdam time (read
-2026-10-17; next 2026-11-01 03:30Z). The access point takes its power from the switch's port 3.
+**Firmware and restarts.** The gear takes its firmware by itself: the controller's Periodic
+Upgrade (Global View → Firmware → Periodic Upgrade) checks every day on the Stable channel — the
+router at 05:00, the switch at 05:15, the access point at 05:45 — and a device that finds a newer
+release installs it and restarts. It stood before Daniel read it back on 2026-11-21, and the
+access point's move to 1.3.13 came by it: nixci and probepi lost the access point in the same
+second, 04:45:49 UTC on 2026-10-20, while the wired boxes kept their links. The controller itself
+is in no schedule; its own upgrade is by hand and changes its certificate
+([`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md)). The router and the switch
+also restart on the 1st of each month at 07:15, `MonthlyRestart` (`DailyRestart` at 04:30 until
+2026-11-21, which ran inside the backups), and the access point restarts with the switch, whose
+port 3 powers it.
+
+The schedules read in the site's time zone, Berlin, yet both upgrades on record came an hour later
+in UTC than summer time puts their hours — the router's at ~04:05 UTC on 2026-08-31, the access
+point's at 04:45 UTC on 2026-10-20 — so the controller seems to keep UTC+1 all year (inferred from
+those two, if their hours were the same then). The checks then run at 04:00–04:45 UTC and the
+restart at 06:15 UTC: after the backups (03:05–03:55 UTC), inside Gatus's maintenance window
+(03:00–07:00 UTC, no pages) and before the press (06:45 UTC). Were the controller to follow summer
+time, the checks would fall among the backups from late March. A firmware move that opens a door
+is paged by the doors watch, and one that renumbers the router's SNMP table is said by
+`omada-stats` (What reads it); a schedule that disappears says nothing — a controller upgrade
+removed one once (Daniel, 2026-10-17) — so both are read again after every controller upgrade
+(the runbook's checklist).
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the
