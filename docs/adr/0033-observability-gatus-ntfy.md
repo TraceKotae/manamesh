@@ -153,6 +153,26 @@
   checksum error on the other's counter, through the two seams, red the row at 22:35:42Z with both
   words; Gatus's log on wallbee sends email and ntfy that second, and a plain run turns it green 9 s
   later with both resolves.
+- Amended: 2026-11-21 — **nixci's, forgebee's and wallbee's SSDs red their rows** ([[disk-health]]
+  #3). Each box hands estate-lib's `disk-health-check` its one disk, by the path its `disko.nix`
+  installs onto, and the check now judges a SATA SSD, by Daniel's set: the drive's own verdict
+  FAILED, an attribute at or below its threshold now — one smartctl has no name for by its number,
+  `disk-<name>-attribute-<id>-failing` — reallocated sectors past a declared count, pending,
+  offline-uncorrectable and reported-uncorrectable sectors past declared counts where the drive keeps
+  them, and the drive's own wear gauge, ATA Device Statistics' Percentage Used Endurance Indicator, at
+  a declared limit, 80 % to start (`disk-<name>-worn-<n>pct`). SSD makers keep what they like —
+  nixci's keeps none of the three sector counters, forgebee's and wallbee's no 187 — so a counter an
+  SSD does not keep is not judged and logs `-`, where a hard disk's reads unread; an SSD without the
+  verdict, attribute 5 or the gauge reads unread. The gauge is asked of an SSD alone, in a second
+  call, so the NVMe and hard-disk call stays as it was, and a second answer that fails costs the
+  gauge, never what the first one said. Unsafe shutdowns, CRC errors, the temperature and data
+  written — from Device Statistics' logical sectors, never attribute 241, which these makers count in
+  GiB or 32 MiB — are logged only. That is every disk on the estate that keeps a health record:
+  probepi's SD card keeps none smartctl can read — smartctl 7.5 has no device type for one, and the
+  kernel shows its identity and nothing of its health. Fired on purpose the hour it landed, on
+  wallbee: a pending sector and the gauge at 85 % planted through the seam red the row at 11:18:52Z
+  with both words; Gatus's log on wallbee sends email and ntfy that second, and a plain run turns it
+  green 9 s later with both resolves.
 
 
 ## Context
