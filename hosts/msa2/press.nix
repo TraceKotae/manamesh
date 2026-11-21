@@ -276,7 +276,7 @@ let
     };
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v8";
+    schema = "press-roster/v9";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -299,6 +299,10 @@ let
       command = [ "${press-prepare}/bin/press-pins" ];
       inherit (roster.pins) same;
     };
+    # What a hand holds back, each line null or its reason (press/roster.nix, `holds`): the
+    # program's own loader refuses a hold without one, where this box's system is built
+    # (`press-roster-loads`, below).
+    holds = { inherit (roster.holds) update gitlab; };
     inherit upstream;
     # Part 2's wait for its gates: the roster's branch and rounds, and the three numbers
     # above (`gatesPollS`).

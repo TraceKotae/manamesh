@@ -28,7 +28,9 @@
   every box, through that lane, that it staged the system msa2 built, and holds the press at
   one that did not — is built since 2026-11-21 ([[press-reads-every-box]]; the amendment of
   that date). A run on msa2 still stops at its gates, until the part's first real run
-  ([[press-stage]]).
+  ([[press-stage]]). Part 1 takes a hand's holds since the same day — the whole update, or
+  GitLab, by a line of the roster with its reason ([[press-holds-by-hand]]; the second
+  amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -2196,3 +2198,71 @@ not about twenty, since manamesh's gate builds its checks under the update's nix
 and it was four runs before one ended gated: one red for the update's own move of
 Quartz, two for the gate's own sake after that head had landed in `main`, and the
 fourth green.
+
+## Amendment (2026-11-21): part 1 takes a hand's holds — Daniel's calls, and what the build settled ([[pi-consolidation]] #44)
+
+Decision 10 proves the first run in steps — an empty landing, then what moved during the
+wait with GitLab held, then GitLab's hop — and decision 11 names what that lacks: part 1
+moved whatever it found, and GitLab's picker held only on what it could not read. Laid out
+on 2026-11-21 with six calls and a recommendation each, Daniel took five as they stood —
+*"D0 44 alone"*, *"D1 as recommended"*, *"D2 yes as recommended"*, *"D4 ok"*, *"D5 ok"* —
+and asked the sixth back: *"D3 I fail to understand your nixci point? There is no gitlab on
+nixci, only the runner."* Told that the rules pick GitLab's version and the runners' as a
+pair, so that the one open point is what nixci's runner does while a hand holds GitLab —
+stay put too, or keep taking the patches of the minor GitLab stands on — he chose the
+first: *"a"*.
+
+His calls:
+
+- **A hold is a line of the press's roster, with its reason**: `holds` in
+  `hosts/msa2/press/roster.nix`, `update` and `gitlab`, each `null` or the reason. A merge
+  of the line is the whole change, every run reads it while it stands, and a hold without
+  a reason fails the build. Put beside it and not taken: a flag on one run by hand, which
+  the next morning's run would prepare over.
+- **A held update asks nobody.** No input's tip, no registry, no GitHub: the run makes an
+  empty commit with the stage marker in each repo, builds the six systems and ends
+  `prepared` — an update that moves nothing, for part 2 to take. Put beside it and not
+  taken: a dry look at what would move, at about twenty of GitHub's sixty requests an hour
+  on every morning the hold stands.
+- **GitLab held is GitLab whole, as the rules hold it today**: both instances, msa2's
+  runner image and nixci's runner stay where they are, and everything else moves. Put
+  beside it and not taken: nixci's runner still taking the patches of the minor GitLab
+  stands on, which is what the rules do on a day GitLab has nothing newer. That needs
+  where GitLab stands, the forge's version with it, which the press cannot read until
+  [[forgebee-in-the-press]]. Read that day: both GitLabs and nixci's runner on 19.5.3, the
+  newest 19.5 runner published, so the two would have given the same.
+- **A hold reds nothing and pages nobody**, as a subject a rule holds does not (the
+  amendment of 2026-11-16 on the pins). GitLab's hold stays a count on the wall. A held
+  update is said there in place of `nothing to move`: `held by hand` on the chip, `moves
+  nothing, held by hand` in the menu.
+- **The held update is proven by a drill, and GitLab's hold is landed and left standing**
+  until the first run's GitLab step. The held update's own first landing is the first step
+  of part 2's first real run ([[press-stage]]). Without a hold that stands, the first
+  morning after the press can read the forge's pin would prepare GitLab's hop.
+
+What the build settled, the agent's:
+
+- **The pins' program keeps GitLab's hold, in the picker's place.** The old press's file
+  is still not edited. `pins.py` is told of the hold in its plan and puts itself in the
+  place of the rules' `resolve_gitlab` — a sixth stand-in, and the one that is there only
+  while a hand asks for it. It leaves the rules the two words their own hold leaves, so
+  their summary, their titles and `nixci_runner_write` read a hold as they always did,
+  and nothing is asked for GitLab.
+- **A held update's commit is the commit of a morning with nothing new.** The same `main`
+  gives the same commit and the same systems with the hold and without it: the hold is in
+  the run's record, `holds`, and never in a commit. Part 2 is unchanged and takes a held
+  update as it takes any other.
+- **The hold asks nobody; it mends nothing.** An input its flake pins stays `pinned`
+  under it, and a lock on `main` that cannot be read still leaves its repo without a
+  commit and the run not prepared.
+- **A held update is no memory for the images.** It decided no pin, so its commits hold
+  `main`'s recipes, and a run that remembered them would download every image that moved
+  once more. The run after a hold remembers the newest prepared update whose pins were
+  decided. Not laid out to Daniel beforehand.
+- **A hold that stands has no alarm of its own.** It is in every run's record, and the
+  wall's chip turns yellow after seven days without an update as it does for any reason.
+
+A record is a `press-prepared/v8`, the roster a `press-roster/v9` and the pins' plan a
+`press-pins-plan/v3`. Built with this amendment: the two holds, both `null` on msa2, and
+their suites. The wall's wording and the standing hold of GitLab are the same session's
+next landings, and what the drills on msa2 showed is written here with them.

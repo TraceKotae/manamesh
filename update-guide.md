@@ -30,6 +30,17 @@ holds, in the same update. Its **run** — «During a press», at the end, with 
 describes units that no longer exist: it is kept as the record parts 2 and 3 are built
 from, says so at its head, and is rewritten with them.
 
+**What a hand holds back** ([[press-holds-by-hand]]; ADR-0102, decisions 10 and 11). Part 1
+moves whatever the rules let move, and four things can be held by a line in a repo, each
+with its reason: **the whole update** and **GitLab** — both instances and both runners —
+by `holds` in the press's roster (`hosts/msa2/press/roster.nix`; the first makes part 1
+prepare an update that moves nothing, the empty landing the rebuilt press's first runs
+are proven on); **an image line** by `# held: <reason>`; and **a recipe** by dropping its
+`trackedTag` — the last two as before, below. A flake input has no hold of its own
+(Daniel, 2026-11-16). A hold reds nothing and pages nobody; what stands today is the
+roster's own answer, and how to read it is `hosts/msa2/press/README.md`, «What a hand
+holds back».
+
 **The old press, as it ran from 2026-08-18 to its last run on 2026-11-09:**
 `manamesh-update.service` on msa2, fired by the hub's wall button (its timer waited on
 [[boot-counting]] and never came). One press resolves `nix flake

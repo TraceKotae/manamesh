@@ -94,6 +94,30 @@
     }
   ];
 
+  # WHAT A HAND HOLDS BACK — two lines, each `null` or the reason in a few words (ADR-0102,
+  # decisions 10 and 11; Daniel, 2026-11-21). A merge of a line is the whole change, as the
+  # schedule's is. It holds from the first run after msa2 has taken that merge until a merge
+  # takes it out again: every run in between reads it and writes the reason into its record
+  # (press/README.md, «What a hand holds back»). A hold without a reason fails the build —
+  # an empty line is never read as no hold.
+  #
+  #   update   the whole update: part 1 asks nobody and prepares an update that moves
+  #            nothing — an empty commit with the stage marker in each repo, the six systems
+  #            built from them — for a later part to take. The rebuilt press's first runs
+  #            are proven on one (decision 10).
+  #   gitlab   GitLab whole: both instances, msa2's runner image and nixci's runner stay
+  #            where they are, and everything else moves as on any day. Until the press
+  #            reads the forge's pin in forgebee's repo the rules hold GitLab by themselves
+  #            ([[forgebee-in-the-press]]); this line holds it whatever they can read.
+  #
+  # Neither reds a row nor pages anyone: a hold is a decision, not a fault. An input has no
+  # hold of its own (Daniel, 2026-11-16); a recipe is held by dropping its `trackedTag`, an
+  # image line by `# held: <reason>` (update-guide.md).
+  holds = {
+    update = null;
+    gitlab = null;
+  };
+
   # The repos part 1 reads, each at `main`: the branch a merge lands on, and the one part 2 will
   # put its own commit on. (msa2, nas and kopia deploy from `deploy`, which the forge's gate
   # moves to `main` after every green pipeline.) A repo's address says which GitLab it is on

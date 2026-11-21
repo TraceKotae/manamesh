@@ -63,9 +63,13 @@ and handed each repo's files with the lock just written). The record says it so:
                   unread    its tip could not be read, or a copy it is read from does not
                             hold the commit, or it is of a kind this program does not move;
                             `reason` says which, in Nix's words where Nix said it
+                  held      a hand holds the whole update (WHAT A HAND HOLDS BACK, below):
+                            not asked, not moved; `reason` is the hand's
     pins      `state` — `decided`; `undecided`, with the `reason`, when the pins' program
               could not walk or what it left could not be read; `skipped` when the update
-              was undecided before it — and what the program found, as it wrote it:
+              was undecided before it; `held`, with the hand's `reason`, when a hand holds
+              the whole update and no walk was started — and what the program found, as it
+              wrote it:
               `subjects`, every subject once as moved, current or held with its reason
               (pins.py's header has a row's fields), `kernels`, `downloads`, `asked`, the
               requests it sent, by host, and — WHAT A RUN REMEMBERS, below — `images`,
@@ -75,6 +79,8 @@ and handed each repo's files with the lock just written). The record says it so:
               many repos name it (Daniel, 2026-11-16); null when the update was not decided
     counts    the same apart: `inputs` and `pins` that move, and `held`, the subjects a rule
               held where they stand
+    holds     what a hand held back when the run started, as the roster said it: `update`
+              and `gitlab`, each null or its reason (WHAT A HAND HOLDS BACK, below)
     repos.<repo>: `lock` — `moved`, `same`, or why there is no commit: `unread` (the lock on
               main could not be read), `undecided` (an input was unread), `unwritten` (Nix
               would not write it, or what it wrote is not what was decided), each with
@@ -88,8 +94,9 @@ image's hash by downloading the image, and an image that moved stays moved, morn
 morning, until a later part merges it. The newest prepared update has that image already:
 its commit holds the recipe with the hash, and msa2's store the archive, kept with that
 run's systems. So a run lays out each repo's commit of the newest kept run that ended
-`prepared`, out of its bare copy, beside the trees it hands the pins' program, and names
-them in the plan as `known`. That program answers a hash from there when the image is the
+`prepared` with its pins decided, out of its bare copy, beside the trees it hands the pins'
+program, and names them in the plan as `known`. (An update a hand held whole decided no pin:
+it is no memory, and the run before it still is.) That program answers a hash from there when the image is the
 same in all it is made of and the store still holds the archive, and downloads it as before
 when not (pins.py's header says how the store is asked). Nothing is a file of its own: the
 memory is the commit, and it lives as long as its run does. A repo whose commit of that run
@@ -98,6 +105,24 @@ cannot be laid out is named as lacking, and what it would have answered is downl
 A HELD SUBJECT LEAVES THE RUN PREPARED (Daniel, 2026-11-16): a pin the rules could not read,
 or hold on purpose, stays where it is, by name, and the rest move — the rules' own way, and
 ADR-0102's decision 11. It pages nobody and reds nothing; the wall counts it.
+
+WHAT A HAND HOLDS BACK (ADR-0102, decisions 10 and 11; Daniel, 2026-11-21). The roster says
+it, as `holds`: two lines of the repo, each null or the reason — so it is said where every
+run reads it, and stands until a merge takes it out again.
+    update   the whole update. The run asks nobody — no input's tip, no registry, no GitHub
+             — writes no lock and starts no walk of the pins: every input its flake does not
+             pin is `held` in `decided`, `pins.state` is `held`, and `moves` is 0. Each repo
+             still gets its commit — the empty one a morning with nothing new makes, with
+             the stage marker, so the hold is in the record and never in a commit — the
+             systems are built from it, the views are read, and the run ends `prepared`: an
+             update that moves nothing, for a later part to take.
+    gitlab   GitLab whole: both instances and both runners stay where they are. The pins'
+             program is told so in its plan and puts itself in the place of the rules'
+             picker (pins.py): the subjects `gitlab` and `runner` are `held` with the hand's
+             reason and nothing is asked for them; every other subject is decided as on any
+             day.
+A hand's hold reds nothing and pages nobody, as a subject a rule holds does not. A reason is
+one line, and a hold without one is refused with the roster.
 
 AN UPDATE IS DECIDED WHOLE OR NOT AT ALL. One input that is unread leaves the whole update
 undecided: no lock is written and nothing is built (Daniel, 2026-11-16) — a run never
@@ -218,12 +243,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
-SCHEMA = "press-prepared/v7"
+SCHEMA = "press-prepared/v8"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v8"
+ROSTER_SCHEMA = "press-roster/v9"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
 # file, is the home of both).
-PINS_PLAN_SCHEMA = "press-pins-plan/v2"
+PINS_PLAN_SCHEMA = "press-pins-plan/v3"
 PINS_SCHEMA = "press-pins/v2"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
@@ -260,8 +285,8 @@ UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
                "build_lock", "build_wait_s", "build_ceiling_s", "marker", "committer", "copies",
-               "copy_wait_s", "copy_poll_s", "pins", "upstream", "gates", "through", "merge",
-               "stage", "repos", "boxes"}
+               "copy_wait_s", "copy_poll_s", "pins", "holds", "upstream", "gates", "through",
+               "merge", "stage", "repos", "boxes"}
 # Part 2's wait for the gates (stage.py; this program reads none of it): the branch it pushes
 # in every repo, how often it reads a gate, how long nothing may run or change, how long a
 # run may wait in all, and how often an update is taken before a `main` that keeps moving
@@ -292,6 +317,14 @@ COMMITTER_KEYS = {"name", "email"}
 PINS_KEYS = {"command", "same"}
 SAME_KEYS = {"repo", "path", "as"}
 AS_KEYS = {"repo", "path"}
+# What a hand holds back (the header, WHAT A HAND HOLDS BACK): the whole update, GitLab —
+# each null, or the reason, one line of at most this many characters. It goes into every
+# record made while the hold stands and into the pins' program's plan.
+HOLDS_KEYS = {"update", "gitlab"}
+REASON_MAX = 200
+# How a record words a hold that is a hand's, ahead of the hand's own reason: what tells it,
+# in a subject's `reason`, from a hold a rule made.
+BY_HAND = "held by hand — %s"
 # A commit's subject is what a merge request is titled with when a later part opens one, and
 # the forge refuses a title longer than this.
 SUBJECT_MAX = 255
@@ -524,6 +557,17 @@ def load_roster(path):
                 and os.path.isabs(lane[0])):
             raise Refusal("box %s names no lane to ask it through: its command is a list of "
                           "words, the first an absolute path" % box["name"])
+    holds = roster["holds"]
+    if not isinstance(holds, dict) or set(holds) != HOLDS_KEYS:
+        raise Refusal("holds is not {%s}" % ", ".join(sorted(HOLDS_KEYS)))
+    for what, reason in sorted(holds.items()):
+        # A hold is said with its reason or not at all: an empty one is refused, never read
+        # as no hold — and never as a hold nobody can account for.
+        if reason is not None and not (isinstance(reason, str) and LINE_RE.match(reason)
+                                       and reason == reason.strip()
+                                       and len(reason) <= REASON_MAX):
+            raise Refusal("holds.%s is neither null nor a reason: one line of at most %d "
+                          "characters, said by the hand that holds it" % (what, REASON_MAX))
     pins = roster["pins"]
     if not isinstance(pins, dict) or set(pins) != PINS_KEYS:
         raise Refusal("pins is not {%s}" % ", ".join(sorted(PINS_KEYS)))
@@ -1361,7 +1405,12 @@ def remembered(state, mirrors, root):
                 was = json.load(f)
         except (OSError, ValueError):
             continue
-        if isinstance(was, dict) and was.get("outcome") == "prepared":
+        # A run a hand held whole decided no pin: its commits hold `main`'s recipes, and a
+        # walk that remembered them would download every image that moved once more. The
+        # update before it is still the memory, for as long as its run is kept.
+        pins = was.get("pins") if isinstance(was, dict) else None
+        if (isinstance(was, dict) and was.get("outcome") == "prepared"
+                and not (isinstance(pins, dict) and pins.get("state") == "held")):
             break
     else:
         return None
@@ -1399,7 +1448,7 @@ def walk_pins(roster, root, trees, known, child, log):
     plan_path, out_path = os.path.join(root, "plan.json"), os.path.join(root, "out.json")
     with open(plan_path, "w") as f:
         json.dump({"schema": PINS_PLAN_SCHEMA, "dry": False, "same": roster["pins"]["same"],
-                   "known": known,
+                   "known": known, "holds": {"gitlab": roster["holds"]["gitlab"]},
                    "trees": {name: {"tree": tree, "lock_before": before}
                              for name, (tree, before) in sorted(trees.items())}}, f, indent=1)
     cmd = roster["pins"]["command"] + ["--plan", plan_path, "--out", out_path]
@@ -1487,7 +1536,9 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
     goes. Returns the repos whose commit is made — the ones a box can be built from. An
     update is decided whole or not at all: an input that could not be decided leaves no lock
     written, and pins that could not be decided leave no commit made, in any repo (Daniel,
-    2026-11-16, and the header)."""
+    2026-11-16, and the header). An update a hand holds whole is decided too — as one that
+    moves nothing: no input and no pin is asked, and each repo gets the empty commit (the
+    header, WHAT A HAND HOLDS BACK)."""
     locks = {}
     for name in sorted(mirrors):
         entry = rec["repos"][name]
@@ -1506,17 +1557,34 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
     # A folder of its own, beside the trees': a repo may have any name a tree's folder has.
     known_root = os.path.join(state, "known-work")
     made = set()
+    # What a hand holds back of this update: all of it, or nothing of it here — GitLab's hold
+    # is the pins' program's to keep, which is told of it in its plan (walk_pins).
+    hold = roster["holds"]["update"]
     try:
         with open(os.path.join(run_dir, "logs", "moves.log"), "ab") as log:
+            if hold is not None:
+                say("the update is %s: no input and no pin is asked, and nothing moves"
+                    % (BY_HAND % hold))
+                log.write(("# the update is %s — nothing is asked of nix\n"
+                           % (BY_HAND % hold)).encode())
             for at, group in enumerate(groups, 1):
                 try:
-                    decide_one(group, roster, child, log)
+                    if hold is not None and not group["pinned"]:
+                        # Not asked: it stays where each lock holds it, and no lock that
+                        # names it is written.
+                        group.update(state="held", moves=False, reason=BY_HAND % hold)
+                    else:
+                        decide_one(group, roster, child, log)
                 except Undecided as e:
                     group.update(state="unread", reason=clip(e))
                     say("%s: unread — %s" % (named_of(group), group["reason"]))
                 else:
-                    say("%s: %s %s%s" % (named_of(group), "pinned at" if group["pinned"] else "at",
-                                         group["rev"][:12], " — moves" if group["moves"] else ""))
+                    if group["state"] == "held":
+                        say("%s: held where each lock has it" % named_of(group))
+                    else:
+                        say("%s: %s %s%s" % (
+                            named_of(group), "pinned at" if group["pinned"] else "at",
+                            group["rev"][:12], " — moves" if group["moves"] else ""))
                 rec["decided"] = recorded()
                 moved(walk.count(rec["walk"], "moves", at))
             unread = [group for group in groups if group["state"] == "unread"]
@@ -1580,37 +1648,50 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
             moved(walk.fail(rec["walk"], "moves", time.time(), "%d of %d locks not written: %s"
                             % (len(mirrors), len(mirrors), ", ".join(sorted(mirrors)))))
             return made
-        moved(walk.count(rec["walk"], "moves", len(groups), doing="deciding the pins"))
-        began = time.monotonic()
-        # What the newest prepared update holds, for the walk to answer a hash from.
-        remove_tree(known_root)
-        os.makedirs(known_root)
-        known = remembered(state, mirrors, known_root)
-        try:
+        if hold is not None:
+            # No walk is started: a held update asks no registry and no GitHub. What a walk
+            # that found nothing to move would have said of each repo — no file changed, no
+            # word for a commit's message — is all the commits below take from one.
+            found = {"moved": 0, "held": 0, "current": 0,
+                     "repos": {name: {"paths": [], "lines": [], "suffix": "",
+                                      "suffix_compact": ""} for name in trees}}
+            rec["pins"].update(state="held", reason=BY_HAND % hold, seconds=0)
             with open(os.path.join(run_dir, "logs", "pins.log"), "ab") as log:
-                found = walk_pins(roster, pin_root,
-                                  {name: tree[:2] for name, tree in trees.items()}, known,
-                                  child, log)
-        except Unpinned as e:
-            rec["pins"].update(state="undecided", reason=clip(e),
-                               seconds=int(time.monotonic() - began))
-            say("the pins were not decided — %s" % rec["pins"]["reason"])
-            moved(walk.fail(rec["walk"], "moves", time.time(), "the pins were not decided"))
-            return made
-        rec["pins"].update(
-            state="decided", seconds=int(time.monotonic() - began),
-            **{key: found.get(key) for key in ("subjects", "moved", "held", "current", "kernels",
-                                               "downloads", "asked", "images", "memory")})
+                log.write(("# no walk: the update is %s\n" % (BY_HAND % hold)).encode())
+        else:
+            moved(walk.count(rec["walk"], "moves", len(groups), doing="deciding the pins"))
+            began = time.monotonic()
+            # What the newest prepared update holds, for the walk to answer a hash from.
+            remove_tree(known_root)
+            os.makedirs(known_root)
+            known = remembered(state, mirrors, known_root)
+            try:
+                with open(os.path.join(run_dir, "logs", "pins.log"), "ab") as log:
+                    found = walk_pins(roster, pin_root,
+                                      {name: tree[:2] for name, tree in trees.items()}, known,
+                                      child, log)
+            except Unpinned as e:
+                rec["pins"].update(state="undecided", reason=clip(e),
+                                   seconds=int(time.monotonic() - began))
+                say("the pins were not decided — %s" % rec["pins"]["reason"])
+                moved(walk.fail(rec["walk"], "moves", time.time(), "the pins were not decided"))
+                return made
+            rec["pins"].update(
+                state="decided", seconds=int(time.monotonic() - began),
+                **{key: found.get(key) for key in ("subjects", "moved", "held", "current",
+                                                   "kernels", "downloads", "asked", "images",
+                                                   "memory")})
+            say("the pins: %s, %d held, %d current (%d s)" % (
+                moves_word(found["moved"]), found["held"], found["current"],
+                rec["pins"]["seconds"]))
+            if found["images"]:
+                say("the images: %d known from run %s, %d downloaded" % (
+                    sum(1 for row in found["images"] if row["how"] == "known"),
+                    found["memory"].get("run"),
+                    sum(1 for row in found["images"] if row["how"] == "fetched")))
         inputs = sum(1 for group in groups if group["moves"])
         rec["counts"] = {"inputs": inputs, "pins": found["moved"], "held": found["held"]}
         rec["moves"] = inputs + found["moved"]
-        say("the pins: %s, %d held, %d current (%d s)" % (
-            moves_word(found["moved"]), found["held"], found["current"], rec["pins"]["seconds"]))
-        if found["images"]:
-            say("the images: %d known from run %s, %d downloaded" % (
-                sum(1 for row in found["images"] if row["how"] == "known"),
-                found["memory"].get("run"),
-                sum(1 for row in found["images"] if row["how"] == "fetched")))
         moved(walk.count(rec["walk"], "moves", len(groups), doing="writing the commits"))
         for name in sorted(trees):
             entry = rec["repos"][name]
@@ -1645,6 +1726,8 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
                       ("commits not made", sorted(set(written) - made))) if names]
         if failed:
             moved(walk.fail(rec["walk"], "moves", time.time(), "; ".join(failed)))
+        elif hold is not None:
+            moved(walk.end(rec["walk"], "moves", time.time(), did="nothing, held by hand"))
         else:
             moved(walk.end(rec["walk"], "moves", time.time(), did=moves_word(rec["moves"]) + (
                 ", %d held" % found["held"] if found["held"] else "")))
@@ -2290,6 +2373,8 @@ def run(roster, state, lock_fd):
         "outcome": "running", "why": [],
         # msa2's build lock: how long this run waited for it and for whom, once it is asked.
         "build_lock": None,
+        # What a hand held back when this run started, as the roster said it.
+        "holds": dict(roster["holds"]),
         # What the run decided: one entry per input per branch asked for, across the repos —
         # and how many of them move something. Empty until the repos are read.
         "decided": None, "moves": None, "counts": None,

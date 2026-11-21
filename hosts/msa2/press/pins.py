@@ -42,6 +42,9 @@ WHAT IT STANDS IN FOR — and it touches nothing else of the rules' file:
     prefetch_image     the rules learn an image's hash by downloading the image: here the
                        newest prepared update is asked first, and the rules' own function
                        downloads what that cannot answer (A RUN FETCHES AN IMAGE ONCE)
+    resolve_gitlab     the rules' picker for GitLab and its runners — ONLY while a hand holds
+                       GitLab (`holds` in the plan; A HAND HOLDS GITLAB, below). With no hold
+                       the rules' own picker runs, untouched
 Everything else runs as it ran under the old press: the registries and GitHub are asked
 without a login, every download runs under manamesh-follow, GitLab's signature on a runner
 release is checked by gpgv against the keyring RUNNER_KEYRING names, and the host agent's
@@ -79,7 +82,18 @@ final name. It is never moved backwards: a follower that holds a newer version t
 follows is held by name. Nothing is downloaded for it: the hash of a recipe is made of the
 image, its digest and its final name and tag, and those are then the same.
 
-THE PLAN (`press-pins-plan/v2`):
+A HAND HOLDS GITLAB — `holds.gitlab` in the plan (ADR-0102, decisions 10 and 11; Daniel,
+2026-11-21: GitLab whole, as the rules hold it when they cannot read it). The rules pick
+GitLab's version and, as a pair, the runners' — msa2's runner image moves with msa2's GitLab,
+nixci's runner follows the minor GitLab stands on. A recipe and an image line can be held by
+a line of their own; the picker has no such line, so the hold is said to this program and
+kept here: the rules' `resolve_gitlab` is not called, nothing is asked of GitLab's upgrade
+path, a registry or a runner for it, and the rules are left the two words their own hold
+leaves — GitLab `held`, and no version for nixci's runner to pair with, which the rules' own
+`nixci_runner_write` then holds by name. So the subjects `gitlab` and `runner` are `held`
+with the hand's reason, in a dry walk too, and every other subject is decided as on any day.
+
+THE PLAN (`press-pins-plan/v3`):
     trees   {repo: {"tree": DIR, "lock_before": FILE or null}} — every repo this walk has a
             tree of: DIR holds the repo's files as the update will have them, its moved
             flake.lock among them; FILE is that repo's flake.lock before the move (the
@@ -92,6 +106,8 @@ THE PLAN (`press-pins-plan/v2`):
             "trees": {repo: DIR}, each repo's files as that run's commit has them, and
             "lacking": {repo: why}, the repos whose commit could not be laid out — said
             again in the result, never passed over}
+    holds   {"gitlab": null or the reason} — what a hand holds back of the pins (A HAND
+            HOLDS GITLAB, above), as the press's roster says it
 
 THE RESULT (`press-pins/v2`), when `state` is `walked`:
     subjects  every subject once: `key`, `kind` (gitlab, runner, sidecar, recipe, image,
@@ -141,14 +157,18 @@ import urllib.parse
 import urllib.request
 
 SCHEMA = "press-pins/v2"
-PLAN_SCHEMA = "press-pins-plan/v2"
+PLAN_SCHEMA = "press-pins-plan/v3"
 TAG = "[press-pins]"
 USAGE = "usage: press-pins --rules FILE --plan FILE --out FILE"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # A path inside a tree, as the plan may name one: plain words between slashes, never one
 # that climbs out.
 PART_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
-PLAN_KEYS = {"schema", "trees", "same", "dry", "known"}
+PLAN_KEYS = {"schema", "trees", "same", "dry", "known", "holds"}
+# What a hand can hold back of the pins: GitLab, whole. Null, or the reason — one line.
+HOLDS_KEYS = {"gitlab"}
+REASON_RE = re.compile(r"^[^\x00-\x1f\x7f]+$")
+REASON_MAX = 200
 TREE_KEYS = {"tree", "lock_before"}
 KNOWN_KEYS = {"run", "trees", "lacking"}
 # A run of part 1, as it names itself (prepare.py, ID_FMT).
@@ -167,7 +187,8 @@ NEEDS = ("prefetch_pins", "nixci_runner_write", "_state", "WORK_DIR", "write_sta
          "sources_summary", "_recipe_line", "_image_line", "_source_line", "parse_recipe",
          "rewrite_recipe", "_recipe_attr", "recipe_version", "recipe_label", "_vt",
          "GITLAB_RUNNER_RECIPE", "GITLAB_SERVER_RECIPES", "NIXCI_RUNNER_PIN", "SIDECAR_RECIPE",
-         "REQUIRED_TOOLS", "prefetch_image", "find_recipes", "split_recipes")
+         "REQUIRED_TOOLS", "prefetch_image", "find_recipes", "split_recipes",
+         "resolve_gitlab")
 
 # What a row of the rules says beside its outcome that could differ between two runs which
 # move the same: a warning about what else a registry holds. In the result's `notes`, never
@@ -282,6 +303,17 @@ def load_plan(path):
         if mine in seen:
             raise Refusal("%s:%s is named twice in same" % mine)
         seen.add(mine)
+    holds = plan["holds"]
+    if not isinstance(holds, dict) or set(holds) != HOLDS_KEYS:
+        raise Refusal("holds is not {%s}" % ", ".join(sorted(HOLDS_KEYS)))
+    for what, reason in holds.items():
+        # A hold comes with its reason or is none: an empty one is refused, never walked as
+        # if nothing were held.
+        if reason is not None and not (isinstance(reason, str) and REASON_RE.match(reason)
+                                       and reason == reason.strip()
+                                       and len(reason) <= REASON_MAX):
+            raise Refusal("holds.%s is neither null nor a reason: one line of at most %d "
+                          "characters" % (what, REASON_MAX))
     known = plan["known"]
     if known is not None:
         if not isinstance(known, dict) or set(known) != KNOWN_KEYS:
@@ -403,6 +435,29 @@ def kernel_moves(rules, tree):
         return {"old": rules.kernels_at(before), "new": rules.kernels_at(after)}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         return {"unread": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+# ---------------------------------------------------------------- a hand holds GitLab
+
+BY_HAND = "held by hand — %s"
+
+
+def hold_gitlab(rules, reason):
+    """Put this program in the place of the rules' picker for GitLab and its runners (the
+    header, A HAND HOLDS GITLAB): GitLab is held, with the hand's reason, and nixci's runner
+    has no version to pair with — the two words the rules' own hold leaves, so everything
+    that reads them afterwards (their summary, their titles, `nixci_runner_write`, this
+    program's rows) reads a hold as it always did. Nothing is read and nothing is asked."""
+    why = BY_HAND % reason
+
+    def resolve_gitlab(token, dry=False):
+        rules._state["gitlab"] = {"outcome": "held", "reason": why}
+        rules._state["nixci_runner"] = {
+            "target": None, "why": "GitLab is %s — nothing to pair with" % why}
+        rules.write_state("2-resolve", "gitlab: HELD — %s" % why)
+
+    # The rules call it by the module's name, once a walk, at the head of `prefetch_pins`.
+    rules.resolve_gitlab = resolve_gitlab
 
 
 # ---------------------------------------------------------------- what a run remembers
@@ -763,6 +818,9 @@ def walk(rules, plan):
     memory = Memory(rules, plan["known"],
                     os.path.join(trees[own]["tree"], "flake.lock") if own in trees else None)
     stand_in(rules, asked, memory)
+    if plan["holds"]["gitlab"] is not None:
+        hold_gitlab(rules, plan["holds"]["gitlab"])
+        say("GitLab is %s: its picker is not asked" % (BY_HAND % plan["holds"]["gitlab"]))
 
     kernels = None
     if own in trees:

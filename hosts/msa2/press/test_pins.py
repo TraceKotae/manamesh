@@ -353,8 +353,10 @@ class RulesAsTheyAre(unittest.TestCase):
         self.assertEqual(len(found), 1, "%s is among the images %d times" % (name, len(found)))
         return found[0]
 
-    def plan(self, trees=("manamesh", "nixci", "wallbee"), dry=False, same=True, known=None):
+    def plan(self, trees=("manamesh", "nixci", "wallbee"), dry=False, same=True, known=None,
+             hold=None):
         return {"schema": pins.PLAN_SCHEMA, "dry": dry, "known": known,
+                "holds": {"gitlab": hold},
                 "trees": {name: {"tree": self.trees[name],
                                  "lock_before": self.lock_before if name == "manamesh" else None}
                           for name in trees},
@@ -554,6 +556,97 @@ class RulesAsTheyAre(unittest.TestCase):
                          ("dry", "0.81.1", "0.82.0"))
         self.assertEqual(self.read("wallbee", "app/gatus/sidecar-image.nix"), behind)
         self.assertEqual(result["repos"]["wallbee"]["paths"], [])
+
+    # -- a hand holds GitLab
+
+    HOLD = "its hop is a step of its own in the press's first run"
+
+    def test_a_hand_that_holds_gitlab_holds_its_runners_too_and_asks_nobody_for_them(self):
+        unheld, _ = self.walk(self.plan())
+        asked_unheld = list(self.asked_of_door)
+        self.make_trees()
+        del self.asked_of_door[:]
+        before = self.snapshot()
+        result, said = self.walk(self.plan(hold=self.HOLD))
+        gitlab, runner = self.subject(result, "gitlab"), self.subject(result, "runner")
+        self.assertEqual((gitlab["outcome"], gitlab["reason"], gitlab["to"], gitlab["line"]),
+                         ("held", "held by hand — " + self.HOLD, None, None))
+        # nixci's runner is the rules' own to hold, by the word the hold left them: it read
+        # the pin where it stands, and found no version to pair with.
+        self.assertEqual((runner["outcome"], runner["repo"], runner["from"], runner["reason"]),
+                         ("held", "nixci", "19.5.3",
+                          "GitLab is held by hand — %s — nothing to pair with" % self.HOLD))
+        # THE PICKER WAS NOT RUN. Without the hold the rules read GitLab's upgrade path and
+        # its registry before they hold it themselves; under it nobody is asked for GitLab.
+        self.assertEqual(len(asked_unheld), 2)
+        self.assertEqual((self.asked_of_door, result["asked"]), ([], {}))
+        self.assertIn("forgebee-in-the-press", self.subject(unheld, "gitlab")["reason"])
+        # Nothing of GitLab's is written: both recipes and nixci's pin are as main has them.
+        after = self.snapshot()
+        for name, path in (("manamesh", "app/gitlab/image.nix"),
+                           ("manamesh", "app/gitlab-runner/image.nix"),
+                           ("nixci", "modules/gitlab-runner-release.nix")):
+            self.assertEqual(self.read(name, path), before[os.path.join("trees", name, path)])
+        # Every other subject is decided as on any day: the same outcomes, the same counts,
+        # the same files and the same words for a commit as the walk without the hold.
+        self.assertEqual({row["key"]: row["outcome"] for row in result["subjects"]},
+                         {row["key"]: row["outcome"] for row in unheld["subjects"]})
+        self.assertEqual((result["moved"], result["held"], result["current"]), (3, 3, 2))
+        self.assertEqual(result["repos"], unheld["repos"])
+        self.assertNotEqual(after, before)
+        self.assertIn("[press-pins] GitLab is held by hand — %s: its picker is not asked" % self.HOLD, said)
+        self.assertIn("[press-pins] gitlab: HELD — held by hand — " + self.HOLD, said)
+        self.assertIn("[press-pins] nixci: runner HELD — GitLab is held by hand", said)
+        self.assertIn("3 moved, 3 held, 2 current", said)
+
+    @staticmethod
+    def hopping(rules):
+        """A picker that hops GitLab whenever it is asked, and pairs nixci's runner with the
+        hop: what the rules' own does once it can read both instances."""
+        def resolve_gitlab(token, dry=False):
+            rules._write_recipe(os.path.join(rules.WORK_DIR, "app/gitlab/image.nix"),
+                                "19.5.5-ee.0-333333333333", digest("3"), sri("3"))
+            rules._state["gitlab"] = {
+                "outcome": "hop", "current": "19.5.3", "forge_current": "19.5.3",
+                "target": "19.5.5", "moves": {"msa2": True, "forge": False}, "runner": None,
+                "floor": None, "waits": None, "paths": ["app/gitlab/image.nix"],
+                "forge_recipe": None}
+            rules._state["nixci_runner"] = {"target": "19.5.3", "why": "pairs with GitLab 19.5.5"}
+
+        rules.resolve_gitlab = resolve_gitlab
+
+    def test_the_hold_takes_the_pickers_place_whatever_the_picker_would_do(self):
+        main = self.read("manamesh", "app/gitlab/image.nix")
+        # The control: this picker, asked, moves GitLab — its recipe, its line, its count.
+        result, _ = self.walk(self.plan(), tweak=self.hopping)
+        gitlab = self.subject(result, "gitlab")
+        self.assertEqual((gitlab["outcome"], gitlab["from"], gitlab["to"], gitlab["line"]),
+                         ("moved", "19.5.3", "19.5.5", "gitlab 19.5.3 → 19.5.5"))
+        self.assertIn('finalImageTag = "19.5.5-ee.0-333333333333";',
+                      self.read("manamesh", "app/gitlab/image.nix"))
+        self.assertIn("app/gitlab/image.nix", result["repos"]["manamesh"]["paths"])
+        self.assertEqual(self.subject(result, "runner")["outcome"], "current")
+        self.assertEqual((result["moved"], result["held"]), (4, 1))
+        # The same picker over the same trees, and one thing more: a hand's hold. It is not
+        # asked, GitLab stays where main has it, and the runner has nothing to pair with.
+        self.make_trees()
+        result, _ = self.walk(self.plan(hold=self.HOLD), tweak=self.hopping)
+        gitlab = self.subject(result, "gitlab")
+        self.assertEqual((gitlab["outcome"], gitlab["reason"]), ("held", "held by hand — " + self.HOLD))
+        self.assertEqual(self.read("manamesh", "app/gitlab/image.nix"), main)
+        self.assertNotIn("app/gitlab/image.nix", result["repos"]["manamesh"]["paths"])
+        self.assertNotIn("gitlab", result["repos"]["manamesh"]["suffix"])
+        self.assertEqual(self.subject(result, "runner")["outcome"], "held")
+        self.assertEqual((result["moved"], result["held"]), (3, 3))
+
+    def test_a_dry_walk_under_the_hold_says_held_and_not_what_would_move(self):
+        result, _ = self.walk(self.plan(dry=True, hold=self.HOLD), tweak=self.hopping)
+        gitlab, runner = self.subject(result, "gitlab"), self.subject(result, "runner")
+        self.assertEqual((gitlab["outcome"], gitlab["to"], gitlab["reason"]),
+                         ("held", None, "held by hand — " + self.HOLD))
+        self.assertEqual((runner["outcome"], runner["to"]), ("held", None))
+        self.assertIn("nothing to pair with", runner["reason"])
+        self.assertEqual(self.asked_of_door, [])
 
     def test_a_download_the_stall_rule_stopped_is_a_hold_and_pages_nobody(self):
         self.tools["stall"] = ["redis"]
@@ -979,12 +1072,16 @@ def prefetch_pins(token, dry=False):
         red("2-resolve", "a rule gave up")
     if MODE == "exit":
         sys.exit(3)
+    resolve_gitlab(token, dry=dry)
+    _state.update(netbird={"outcome": "current", "current": "0.1.0", "reason": "same"},
+                  recipes={}, images={}, sources={})
+    return []
+
+
+def resolve_gitlab(token, dry=False):
     write_state("2-resolve", "gitlab: current — newest")
     _state.update(gitlab={"outcome": "current", "current": "1.0.0", "reason": "newest"},
-                  netbird={"outcome": "current", "current": "0.1.0", "reason": "same"},
-                  recipes={}, images={}, sources={},
                   nixci_runner={"target": None, "why": "nothing planned"})
-    return []
 
 
 def nixci_runner_write(repo):
@@ -1036,6 +1133,7 @@ class TheProgramItself(unittest.TestCase):
         self.plan_path = os.path.join(self.tmp, "plan.json")
         self.out = os.path.join(self.tmp, "out.json")
         self.plan = {"schema": pins.PLAN_SCHEMA, "dry": False, "same": [], "known": None,
+                     "holds": {"gitlab": None},
                      "trees": {"own": {"tree": self.tree, "lock_before": None}}}
         # A PATH that holds every tool a walk calls and nothing else: each a file that would
         # fail if it were run, since these rules call none.
@@ -1096,6 +1194,23 @@ class TheProgramItself(unittest.TestCase):
             "run": "20261117T064500Z", "recipes": 0, "paths": "not asked", "reason": None,
             "unread": ["ci: run 20261117T064500Z holds no commit of it"]})
 
+    def test_a_plan_that_says_a_hand_holds_gitlab_keeps_the_picker_from_speaking(self):
+        why = "the first run takes its hop by itself"
+        self.plan["holds"] = {"gitlab": why}
+        proc = self.run_pins()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        gitlab = [row for row in self.result()["subjects"] if row["key"] == "gitlab"][0]
+        self.assertEqual((gitlab["outcome"], gitlab["reason"]), ("held", "held by hand — " + why))
+        # The rules' picker did not speak — its line is the one a walk without the hold
+        # prints — and the hold did, through the stand-in for the old press's record.
+        self.assertNotIn("gitlab: current — newest", proc.stdout)
+        self.assertIn("[press-pins] gitlab: HELD — held by hand — " + why, proc.stdout)
+        self.assertIn("[press-pins] GitLab is held by hand — %s: its picker is not asked" % why,
+                      proc.stdout)
+        # The rest of the rules walked as ever.
+        self.assertEqual([row["outcome"] for row in self.result()["subjects"] if row["key"] == "sidecar"],
+                         ["current"])
+
     def test_an_argument_it_does_not_understand_is_refused(self):
         for argv in ([], ["--plan", self.plan_path, "--rules", self.rules, "--out", self.out],
                      ["--rules", self.rules, "--plan", self.plan_path, "--out", self.out, "--dry"],
@@ -1105,7 +1220,18 @@ class TheProgramItself(unittest.TestCase):
     def test_a_plan_it_does_not_understand_is_refused(self):
         good = json.dumps(self.plan)
         for change, words in (
-                (lambda p: p.update(schema="press-pins-plan/v1"), "is not a press-pins-plan/v2"),
+                (lambda p: p.update(schema="press-pins-plan/v2"), "is not a press-pins-plan/v3"),
+                (lambda p: p.pop("holds"), "the plan's keys are not the ones this program reads: holds"),
+                (lambda p: p.update(holds=None), "holds is not {gitlab}"),
+                (lambda p: p.update(holds={}), "holds is not {gitlab}"),
+                (lambda p: p.update(holds={"gitlab": None, "update": None}), "holds is not {gitlab}"),
+                (lambda p: p.update(holds={"gitlab": ""}), "holds.gitlab is neither null nor a reason"),
+                (lambda p: p.update(holds={"gitlab": True}), "holds.gitlab is neither null nor a reason"),
+                (lambda p: p.update(holds={"gitlab": "two\nlines"}), "holds.gitlab is neither null nor a reason"),
+                (lambda p: p.update(holds={"gitlab": " no reason starts with a blank"}),
+                 "holds.gitlab is neither null nor a reason"),
+                (lambda p: p.update(holds={"gitlab": "x" * 201}),
+                 "holds.gitlab is neither null nor a reason: one line of at most 200 characters"),
                 (lambda p: p.pop("known"), "the plan's keys are not the ones this program reads: known"),
                 (lambda p: p.update(known=[]), "known is neither null nor {lacking, run, trees}"),
                 (lambda p: p.update(known={"run": "20261117T064500Z", "trees": {}}),

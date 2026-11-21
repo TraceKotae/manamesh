@@ -32,7 +32,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
 | 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). **A run on msa2 stops after `gates`**: the roster says how far a run walks («How far a run walks», below), and it says so until the part has run whole. Still to come: the part's first real run ([[press-stage]]). Until then the wall's menu says `not built yet` of part 2. |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -1135,15 +1135,19 @@ The program itself:
 - **The rules' file is not edited.** `pins.py` loads it and puts itself in the place of
   five things the file assumes of the old press: the checkout it walks, the old press's
   record, its page, its exit, and one read of `git` that a plain tree cannot answer
-  (`pins.py`'s header names each). It refuses a rules file that lacks anything it uses, so
-  a rule that was renamed is never read as a rule that found nothing.
+  (`pins.py`'s header names each) — and, only while a hand holds GitLab, of a sixth, the
+  rules' picker for GitLab («What a hand holds back», below). It refuses a rules file that
+  lacks anything it uses, so a rule that was renamed is never read as a rule that found
+  nothing.
 - **Every subject is in the result once**, as `moved`, `current` or `held` with its
   reason: GitLab, nixci's runner, the sidecar, every recipe that declares a tracked tag,
   every tracked image line, every source pin. **A subject that cannot be read is held by
   name and the rest go on** — the rules' own way, unchanged (ADR-0102, decision 11).
 - **GitLab is held whole today, and nixci's runner with it**: the rules do not read the
   forge's version where forgebee keeps it, so they hold both instances by name until they
-  do ([[forgebee-in-the-press]]), and the runner has nothing to pair with.
+  do ([[forgebee-in-the-press]]), and the runner has nothing to pair with. That hold is
+  the rules' own and goes the day they can read the pin; a hand's hold of GitLab is a line
+  of the roster and stays until a merge takes it out («What a hand holds back», below).
 - **One pin in two repos is one pin** — `same` in the plan, this program's one rule of
   its own (Daniel, 2026-11-16: one sidecar pin estate-wide). wallbee's Gatus pod runs the
   sidecar manamesh's pods run, as a recipe in wallbee's repo that nothing moved. After the
@@ -1195,7 +1199,7 @@ folder of its own. With `dry` true it decides and writes nothing and downloads n
 
     mkdir -p /run/press-drill/pins && cd /run/press-drill/pins
     for r in manamesh nixci wallbee forgebee; do mkdir $r && git --git-dir /var/lib/manamesh-press/repos/$r.git archive refs/heads/main | tar -x -C $r; done
-    jq -n --arg d "$PWD" '{schema: "press-pins-plan/v2", dry: true, known: null,
+    jq -n --arg d "$PWD" '{schema: "press-pins-plan/v3", dry: true, known: null, holds: {gitlab: null},
         trees: (["manamesh", "nixci", "wallbee", "forgebee"] | map({key: ., value: {tree: ($d + "/" + .), lock_before: null}}) | from_entries),
         same: [{repo: "wallbee", path: "app/gatus/sidecar-image.nix", as: {repo: "manamesh", path: "modules/netbird-sidecar-image.nix"}}]}' > plan.json
     systemd-run --wait --collect --pipe --unit=press-drill-pins --setenv=HOME=/root \
@@ -1221,6 +1225,65 @@ A recipe in `known/` whose `hash` line is changed by hand is an image the store 
 hold; one whose `imageDigest` line is changed is an image nothing is remembered of. Each
 is then downloaded, and the result says which: the drill for those two answers
 («Firing its sad paths»).
+
+## What a hand holds back
+
+Part 1 moves whatever it finds. Two things a hand can hold back, each by **one line of
+[`roster.nix`](roster.nix), `holds`, that is `null` or the reason in a few words**
+(ADR-0102, decisions 10 and 11; Daniel, 2026-11-21):
+
+    holds = {
+      update = null;   # or "why nothing moves"
+      gitlab = null;   # or "why GitLab stays where it is"
+    };
+
+A merge of the line is the whole change, as the schedule's is. msa2 renders the roster
+into its own system, so a hold stands from the first run after msa2 has taken that merge
+— `tools/merge-watch.sh` ends on it — until a merge takes the line out again; every run in
+between reads it. A hold without a reason fails the build, by the program's own loader:
+an empty line is never read as no hold.
+
+- **`update` — the whole update: an update that moves nothing.** The run asks nobody — no
+  input's tip, no registry, no GitHub — writes no lock and starts no walk of the pins.
+  Each repo gets its commit all the same: the empty one, `press: nothing moved in this
+  repo`, with the stage marker — the very commit a morning with nothing new makes, so the
+  hold is in the record and never in a commit. The six systems are built from those
+  commits, the views are read, and the run ends `prepared`. This is the empty landing
+  the rebuilt press's first runs are proven on (decision 10; [[press-stage]]): a later
+  part takes it as it takes any prepared update.
+- **`gitlab` — GitLab whole.** Both instances, msa2's runner image and nixci's runner stay
+  where they are, and everything else moves as on any day. The rules decide GitLab's
+  version and the runners' as a pair — msa2's runner image moves with msa2's GitLab,
+  nixci's runner follows the minor GitLab stands on — and their picker has no line a hand
+  could set, as a recipe has its `trackedTag` and an image line its `# held:`. So the hold
+  is said to `pins.py`, which does not call the picker and leaves the rules the two words
+  their own hold leaves: GitLab held, and no version for nixci's runner to pair with
+  (Daniel, 2026-11-21: the runner stays put too, against its still taking the patches of
+  the minor GitLab stands on). Nothing is asked for GitLab — not its upgrade path, no
+  registry, no runner.
+- **Neither reds a row nor pages anyone,** as a subject a rule holds does not (Daniel,
+  2026-11-16): a hold is a decision. GitLab's is on the wall as it is today, in the count
+  of held pins.
+- **A held update is no memory for the images** («What moves: the pins», *a run fetches
+  an image once*): it decided no pin, so its commits hold `main`'s recipes. The run after
+  the hold is taken out remembers the newest prepared update whose pins were decided, for
+  as long as that run is kept — seven days — and downloads what it cannot answer from
+  there.
+- **An input has no hold of its own** (Daniel, 2026-11-16), and a recipe and an image
+  line keep theirs ([`update-guide.md`](../../../update-guide.md)).
+
+What a run made of a hold is in its record, a `press-prepared/v8`:
+
+    cd /var/lib/manamesh-press/runs
+    jq '.holds' <run>/record.json                                  # what the roster said when the run started
+    jq '{outcome, moves, counts, pins: .pins | {state, reason}}' <run>/record.json
+    jq -r '.decided[] | [.state, .source, (.ref // ""), (.reason // "")] | @tsv' <run>/record.json     # a held update: every input `held`
+    jq -r '.pins.subjects[] | select(.kind == "gitlab" or .kind == "runner") | [.outcome, .kind, .repo, (.reason // "")] | @tsv' <run>/record.json   # GitLab held: both `held`, by hand
+
+and what a hand holds today is the roster's own answer, in the repo and on the box:
+
+    nix eval --json -f hosts/msa2/press/roster.nix holds           # in a checkout
+    jq .holds "$(systemctl show manamesh-press-prepare -p ExecStart --value | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)"   # what msa2 runs with
 
 ## msa2's build lock
 
@@ -1448,6 +1511,8 @@ is handed the same roster and reads none.
 
 - **A repo says whether its boxes wait for its own gate on `main`** (`gated_main` in
   `roster.nix`): true of `architecture/manamesh` alone, whose boxes read `deploy`.
+- **What a hand holds back is two lines of it** (`holds` in `roster.nix`): the whole
+  update, and GitLab, each `null` or its reason («What a hand holds back»).
 - **The read of the boxes has five settings, the module's** (`stage`): how often each box
   is asked, how long one ask may take, how long from the merge a box may take to stage,
   at which failed try a box holds the press, and the command a hand asks every box with
@@ -1478,6 +1543,14 @@ is handed the same roster and reads none.
 
 ## What it cannot see
 
+- **A hold that was forgotten.** A hand's hold has no alarm of its own: it is in every
+  run's record, and a held update is one that moves nothing morning after morning, which
+  the wall's chip turns yellow for after seven days without an update, as it does for any
+  other reason. The standing answer is the roster's («What a hand holds back» has the
+  command).
+- **What a held update holds back.** A run under `update` asks nobody, so its record names
+  every input and no pin: what would have moved is the first run's to say once the hold is
+  out.
 - **What a box really fetches when it updates.** A view starts from an empty store; a box
   holds most of the list already. The view says what msa2 must hold, not what will cross
   the wire.
@@ -1653,6 +1726,16 @@ asked with is evaluated once where msa2's system is, over a pin that is no image
 ([`../press.nix`](../press.nix), `imagePathsSample`), so a nixpkgs whose `pullImage` no
 longer takes it fails the gate and not a morning's walk.
 
+What a hand holds back is fired in both. Part 1's suite holds an update whose inputs and
+pins would all move: nobody is asked, the commits are the ones a `main` with nothing new
+gives, and the same things move once the hold is out; a pinned input stays pinned; a
+broken lock is still not prepared; both holds together; and a held update is no memory,
+the one before it still is. The pins' suite holds GitLab under the real rules — neither
+its upgrade path nor a registry is asked, its recipes and nixci's pin are untouched, and
+every other subject ends as in the walk without the hold — and under a picker made to
+hop, which moves GitLab when asked and is not asked under the hold. Each refusal of a
+hold without a reason is fired at the roster and at the plan.
+
 Part 2's suite ([`test_stage.py`](test_stage.py)) runs there as well. It makes no
 prepared update up: each test first runs part 1 itself over the rig of part 1's suite,
 then moves `main` by real commits in the repos' homes — or does not — and starts part 2.
@@ -1739,6 +1822,15 @@ ExecStart --value`). In a copy of it, with `jq`:
   `["/run/press-drill/no-pins"]`: the run says so by name, makes no commit in any repo
   and builds nothing. (A subject that is *held* needs no drill: GitLab is held at every
   run, in every record.)
+- for **an update a hand holds**, `holds.update` is a reason (`.holds.update = "a drill"`):
+  the run asks nobody — its record's `pins.asked` is null, and the question above about
+  GitHub's allowance gives the same number before and after — makes its four empty commits,
+  builds the six systems and ends `prepared` with `moves` 0. On a state folder of the
+  drill's own it leaves the real runs' newest prepared update as it is;
+- for **GitLab held by a hand**, `holds.gitlab` is a reason: the walk is a real one —
+  count its twenty questions of GitHub — and the record's subjects `gitlab` and `runner`
+  are `held` with `held by hand — <the reason>`, where a run without it holds them for
+  the forge's pin.
 
 For **a run that waits for the build lock**, and one whose wait runs out, another shell
 holds the lock while the drill starts — `build_wait_s` 5 in the copy for the second, so

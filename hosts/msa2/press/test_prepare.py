@@ -623,7 +623,7 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v8", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v9", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20, "build_ceiling_s": 60,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
@@ -632,6 +632,8 @@ class Rig:
             "pins": {"command": [sys.executable, self.pins],
                      "same": [{"repo": "two", "path": "follower.nix",
                                "as": {"repo": "one", "path": "leader.nix"}}]},
+            # What a hand holds back: nothing, unless a test says so.
+            "holds": {"update": None, "gitlab": None},
             # Part 2's, which this program is handed and reads none of: how long it waits
             # for its gates, and each repo's GitLab with the token that merges there.
             "gates": dict(GATES),
@@ -826,7 +828,9 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v7")
+        self.assertEqual(rec["schema"], "press-prepared/v8")
+        # No hand holds anything back, and the record says so, not nothing.
+        self.assertEqual(rec["holds"], {"update": None, "gitlab": None})
         self.assertEqual(rec["outcome"], "prepared")
         # msa2's build lock was free: had at once, and nobody was waited for.
         self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": True})
@@ -1811,7 +1815,9 @@ class Suite(unittest.TestCase):
         walks = rig.pins_walks()
         self.assertEqual(len(walks), 1)  # one walk over every repo, not one per repo
         handed, seen = walks[0]["handed"], walks[0]["seen"]
-        self.assertEqual((handed["schema"], handed["dry"]), ("press-pins-plan/v2", False))
+        self.assertEqual((handed["schema"], handed["dry"]), ("press-pins-plan/v3", False))
+        # No hand holds GitLab, and the walk is told so.
+        self.assertEqual(handed["holds"], {"gitlab": None})
         # No update was prepared before this run: there is nothing to remember, said as such.
         self.assertIsNone(handed["known"])
         self.assertEqual(handed["same"], rig.default()["pins"]["same"])
@@ -2037,6 +2043,178 @@ class Suite(unittest.TestCase):
             for later in rig.runs():
                 if later != first["id"]:
                     shutil.rmtree(os.path.join(rig.state, "runs", later))
+
+    # -- what a hand holds back ------------------------------------------------------------
+
+    WHY = "the rebuilt press's first run is an empty landing"
+
+    def held(self, update=None, gitlab=None):
+        return self.rig.roster(holds={"update": update, "gitlab": gitlab})
+
+    def test_an_update_a_hand_holds_asks_nobody_moves_nothing_and_is_prepared(self):
+        rig = self.rig
+        self.pinned_repos()
+        # Everything would move: two inputs' tips are new, and the pins' walk would move one.
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS, ESTATE_LIB: NEW_ESTATE_LIB}, pins=self.moving())
+        p = rig.start(self.held(update=self.WHY))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        self.assertEqual(rec["holds"], {"update": self.WHY, "gitlab": None})
+        self.assertEqual((rec["moves"], rec["counts"]), (0, {"inputs": 0, "pins": 0, "held": 0}))
+        # NOBODY WAS ASKED: no input's tip, no lock of Nix, and the pins' program never started.
+        self.assertEqual((rig.flake_calls("prefetch"), rig.flake_calls("lock"), rig.pins_walks()),
+                         ([], [], []))
+        # Every input is in the record, held where each lock has it, with the hand's reason.
+        by_hand = "held by hand — " + self.WHY
+        self.assertEqual(sorted((d["source"], d["state"], d["moves"], d["rev"], d["reason"])
+                                for d in rec["decided"]),
+                         [(source, "held", False, None, by_hand)
+                          for source in ("git+https://forge.example/estate-lib",
+                                         "github:NixOS/nixpkgs", "github:nix-community/disko")])
+        self.assertEqual([use["from"] for use in self.decided("github:NixOS/nixpkgs", "nixos-26.05")["named_by"]],
+                         [HELD[NIXPKGS]] * 2)
+        pins = rec["pins"]
+        self.assertEqual((pins["state"], pins["reason"], pins["subjects"], pins["asked"]),
+                         ("held", by_hand, None, None))
+        for name in ("one", "two"):
+            repo = rec["repos"][name]
+            # Its commit sits on the tip that was read, changes nothing, and is the one a
+            # morning with nothing new makes: the hold is in the record, never in a commit.
+            self.assertEqual((repo["lock"], repo["moved"], repo["changed"], repo["commit_reason"]),
+                             ("same", [], [], None))
+            self.assertEqual(repo["pins"], {"paths": [], "lines": []})
+            self.assertEqual(rig.in_mirror(name, "rev-parse", repo["commit"] + "^"), rig.tips[name])
+            self.assertEqual(rig.in_mirror(name, "diff", "--name-only", rig.tips[name], repo["commit"]), "")
+            self.assertEqual(rig.in_mirror(name, "log", "-1", "--format=%B", repo["commit"]),
+                             "press: nothing moved in this repo\n\n" + MARKER)
+            self.assertEqual(rig.lock_at(name, repo["commit"])["nixpkgs"], HELD[NIXPKGS])
+            self.assertEqual(rig.refs(name), ["refs/prepared/%s %s" % (rec["id"], repo["commit"])])
+        # The systems are built from those commits, all three, and the run is the prepared one.
+        self.assertEqual([call[1].split("rev=")[1].split("#")[0] for call in rig.nix_calls()],
+                         [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
+        self.assertEqual([box["state"] for box in rec["boxes"].values()], ["built"] * 3)
+        self.assertEqual((rig.status()["prepared"]["id"], rig.status()["prepared"]["moves"]), (rec["id"], 0))
+        moves = rig.walk()["moves"]
+        self.assertEqual((moves["st"], moves["did"]), ("done", "nothing, held by hand"))
+        self.assertNotIn("doing", moves)
+        self.assertIn("the update is %s: no input and no pin is asked, and nothing moves" % by_hand, p.stdout)
+        self.assertIn("nixpkgs (nixos-26.05): held where each lock has it", p.stdout)
+        with open(os.path.join(rig.state, "runs", rec["id"], "logs", "moves.log")) as f:
+            self.assertEqual(f.read(), "# the update is %s — nothing is asked of nix\n" % by_hand)
+        with open(os.path.join(rig.state, "runs", rec["id"], "logs", "pins.log")) as f:
+            self.assertEqual(f.read(), "# no walk: the update is %s\n" % by_hand)
+        for folder in ("lock-work", "pin-work", "known-work"):
+            self.assertFalse(os.path.exists(os.path.join(rig.state, folder)), folder)
+
+        # THE SAME MAIN WITH NOTHING NEW gives those very commits, with no hold at all: a
+        # held update is the empty landing, not a landing of its own kind.
+        time.sleep(1.1)
+        rig.plan()
+        p = rig.start()
+        plain = rig.record()
+        self.assertEqual((plain["outcome"], plain["moves"], plain["holds"]),
+                         ("prepared", 0, {"update": None, "gitlab": None}))
+        self.assertEqual(plain["pins"]["state"], "decided")
+        for name in ("one", "two"):
+            self.assertEqual(plain["repos"][name]["commit"], rec["repos"][name]["commit"])
+        self.assertEqual(len(rig.flake_calls("prefetch")), 3)
+
+        # AND THE HOLD TAKEN OUT AGAIN lets the same things move that it held back.
+        time.sleep(1.1)
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS, ESTATE_LIB: NEW_ESTATE_LIB}, pins=self.moving())
+        rig.start()
+        after = rig.record()
+        self.assertEqual((after["outcome"], after["moves"], after["counts"]),
+                         ("prepared", 3, {"inputs": 2, "pins": 1, "held": 0}))
+
+    def test_an_input_its_flake_pins_stays_pinned_under_a_hold(self):
+        rig = self.rig
+        pin = "1dd30c29c88d" + "0" * 28
+        self.repo_two(lambda lock: (lock["nodes"]["disko"]["original"].update(rev=pin),
+                                    lock["nodes"]["disko"]["locked"].update(rev=pin)))
+        rig.plan(tips={DISKO: NEW_NIXPKGS, NIXPKGS: NEW_NIXPKGS})
+        p = rig.start(self.held(update=self.WHY))
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"], rec["moves"]), (0, "prepared", 0))
+        # What its flake says of it is no hand's: pinned, as on any day, and not asked either.
+        pinned = self.decided("github:nix-community/disko", pinned=pin)
+        self.assertEqual((pinned["state"], pinned["rev"], pinned["moves"], pinned["reason"]),
+                         ("pinned", pin, False, None))
+        self.assertEqual(self.decided("github:nix-community/disko")["state"], "held")
+        self.assertEqual(rig.flake_calls("prefetch"), [])
+        self.assertIn("disko: pinned at 1dd30c29c88d", p.stdout)
+
+    def test_a_held_update_whose_lock_cannot_be_read_is_still_not_prepared(self):
+        # The hold asks nobody; it does not make a repo whole. A lock on main that cannot be
+        # read leaves that repo without a commit and its box unbuilt, as on any day.
+        rig = self.rig
+        work = rig.url("two")
+        with open(os.path.join(work, "flake.lock"), "w") as f:
+            f.write("{ not json")
+        rig.tips["two"] = rig.commit("two", "a broken lock")
+        p = rig.start(self.held(update=self.WHY))
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+        self.assertEqual((rec["repos"]["two"]["lock"], rec["repos"]["two"]["commit"]), ("unread", None))
+        self.assertEqual(rec["boxes"]["c"]["state"], "skipped")
+        self.assertEqual(rec["repos"]["one"]["lock"], "same")
+        self.assertEqual([rec["boxes"][box]["state"] for box in ("a", "b")], ["built", "built"])
+        self.assertEqual(rec["pins"]["state"], "held")
+
+    def test_a_hand_that_holds_gitlab_is_said_to_the_walk_and_everything_else_moves(self):
+        rig = self.rig
+        self.pinned_repos()
+        why = "its hop is a step of its own"
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=self.moving())
+        p = rig.start(self.held(gitlab=why))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["holds"]), ("prepared", {"update": None, "gitlab": why}))
+        # The walk is started, as on any day, and handed the hold: keeping it is that
+        # program's (pins.py, which the pins' own suite holds to it).
+        walks = rig.pins_walks()
+        self.assertEqual(len(walks), 1)
+        self.assertEqual(walks[0]["handed"]["holds"], {"gitlab": why})
+        # The inputs are asked and the pins move: this hold holds GitLab and nothing else.
+        self.assertEqual(len(rig.flake_calls("prefetch")), 3)
+        self.assertEqual((rec["moves"], rec["counts"], rec["pins"]["state"]),
+                         (2, {"inputs": 1, "pins": 1, "held": 0}, "decided"))
+        self.assertEqual(self.decided("github:NixOS/nixpkgs", "nixos-26.05")["state"], "decided")
+
+    def test_both_holds_at_once_ask_nobody_and_the_record_names_both(self):
+        rig = self.rig
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=self.moving())
+        rig.start(self.held(update=self.WHY, gitlab="its hop is a step of its own"))
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["moves"]), ("prepared", 0))
+        self.assertEqual(rec["holds"], {"update": self.WHY, "gitlab": "its hop is a step of its own"})
+        self.assertEqual((rig.flake_calls("prefetch"), rig.pins_walks()), ([], []))
+
+    def test_a_held_update_is_no_memory_and_the_update_before_it_still_is(self):
+        rig = self.rig
+        self.pinned_repos()
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=self.moving())
+        rig.start()
+        first = rig.record()
+        self.assertEqual((first["outcome"], first["pins"]["state"]), ("prepared", "decided"))
+        # A hand holds the next run's update: prepared, the newest — and it decided no pin.
+        time.sleep(1.1)
+        rig.start(self.held(update=self.WHY))
+        held = rig.record()
+        self.assertEqual((held["outcome"], held["pins"]["state"]), ("prepared", "held"))
+        self.assertEqual(rig.status()["prepared"]["id"], held["id"])
+        # The run after the hold is taken out remembers the update BEFORE the hold: the held
+        # one's commits hold main's recipes, and a walk that remembered those would download
+        # every image that moved once more.
+        time.sleep(1.1)
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=self.moving())
+        rig.start()
+        third = rig.record()
+        self.assertEqual(third["outcome"], "prepared")
+        handed = [walk["handed"]["known"] for walk in rig.pins_walks()]
+        self.assertEqual([known and known["run"] for known in handed], [None, first["id"]])
+        self.assertEqual(third["pins"]["memory"]["run"], first["id"])
 
     def test_a_subject_longer_than_a_title_holds_is_counted_and_then_cut_never_sent_whole(self):
         prog = load_program()
@@ -2588,6 +2766,19 @@ class Suite(unittest.TestCase):
             ("a wait for the build lock that is not a number",
              dict(roster=rig.roster(build_wait_s="20"))),
             ("no wait for the build lock", dict(roster=rig.roster(build_wait_s=None))),
+            ("no word on what a hand holds", dict(roster=rig.roster(holds=None))),
+            ("holds that are a list", dict(roster=rig.roster(holds=[]))),
+            ("holds with a line too few", dict(roster=rig.roster(holds={"update": None}))),
+            ("holds with a line too many",
+             dict(roster=rig.roster(holds={"update": None, "gitlab": None, "nixpkgs": "a reason"}))),
+            ("a hold with an empty reason", dict(roster=rig.roster(holds={"update": "", "gitlab": None}))),
+            ("a hold whose reason is true", dict(roster=rig.roster(holds={"update": True, "gitlab": None}))),
+            ("a hold whose reason is two lines",
+             dict(roster=rig.roster(holds={"update": None, "gitlab": "one\ntwo"}))),
+            ("a hold whose reason starts with a blank",
+             dict(roster=rig.roster(holds={"update": None, "gitlab": " a reason"}))),
+            ("a hold whose reason is longer than a record's line",
+             dict(roster=rig.roster(holds={"update": "x" * 201, "gitlab": None}))),
             ("no stage marker", dict(roster=rig.roster(marker=None))),
             ("a stage marker of two lines", dict(roster=rig.roster(marker=MARKER + "\nmore"))),
             ("a stage marker that is not a line by itself", dict(roster=rig.roster(marker=" " + MARKER))),
