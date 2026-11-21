@@ -69,7 +69,7 @@
   # second row starts part 2 only where it says `stage`, and says the roster stops the part
   # otherwise (Daniel, 2026-11-21; press/feed.py, PART 2'S ANSWER) — a hand's start is not
   # held to that. Until part 3 is built it says `gates` between the part's real runs.
-  through = "stage";
+  through = "gates";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
