@@ -361,7 +361,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   pipeline is still the proof (it runs on whatever image nixci serves). One job builds
   with another nix: since 2026-09-14 `flake-check` takes manamesh's own
   `nixVersions.latest`, so the press's nixpkgs move moves it ([[gate-realisation-memory]],
-  ADR-0070 §5). msa2 loads the same recipe for edgewalk's jobs, estate-lib's `gate-image.nix`, built from
+  ADR-0070 §5). The hosts' own nix stays the release's default, by decision (Daniel,
+  2026-11-21): no host's build came near a limit — nas and kopia peak at 6–7 GB, msa2 at
+  33.6 of its 96 GB — and the press builds one system per nix call
+  ([[host-nix-scheduler-memory]]). msa2 loads the same recipe for edgewalk's jobs, estate-lib's `gate-image.nix`, built from
   THIS repo's nixpkgs, so its image moves with this `flake.lock` and between presses the two boxes' copies
   can differ ([[edgewalk-nix-volume-seed]]). The day before,
   the walk moved the pinned line once and eleven jobs died with `shell not found`: nixci's
