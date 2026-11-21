@@ -164,9 +164,9 @@ reports and what to do here when one is fixed):
   "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": Quartz shortens a link's text only when it
   equals the link's address, which is percent-encoded by then, so a space or an umlaut makes the two
   differ. Reported upstream with a fix as
-  [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643); since 2026-11-21 the
-  estate's plugin shows such a link by its note's name on the vault sites, as on the campaign wikis
-  ("Link text", below). Count the links with a space in a repo:
+  [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643), and fixed in Quartz on
+  2026-11-21: since that day such a link reads as its note's name on the vault sites, as on the
+  campaign wikis ("Link text", below). Count the links with a space in a repo:
   `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l` — it also counts what only looks
   like one: a Mermaid node drawn `[["…"]]` with a `/` in it, and a link to a heading that has one (buddy's four
   on 2026-11-21, none of them a folder link).
@@ -231,7 +231,8 @@ and folder address opened its page.
 same library, from the runner's checkout, which is 20 commits deep: a note unchanged in the last 20
 commits takes the date of the oldest commit the checkout holds, so every push moves those notes on to the
 next commit's date — each move's own commit did, by seconds on pirates and hours on avernus, the day
-shown the same. A date in the frontmatter without a time
+shown the same — and on to the next day when that commit is a day younger: the push of 2026-11-21 that
+dropped the link-text plugin's entry moved 82 of avernus's pages from 25 to 26 June. A date in the frontmatter without a time
 is midnight in the image's time zone, UTC — as v4 read it; a build in Europe/Berlin put each such note
 an hour early, on the day before.
 
