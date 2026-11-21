@@ -7,7 +7,8 @@
 #
 # A publish job runs it after its `git lfs pull`; the gate's test runs the same script on fixture
 # repos. Every refusal exits non-zero BEFORE rsync, so the served site stays as it was:
-#   2 = could not run (an argument, SITE, SLUG, no vault/, v4-shaped settings in the repo)
+#   2 = could not run (an argument, SITE, SLUG, no vault/, v4-shaped settings in the repo, or a shallow
+#       checkout where the settings date pages by git)
 #   1 = refused what it built (Quartz failed, or reported an error, a warning or one of the faults
 #       below, or a guard refused the site)
 
@@ -58,6 +59,27 @@ else
 fi
 QUARTZ_SITE_FONTS=@siteFonts@ quartz-settings "$work" --base-url "$host/$SLUG" "${title[@]}"
 quartz-no-analytics "$work"
+# Dates by git ([[campaign-page-dates]]): where the settings date a note by git — upstream's defaults and
+# the campaign settings do, the vault settings do not — a note with no modified date of its own shows its
+# last commit, which Quartz reads from the repo the vault sits in. In a shallow checkout a note older than
+# the checkout's oldest commit shows that commit's date instead, and every push moves it on; so a publish
+# job of such a site fetches the whole history (GIT_DEPTH: "0") and a shallow checkout is refused here. A
+# folder that is no git checkout has no history to read: Quartz dates its notes by their files and says so.
+bygit=$(cd "$work" && node -e '
+  const Y = require("yaml"), fs = require("fs");
+  const p = (Y.parse(fs.readFileSync("quartz.config.yaml", "utf8")).plugins || [])
+    .find((e) => e && e.source === "@quartz-community/created-modified-date" && e.enabled !== false);
+  const order = p && ((p.options || {}).priority || ["frontmatter", "git", "filesystem"]);
+  process.stdout.write(order && order.includes("git") ? "yes" : "no");
+') || refuse "could not read whether the settings date pages by git"
+if [ "$bygit" = yes ] && [ -e "$repo/.git" ]; then
+  shallow=$(git -C "$repo" rev-parse --is-shallow-repository) || refuse "could not ask git whether $repo is a shallow checkout"
+  case $shallow in
+    false) ;;
+    true) refuse "$repo is a shallow checkout and its settings date pages by git: a note older than the checkout would show the date of its oldest commit — the publish job fetches the whole history (GIT_DEPTH: \"0\")" ;;
+    *) refuse "git answered '$shallow' when asked whether $repo is a shallow checkout" ;;
+  esac
+fi
 # The site's own fonts: @font-face rules pointing at static/fonts/, appended to the stylesheet
 # Quartz offers for exactly this (quartz/styles/custom.scss).
 cat @siteLibs@/fonts.scss >> "$work/quartz/styles/custom.scss"

@@ -16,7 +16,8 @@ left with [[quartz-v4-leaves]], the last session of [[quartz-v5]].
 - **The meetings site** (`vault.manamesh.org/meetings/`), whose publish job in
   `ci/recording-meetings.yml` names `quartz:ci` ([[quartz-v5-pilot]]); that template is included by
   meeting-minutes alone. It moved in the change after the one that loaded this image — a job that
-  names something new in an image lands after the image, never with it.
+  names something new in an image lands after the image, never with it. Its pages are dated by git, as
+  upstream's defaults date them ("Dates by git", below).
 - **The four vault sites** — obsidianbuddy (`vault.manamesh.org/buddy/`), manamesh-vault (`/infra/`),
   research-de (`/research-de/`) and avernus-dm-vault (`/avernus-dm/`), whose publish job is in
   `ci/recording-pipeline.yml`, the template the four share. Each carries a `quartz.config.yaml` at its root,
@@ -56,7 +57,8 @@ repo with no settings) set by the content repo's `.gitlab-ci.yml`. `quartz-publi
    repo's `quartz.config.yaml` over it — or, for a repo with none, upstream's own defaults with the
    repo's title. Never no file at all: Quartz v5 answers that by building its defaults silently,
    with upstream's address and analytics on;
-3. runs the settings step (below), builds, and refuses a build in which Quartz reported a fault but
+3. runs the settings step (below), refuses a shallow checkout where the settings date pages by git
+   ("Dates by git", below), builds, and refuses a build in which Quartz reported a fault but
    exited 0 (below);
 4. adds the site's own fonts and libraries and points the pages at them (below);
 5. gives every old folder address a redirect page to its folder's page (`folder-redirects`, "Old
@@ -69,7 +71,17 @@ repo with no settings) set by the content repo's `.gitlab-ci.yml`. `quartz-publi
 Every refusal comes before the rsync, so the served site stays as it was. The job log is the
 receipt: the settings step's line, Quartz's `Emitted N files`, the plugins' `bpmn:` and `leaflet:`
 lines, `folder-redirects`' count, each guard's line and `quartz-publish: published …`. Exit 2 means it could not run (an argument, `SITE`, `SLUG`, no
-`vault/`, v4 settings), 1 that it refused what it built.
+`vault/`, v4 settings, a shallow checkout where the settings date by git), 1 that it refused what it built.
+
+**Dates by git** ([[campaign-page-dates]]). Where the settings date a note by git — upstream's defaults, so
+the meetings site, and the campaign settings; never the vault settings — a note with no modified date of
+its own shows its last commit, which Quartz reads from the repo the vault sits in. So those sites' publish
+jobs fetch the whole history (`GIT_DEPTH: "0"`), and the publish refuses a shallow checkout: in one, a note
+older than the checkout's oldest commit shows that commit's date, and every push moves it on. Until
+2026-11-21 those jobs fetched 20 commits (the campaign wikis) or 50 (the meetings site), and 88 of avernus's
+115 such pages, 40 of pirates' 63 and 16 of the meetings site's 19 showed a date their note never had. A
+folder that is no git checkout — the gate's fixture repos — has no history to read: Quartz dates its notes
+by their files and says so in a plain `Warning:` line, which does not refuse.
 
 ## Settings
 
@@ -227,13 +239,8 @@ quotes in link texts left straight — so as typed is the one that is never wron
 2026-11-21, after each repo's move, against every v4 page saved before it: the same, and every old page
 and folder address opened its page.
 
-**Dates.** A note with no date in its frontmatter is dated by git, under v4 as under v5 and through the
-same library, from the runner's checkout, which is 20 commits deep: a note unchanged in the last 20
-commits takes the date of the oldest commit the checkout holds, so every push moves those notes on to the
-next commit's date — each move's own commit did, by seconds on pirates and hours on avernus, the day
-shown the same — and on to the next day when that commit is a day younger: the push of 2026-11-21 that
-dropped the link-text plugin's entry moved 82 of avernus's pages from 25 to 26 June. A date in the frontmatter without a time
-is midnight in the image's time zone, UTC — as v4 read it; a build in Europe/Berlin put each such note
+**Dates.** A note with no date in its frontmatter is dated by git: its last commit, read from the job's
+whole history ("Dates by git", above). A date in the frontmatter without a time is midnight in the image's time zone, UTC — as v4 read it; a build in Europe/Berlin put each such note
 an hour early, on the day before.
 
 ## What Quartz reports and the publish refuses
@@ -498,8 +505,9 @@ session that changes either re-publishes the sites it touches and reads each log
 sandbox, with no network, and opens what it wrote in headless Chromium. It asserts the addresses
 (lowercase, a redirect page at each old one, the sub-path in every absolute address and never
 upstream's), that every page asks only the site and draws what it should, and fires every refusal
-once: the stock defaults and each analytics provider of the tree's own list, v4 settings, a plugin
-that is not installed, one that throws, two notes on one address, a font the site cannot serve —
+once: the stock defaults and each analytics provider of the tree's own list, v4 settings, a shallow
+checkout where the settings date pages by git (and a whole clone, whose pages each show their own note's
+last commit), a plugin that is not installed, one that throws, two notes on one address, a font the site cannot serve —
 named in the theme or in Quartz's built-in fonts — settings that still name a plugin Quartz has taken
 into its core, and the guards' own exits; and it runs the settings step on each form
 `configuration.fonts` can take, reading back what the step left. A

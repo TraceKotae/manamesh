@@ -1468,10 +1468,11 @@
         #      with no font of its own (the sandbox gives it DejaVu) is not read;
         #   3. analytics: the stock defaults refused by name, one site per provider of the tree's own
         #      list refused, a provider on its own host published clean through the settings step;
-        #   4. the publish refuses, leaving nothing served: v4 settings, a plugin that is not
-        #      installed, a plugin that throws, two pages on one address, a font the site cannot
-        #      serve — in the theme or in Quartz's built-in fonts — settings that still name a plugin
-        #      Quartz has taken into its core;
+        #   4. the publish refuses, leaving nothing served: v4 settings, a shallow checkout where the
+        #      settings date pages by git (a whole clone gives each page its own note's last commit),
+        #      a plugin that is not installed, a plugin that throws, two pages on one address, a font
+        #      the site cannot serve — in the theme or in Quartz's built-in fonts — settings that still
+        #      name a plugin Quartz has taken into its core;
         #   5. the tools' own refusals: no settings file, a CDN host planted in a page, a library
         #      address the image does not carry, a directory with nothing to read; and each form the
         #      settings can give Quartz's built-in fonts, read back as the settings step left it; the
@@ -1505,7 +1506,7 @@
           in assert nixpkgs.lib.assertMsg p.caDeclared
             "app/quartz: the image must ship cacert and declare SSL_CERT_FILE — git-lfs and the OG-image font fetch use it";
           pkgs.runCommand "quartz-fixture"
-            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.folderRedirects p.outsideGuard p.analyticsGuard p.lfsPointerGuard pkgs.python3 ]; } ''
+            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.folderRedirects p.outsideGuard p.analyticsGuard p.lfsPointerGuard pkgs.python3 pkgs.gitMinimal ]; } ''
             export HOME=$TMPDIR
             # Chromium's one font of its own. The build sandbox has none, and Blink, laying out a page while one of its
             # web fonts loads, stands a font of its own in for it — with none at all it drops the web font's sources
@@ -1626,6 +1627,24 @@
             fault='Quartz reported a fault and exited 0'   # the publish's words for a fault read from Quartz's log
             plain v4; printf 'export default {}\n' > repos/v4/quartz.config.ts
             refused v4 2 "is Quartz v4's settings" quartz.config.ts
+            # Dates by git ([[campaign-page-dates]]): a repo whose Old.md last changed in its first commit and
+            # New.md in its third. Cloned whole, each page shows its own note's last commit, not the newest;
+            # cloned one commit deep, the publish refuses — Old's page would show the third commit's date.
+            mkdir -p datesrc/vault && (cd datesrc && git init -q -b main &&
+              c() { GIT_AUTHOR_DATE=$1 GIT_COMMITTER_DATE=$1 git -c user.name=fixture -c user.email=fixture@invalid commit -q -m "$1"; } &&
+              printf '# Home\n\n[[Old]] and [[New]].\n' > vault/index.md && printf '# Old\n' > vault/Old.md && git add -A && c 2026-01-02T03:04:05Z &&
+              printf '# New\n' > vault/New.md && git add -A && c 2026-02-03T04:05:06Z &&
+              printf '# New\n\nChanged.\n' > vault/New.md && git add -A && c 2026-03-04T05:06:07Z) \
+              || fail "the dated fixture repo could not be made"
+            git clone -q "file://$PWD/datesrc" repos/datesfull
+            (cd repos/datesfull && SITE=vault SLUG=dates CAMPAIGN=dates quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") > datesfull.log 2>&1 \
+              || { cat datesfull.log; fail "the publish of a whole clone failed"; }
+            for want in old.html:2026-01-02T03:04:05 new.html:2026-03-04T05:06:07; do
+              grep -q "datetime=\"''${want#*:}" "$TMPDIR/sites/vault/dates/''${want%%:*}" \
+                || fail "''${want%%:*} of a whole clone does not show its note's last commit, ''${want#*:}Z: $(grep -o 'datetime="[^"]*"' "$TMPDIR/sites/vault/dates/''${want%%:*}" | head -1)"
+            done
+            git clone -q --depth 1 "file://$PWD/datesrc" repos/shallow
+            refused shallow 2 "is a shallow checkout" GIT_DEPTH
             withplugin missing @quartz-community/no-such-plugin
             refused missing 1 "$fault" no-such-plugin
             # A plugin that throws while loading, installed the way an npm plugin is (a scoped name, its

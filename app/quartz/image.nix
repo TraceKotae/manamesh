@@ -324,6 +324,7 @@ let
     name = "quartz-publish";
     runtimeInputs = [
       nodejs pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.gnugrep pkgs.rsync
+      pkgs.gitMinimal   # whether the repo is a shallow checkout (publish.sh, "Dates by git")
       quartzSettings noAnalytics folderRedirects lfsPointerGuard analyticsGuard outsideGuard
     ];
     text = builtins.replaceStrings

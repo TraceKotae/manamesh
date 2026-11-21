@@ -30,7 +30,8 @@
 #   - tags [pipeline]: the 72h lane with the manamesh-ci network; run_untagged=false.
 #   - GIT_LFS_SKIP_SMUDGE=1: the tool image has git-lfs; an unguarded checkout would
 #     smudge EVERY historical recording. transcribe pulls only the audio it needs.
-#   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py).
+#   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py); the
+#     publish job takes the whole history, for its pages' dates.
 #   - one unified `workflow:` (session/* OR main) — a single repo can carry only one,
 #     which is exactly why meetings needs this merged template, not two includes.
 #   - the tool image is a nix build docker-loaded on msa2 (`dnd-worker:ci`, never pulled —
@@ -104,6 +105,10 @@ publish:
   timeout: 1h
   variables:
     GIT_LFS_SKIP_SMUDGE: "1"   # the checkout stays pointer-only: recordings are never smudged
+    # The whole history: upstream's defaults date a note by its last commit, and in a shallow checkout a note older
+    # than the checkout shows the date of its oldest commit — quartz-publish refuses one
+    # ([[campaign-page-dates]]; app/quartz/README.md, "Dates").
+    GIT_DEPTH: "0"
   script:
     # vault/'s own LFS files (images, PDFs), and nothing else — --include keeps recordings/ out
     # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).

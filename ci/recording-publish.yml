@@ -49,6 +49,10 @@ publish:
   timeout: 1h
   variables:
     GIT_LFS_SKIP_SMUDGE: "1"   # the checkout stays pointer-only: recordings are never smudged
+    # The whole history: the campaign settings date a note by its last commit, and in a shallow checkout a note older
+    # than the checkout shows the date of its oldest commit — quartz-publish refuses one
+    # ([[campaign-page-dates]]; app/quartz/README.md, "Dates").
+    GIT_DEPTH: "0"
   script:
     # vault/'s own LFS files (images, PDFs), and nothing else — --include keeps recordings/ out
     # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).
