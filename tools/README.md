@@ -386,12 +386,16 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
   the run ended prepared, so read `/var/lib/manamesh-press/status.json` or the run's record,
   not the unit; its Gatus row, `services_press-prepare`, says the same within seconds
   ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md)).
-- **`manamesh-press boxes`** — on msa2, as root: what every box of the press booted, what it
-  boots next, and which commit it runs, has staged or could not apply — one line each,
-  asked through the press's lane, msa2 itself included. It changes nothing and takes no
-  lock, so it can be asked at any time; with an update staged, or after a hold, each box is
-  held to that update. It ends 1 when a box could not be asked, and that box's line says
-  `unread`. Its sibling **`manamesh-press lift`** opens `main` again after part 2 closed
+- **`manamesh-press boxes`** — on msa2, as root: what every box of the press booted, which
+  commit it runs, and what it has staged or could not apply — one line each, asked through
+  the press's lane, msa2 itself included. A box whose next boot is another system than it
+  booted says which it is: `staged … a reboot takes it live`, or `switched live to … since`,
+  which waits for nothing. It changes nothing and takes no lock, so it can be asked at any
+  time, beside a run too: with an update staged, after a hold, or while a run that merged
+  waits for the boxes, each box is held to that update, and its first line says which. It
+  ends 1 when a box could not be asked, and that box's line says `unread`. To reboot a box that
+  staged, [`docs/runbook-reboot-round.md`](../docs/runbook-reboot-round.md). Its sibling
+  **`manamesh-press lift`** opens `main` again after part 2 closed
   it; with an update staged it does so only once every box has booted it, unless told
   `--anyway` ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md), «What every
   box says» and «The lift»).

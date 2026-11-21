@@ -164,6 +164,9 @@ starts none of that. It reads it:
     * A box that could not be asked is UNREAD and asked again, never failed and never
       staged: a lane that is away, a state file the box could not read. So is a gate on
       `main` its GitLab would not show.
+    * A try that failed and is waited on is said once in the journal for each count, with
+      how the box's unit ended: its next tick is up to half an hour on, and a journal
+      that fell silent for that long would not say why.
     * What bounds the wait is one number, `stage.ceiling_s` from the station's start —
       right after the last merge. Past it every box that has not staged is where the
       press holds, each with the last thing it said. A box that never learned of the
@@ -196,11 +199,18 @@ decides what it does (Daniel, 2026-11-20 and 2026-11-21):
       its next reboot.
     * Neither: every `main` that stands closed is opened, and one that is open is left.
 
-WHAT EVERY BOX SAYS. `--boxes` asks all six through the lane and prints one line each: held
-to the update that is staged — or to the one a hold's run was staging — where there is
-one, and otherwise what the box says of itself. It takes no lock, writes nothing and can
-be asked beside a run. Exit 0 when every box was read, 1 when one was not: a box that
-could not be asked is never shown as fine.
+WHAT EVERY BOX SAYS. `--boxes` asks all six through the lane and prints one line each,
+held to an update where the press's entry leads to one: the update that is staged; the
+one a hold's run was staging; or, with `main` closed and neither a hold nor a stage
+named, the one of the run that closed it — this part's newest, which is still walking
+when the boxes are asked beside it, or ended on a roster that stops at the merge, or died
+there, and the line says which its status says. Otherwise each box says of itself what
+it is, a stage told from a system the box switched to live and runs already (boxes.py,
+`stands`), and the first line says why: nothing is staged and nothing holds the press, or
+a hold stands that names no run of this part. An entry or a status that could not be read
+is said so, and nothing is claimed of it. It takes no lock, writes nothing and can be
+asked beside a run. Exit 0 when every box was read, 1 when one was not: a box that could
+not be asked is never shown as fine.
 
 WHAT A RUN LEAVES. One folder per run under <state>/runs-2, named by the run's start in
 UTC — part 1's are under <state>/runs, and neither program lists the other's:
@@ -1761,6 +1771,12 @@ def stage_boxes(roster, state, run_id, run_dir, rec, moved):
                 waiting_on_gate = box["repo"] in waits and repo["main_gate"] != "green"
                 acts = walk.count(acts, box_station(name), None,
                                   doing="waiting for main's gate" if waiting_on_gate else brief)
+                # A try that failed is waited on, and said once for each count: the box
+                # tries again at its next tick, up to half an hour on, and a journal that
+                # went silent for that long would not say why.
+                tried = boxes.receipt(heard["failed"])
+                if tried is not None and tried["commit"] == repo["commit"]:
+                    once("try:%s:%s" % (name, tried["tries"]), "%s: %s" % (name, words))
         rec["headline"] = "%d of %d staged" % (len(staged()), len(names))
         if seen() != before or acts != rec["walk"]:
             moved(acts)
@@ -1956,11 +1972,11 @@ def show_boxes(roster, state):
     held to the update that is staged, or to the one a hold's run was staging, where the
     press's entry names one. Read-only, and under no lock. Exit 0 when every box was read,
     1 when one was not, or when the update to hold them to was named and not read."""
-    code, want, which = 0, None, None
+    code, want, which, read = 0, None, None, True
     try:
         stands = feed.read_stands(feed.stands_path(state))
     except feed.Unread as e:
-        stands = {}
+        stands, read = {}, False
         code = 1
         print("where the press stands was not read — %s; each box is shown as it is" % clip(e, 200))
     hold, staged = stands.get("hold"), stands.get("staged")
@@ -1971,6 +1987,23 @@ def show_boxes(roster, state):
     elif isinstance(hold, dict) and isinstance(hold.get("run"), dict) and hold["run"].get("part") == PART:
         run, which = hold["run"].get("id"), ("the update run %s was staging when the press "
                                              "was held at %s" % (hold["run"].get("id"), hold.get("box")))
+    elif not isinstance(hold, dict) and stands.get("main") == "closed":
+        # Closed, with neither a hold nor a stage: a run of this part closed `main` for its
+        # merge and the entry does not say how that ended. The run is still walking — the
+        # boxes are read beside it — or it ended on a roster that stops at the merge, or it
+        # died there. Its status names it, and its record what each box is to stage.
+        try:
+            newest = feed.read_status(feed.status_path(state, PART), what="part 2's status")["newest"]
+        except feed.Unread as e:
+            code = 1
+            print("main is closed by the press, its entry names neither a hold nor a stage, and "
+                  "which run closed it was not read — %s; each box is shown as it is" % clip(e, 200))
+        else:
+            run = newest["id"]
+            which = ("the update of run %s, which closed main for its merge and %s — the press's "
+                     "entry names neither a hold nor a stage, and `%s` opens main once no part "
+                     "runs" % (run, "has not ended, or died there" if newest["outcome"] == "running"
+                               else "ended `%s`" % newest["outcome"], roster["merge"]["lift"]))
     if run is not None:
         try:
             want = expected(roster, record_of(state, run))
@@ -1980,7 +2013,11 @@ def show_boxes(roster, state):
                   "it is" % (which, clip(e, 200)))
     if want is not None:
         print("held to %s:" % which)
-    elif run is None:
+    elif run is None and isinstance(hold, dict):
+        # A hold that names no run of this part: there is no update to hold the boxes to.
+        print("the press is held at %s, and that hold names no run of part %d to hold the boxes "
+              "to — each box as it is:" % (hold.get("box") or "a place it does not name", PART))
+    elif run is None and read and stands.get("main") != "closed":
         print("nothing is staged by the press and nothing holds it — each box as it is:")
     for box in roster["boxes"]:
         name = box["name"]

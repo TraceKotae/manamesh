@@ -2156,3 +2156,43 @@ Not decided here: what part 3 does with a hold while an update is staged — the
 `staged` as it is under a hold, and part 3 is the first that can leave one there
 ([[press-backup-and-reboot]]); and whether the press writes a page of its own for a hold,
 which is still `hosts_msa2`'s red and nothing else ([[press-stage]]).
+
+What the proof settled, the same day — the agent's, but for the first, which answers a
+question of Daniel's:
+
+- **The read-only command tells a stage from a live switch.** A box whose next boot is
+  another system than it booted either staged that system or switched to it live since its
+  boot. The command had one phrase for both, `boots … next`, and Daniel read a stage where
+  there was none — *"so that manual reboot must have applied the stage?"*, of wallbee,
+  which he had moved on the wall that morning. It says `staged … a reboot takes it live`
+  of the first and `switched live to … since` of the second.
+- **A box's word is taken before its gate's.** The station does not wait for a repo's own
+  gate on `main` before it believes a box of that repo: such a box is handed the commit by
+  the gate's last job, so its `staged` means the gate passed, and a red gate is the same
+  failure heard earlier. A drill's lane that said `staged` at once ended a run `staged`
+  before the gate had run.
+- **Each failed try that is waited on is said once in the journal.** And with `main`
+  closed and neither a hold nor a stage named, the command holds the boxes to the update
+  of the run that closed it — one still waiting for its boxes, one that ended at the
+  merge, or one that died there — where it had said that nothing held the press.
+- **By hand the marker needs a merge that is not squashed.** Every repo of the estate
+  squashes by default, and a squash commit carries the merge request's title alone: the
+  first landing meant to stage wallbee lost its marker so, and the box switched live. The
+  press turns its own merge requests' squash off. Whether the box repos should stop
+  squashing by default is not decided here.
+- **A landing that moves what the day's update moves costs that update.** The session's
+  first landing moved manamesh's pin of estate-lib, which the morning's update moved too,
+  and part 2 refused that update by name within a second. Part 1 by hand prepared a new
+  one.
+
+Measured: the drills, the two boxes' first stage and boot and the real run are in the
+press's README, «Proven on msa2 (2026-11-21)»; the two reboots' windows in
+`docs/runbook-reboot-round.md`. Other than Daniel was told that day: two throwaway tokens
+were minted for the drills, not three; the wall and Gatus were away 52 seconds under
+wallbee's reboot, not about three minutes; the forge's row pages at three missed probes
+two minutes apart, which a forge away for four to six minutes can reach, not one «away
+past six» — forgebee's reboot missed two; and the real run to the gates took 35 minutes,
+not about twenty, since manamesh's gate builds its checks under the update's nixpkgs —
+and it was four runs before one ended gated: one red for the update's own move of
+Quartz, two for the gate's own sake after that head had landed in `main`, and the
+fourth green.

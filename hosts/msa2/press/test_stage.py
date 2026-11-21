@@ -3146,12 +3146,18 @@ class Suite(unittest.TestCase):
         once = lane_text("c", failed="%s stage 1 2026-11-21T10:00:00Z exit-code/exited/1" % commit)
         twice = lane_text("c", failed="%s stage 2 2026-11-21T10:30:00Z exit-code/exited/1" % commit)
         rig.all_stage(prep, c=[once, once, once, twice])
-        rec = self.held_at(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)), "c",
-                           "c: its stage of %s failed twice" % commit[:12])
+        p = rig.whole(stage=dict(part1.STAGE, ceiling_s=60))
+        rec = self.held_at(p, "c", "c: its stage of %s failed twice" % commit[:12])
         # Three passes waited on the first try; the fourth found the second.
         self.assertEqual(rig.asks("c"), 4)
         self.assertEqual(rig.station("stage-c")["failed"], "failed twice")
         self.assertEqual(rec["boxes"]["c"]["said"]["failed"].split()[2], "2")
+        # The journal says the first failed try, and once, however many passes waited on
+        # it: the box's next tick is up to half an hour on, and a silence would not say why.
+        said = [line for line in p.stdout.splitlines() if "failed once" in line]
+        self.assertEqual(len(said), 1, p.stdout)
+        self.assertIn("c: its stage of %s failed once (exit-code/exited/1, 2026-11-21T10:00:00Z) — "
+                      "it tries again at its next tick" % commit[:12], said[0])
 
     def test_a_try_that_failed_once_and_then_went_through_is_a_box_that_staged(self):
         # A download that broke fails one tick and passes the next (Daniel: the second).
@@ -3165,6 +3171,24 @@ class Suite(unittest.TestCase):
         # A receipt of another commit's failed apply says nothing of this update.
         self.assertEqual(boxes.stage(boxes.parse(lane_text("c", failed="%s stage 9 t how" % ANOTHER)),
                                      commit, rec["boxes"]["c"]["system"], 2)[0], "waiting")
+
+    def test_the_journal_says_each_failed_try_of_the_updates_commit_once_and_no_other(self):
+        rig = self.rig
+        prep = rig.prepared()
+        commit = rig.update_of(prep)["c"][0]
+        once = lane_text("c", failed="%s stage 1 2026-11-21T10:00:00Z exit-code/exited/1" % commit)
+        twice = lane_text("c", failed="%s stage 2 2026-11-21T10:30:00Z exit-code/exited/1" % commit)
+        # b carries the receipt of an older commit's failed apply: its past, not this update's.
+        older = lane_text("b", failed="%s stage 5 2026-11-20T09:00:00Z exit-code/exited/1" % ANOTHER)
+        rig.all_stage(prep, b=[older, older, rig.staged_text(prep, "b")],
+                      c=[once, once, twice, twice, rig.staged_text(prep, "c")])
+        p = rig.whole(stage=dict(part1.STAGE, tries=3, ceiling_s=60))
+        self.staged(p)
+        tries = [line for line in p.stdout.splitlines() if "it tries again at its next tick" in line]
+        self.assertEqual(len(tries), 2, p.stdout)
+        self.assertIn("c: its stage of %s failed once" % commit[:12], tries[0])
+        self.assertIn("c: its stage of %s failed twice" % commit[:12], tries[1])
+        self.assertNotIn("b: it runs", p.stdout)
 
     def test_a_tolerance_of_one_holds_at_the_first_failed_try(self):
         # The roster's number, not the program's: `tries` is where a box holds the press.
@@ -3303,6 +3327,10 @@ class Suite(unittest.TestCase):
         rig.says("c", lane_text("c"))
         proc = rig.spawn_stage(roster=rig.staging(stage=dict(part1.STAGE, poll_s=1, ceiling_s=120)))
         rig.wait_for(lambda: rig.runs2() and rig.record2()["boxes"]["c"]["stage"] == "waiting")
+        # The pass that wrote that has made all its writes — the record first, the wall's
+        # entry after it — once c is asked again: only then is there a "before" to hold to.
+        first = rig.asks("c")
+        rig.wait_for(lambda: rig.asks("c") > first)
         # A pass that hears nothing new writes nothing: the boxes are asked again, and the
         # record and the wall's entry stay as they were.
         files = [os.path.join(rig.state, "runs-2", rig.runs2()[-1], "record.json"),
@@ -3509,9 +3537,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(lines[0], "nothing is staged by the press and nothing holds it — each "
                                    "box as it is:")
         self.assertRegex(lines[1], r"^a +booted 00000000…-nixos-system-a-before, runs aaaaaaaaaaaa$")
-        self.assertRegex(lines[2], r"^b +booted 00000000…-nixos-system-b-before, boots "
-                                   r"00000000…-nixos-system-next-before next, runs aaaaaaaaaaaa, "
-                                   r"staged ffffffffffff$")
+        self.assertRegex(lines[2], r"^b +booted 00000000…-nixos-system-b-before, runs aaaaaaaaaaaa, "
+                                   r"staged ffffffffffff as 00000000…-nixos-system-next-before: a "
+                                   r"reboot takes it live$")
         # A box that could not be asked is never shown as fine: the line says so, and so
         # does the exit.
         self.assertRegex(lines[3], r"^c +unread — its lane ended 255 — ssh: connect to host")
@@ -3554,6 +3582,126 @@ class Suite(unittest.TestCase):
                                    "at b:" % rec["id"])
         self.assertRegex(lines[1], r"^a +staged — ")
         self.assertRegex(lines[2], r"^b +failed — it quarantined [0-9a-f]{12}")
+
+    def test_the_boxes_say_first_why_the_press_holds_them_to_nothing(self):
+        rig = self.rig
+        for box in "abc":
+            rig.says(box, lane_text(box))
+        os.makedirs(rig.state)
+        # `main` closed with neither a hold nor a stage, and no status of part 2 to say which
+        # run closed it: that is said, the boxes are shown as they are, and the exit is 1.
+        feed.write_stands(rig.state, main="closed")
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertRegex(lines[0], r"^main is closed by the press, its entry names neither a hold "
+                                   r"nor a stage, and which run closed it was not read — part 2's "
+                                   r"status was not read: .*; each box is shown as it is$")
+        self.assertRegex(lines[1], r"^a +booted 00000000…-nixos-system-a-before, runs 000000000000$")
+        self.assertEqual(len(lines), 4)
+        # A hold that names no run of part 2: the hold is said, and no box is held to anything.
+        feed.write_stands(rig.state, main="closed",
+                          hold={"box": "nas", "at": "2026-11-21T10:05:00Z", "why": "a hand's",
+                                "lift": LIFT, "run": None})
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], "the press is held at nas, and that hold names no run of part 2 "
+                                   "to hold the boxes to — each box as it is:")
+        self.assertRegex(lines[1], r"^a +booted 00000000…-nixos-system-a-before, runs 000000000000$")
+        # An entry that could not be read is not "nothing staged": one line says it was not
+        # read, the exit says so too, and no line claims that nothing holds the press.
+        with open(feed.stands_path(rig.state), "w") as f:
+            f.write("{ this is no entry")
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertRegex(lines[0], r"^where the press stands was not read — .*; each box is shown "
+                                   r"as it is$")
+        self.assertRegex(lines[1], r"^a +booted ")
+        self.assertNotIn("nothing holds it", p.stdout)
+        self.assertEqual(len(lines), 4)
+
+    def test_with_main_closed_and_no_hold_the_boxes_are_held_to_the_run_that_closed_it(self):
+        # Asked beside a run that waits for its boxes — the hours this command is for — and
+        # after that run died: the entry says `main` closed and names neither a hold nor a
+        # stage, the part's status names the run, and its record what each box is to stage.
+        rig = self.rig
+        prep = rig.prepared()
+        rig.says("a", rig.staged_text(prep, "a"))
+        rig.says("b", lane_text("b"))
+        rig.says("c", lane_text("c"))
+        proc = rig.spawn_stage(roster=rig.staging(stage=dict(part1.STAGE, poll_s=1, ceiling_s=120)))
+        self.addCleanup(proc.kill)
+        rig.wait_for(lambda: rig.runs2() and rig.record2()["boxes"]["c"]["stage"] == "waiting")
+        run = rig.runs2()[-1]
+        first = ("held to the update of run %s, which closed main for its merge and has not ended, "
+                 "or died there — the press's entry names neither a hold nor a stage, and `%s` "
+                 "opens main once no part runs:" % (run, LIFT))
+        for label in ("beside the run", "after it was killed"):
+            with self.subTest(label):
+                p = rig.boxes_cmd()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                lines = p.stdout.splitlines()
+                self.assertEqual(lines[0], first)
+                self.assertRegex(lines[1], r"^a +staged — it staged [0-9a-f]{12} as \S+, which it boots next$")
+                self.assertRegex(lines[2], r"^b +waiting — it runs 000000000000 — the update's "
+                                           r"[0-9a-f]{12} has not reached it$")
+            proc.kill()
+            proc.communicate(timeout=60)
+        self.assertEqual((rig.stands()["main"], rig.stands().get("hold"), rig.stands().get("staged")),
+                         ("closed", None, None))
+
+    def test_after_a_run_that_stops_at_its_merge_the_boxes_are_held_to_what_it_merged(self):
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep, c=lane_text("c"))
+        self.merged(rig.merge())
+        p = rig.boxes_cmd()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], "held to the update of run %s, which closed main for its merge and "
+                                   "ended `not staged` — the press's entry names neither a hold nor a "
+                                   "stage, and `%s` opens main once no part runs:" % (rig.runs2()[-1], LIFT))
+        self.assertRegex(lines[1], r"^a +staged — ")
+        self.assertRegex(lines[3], r"^c +waiting — ")
+
+    def test_what_a_box_says_of_itself_tells_a_stage_from_a_live_switch(self):
+        new = "/nix/store/%s-nixos-system-b-new" % ("1" * 32)
+        other = "/nix/store/%s-nixos-system-b-other" % ("2" * 32)
+
+        def line(**said):
+            return boxes.stands(boxes.parse(lane_text("b", **said)))
+
+        was = "booted 00000000…-nixos-system-b-before"
+        for label, said, want in (
+                ("a box that runs what it booted", {}, was + ", runs 000000000000"),
+                # Every landing without the press's marker leaves a box so: it waits for nothing.
+                ("one that switched live since its boot", dict(profile=new, applied=ANOTHER),
+                 was + ", switched live to 11111111…-nixos-system-b-new since, runs ffffffffffff"),
+                ("one that staged what it boots next", dict(profile=new, staged=ANOTHER, staged_top=new),
+                 was + ", runs 000000000000, staged ffffffffffff as 11111111…-nixos-system-b-new: a "
+                       "reboot takes it live"),
+                ("one that staged one system and boots another next",
+                 dict(profile=other, staged=ANOTHER, staged_top=new),
+                 was + ", boots 22222222…-nixos-system-b-other next, runs 000000000000, staged "
+                       "ffffffffffff as 11111111…-nixos-system-b-new"),
+                ("one that has booted its stage, its tick not yet round",
+                 dict(booted=new, profile=new, staged=ANOTHER, staged_top=new),
+                 "booted 11111111…-nixos-system-b-new, runs 000000000000, staged ffffffffffff, which "
+                 "it has booted — its next tick records it applied"),
+                # Neither a stage nor a live switch is claimed of a stage that was not read.
+                ("one whose stage was not read", dict(profile=new, staged="unread", staged_top="unread"),
+                 was + ", boots 11111111…-nixos-system-b-new next, runs 000000000000, its `staged` "
+                       "was not read on the box"),
+                ("one whose staged system alone was not read", dict(profile=new, staged_top="unread"),
+                 was + ", boots 11111111…-nixos-system-b-new next, runs 000000000000"),
+                ("a quarantine and a receipt",
+                 dict(quarantined=ANOTHER, failed=ANOTHER + " switch 2 t how"),
+                 was + ", runs 000000000000, quarantined ffffffffffff, its switch of ffffffffffff "
+                       "failed twice")):
+            with self.subTest(label):
+                self.assertEqual(line(**said), want)
 
     # -- the judgments, by themselves ------------------------------------------------------------
 

@@ -417,6 +417,8 @@ amendment of 2026-11-21).
   and wallbee try a commit again at every tick and leave a receipt; a download that broke
   fails one tick and passes the next. The second try is fifteen minutes behind the first
   on nixci and up to thirty on the Beelinks. The number is the roster's (`stage.tries`).
+  A failed try that is waited on is said once in the journal, with how the box's unit
+  ended, and the wall says `a try failed` under the box.
 - **The estate's own repo is read for one thing more.** msa2, nas and kopia take `deploy`,
   which the forge gate's last job moves to `main` after every green pipeline there. So
   while the run waits it reads that pipeline — the newest GitLab made for the merged
@@ -455,14 +457,25 @@ can be asked beside a run, and nothing is written. It ends 0 when every box was 
 1 when one was not — a box that could not be asked is never shown as fine.
 
 - **With nothing staged and nothing held, each box is shown as it is**: the system it
-  booted, the one it boots next where that is another, the commit it runs, what it has
-  staged or quarantined, and a receipt of a failed apply. A box that boots another system
-  next than it booted owes a reboot, whoever staged it.
+  booted, the commit it runs, what it has staged or quarantined, and a receipt of a failed
+  apply. A box whose next boot is another system than it booted is one of two things, and
+  the line says which. `staged <commit> as <system>: a reboot takes it live` is a stage.
+  `switched live to <system> since` is a box that runs that system already and waits for
+  nothing: every landing without the press's marker leaves a box so, and on the morning
+  of 2026-11-21 five of the six stood so.
+- **The first line says why no box is held to an update**: nothing is staged and nothing
+  holds the press, or a hold stands that names no run of part 2.
 - **With an update staged, each box is held to it**: `booted`, once it has booted what it
   staged; else `staged`, `running`, `failed`, `waiting` or `unread`, in the station's own
   words.
 - **After a hold at the boxes, each box is held to the update that run was staging**, so
   the line says which box is where the press stopped and what the others did since.
+- **With `main` closed and neither a hold nor a stage named, each box is held to the
+  update of the run that closed it** — part 2's newest. That is a run still waiting for
+  its boxes, which is when this command is asked most; or one that ended on a roster that
+  stops at the merge; or one that died after its merge. The first line says which the
+  part's status says — `has not ended, or died there`, or `ended <outcome>` — and names
+  the lift.
 
 By hand, without the press, the same question of one box — the answer is `key=value`
 lines:
@@ -1546,9 +1559,22 @@ is handed the same roster and reads none.
   merge is the one that cannot be raced: pinned to the gated commit, and refused by GitLab
   when `main` has moved.
 - **Six real boxes after a real merge.** The read of the boxes is proven on the drill
-  projects with lanes of the drill's own, and by asking the six real boxes as they stand
-  («Proven on msa2»). A real update that msa2 merges and the six boxes then stage by
-  themselves is the part's first real run ([[press-stage]]).
+  projects with lanes of the drill's own, and by asking the six real boxes as they stand —
+  two of which, wallbee and forgebee, staged a landing by hand and were rebooted through
+  the lane («Proven on msa2 (2026-11-21)»). A real update that msa2 merges and the six
+  boxes then stage by themselves is the part's first real run ([[press-stage]]).
+- **A stage a box's word runs ahead of its gate.** A box of a repo whose boxes wait for
+  `main`'s own gate is taken at its word when it says `staged`, whatever that gate says
+  then: such a box is handed the commit by the gate's last job, so its word means the
+  gate passed. A drill's lane can say it sooner, and the run then ends `staged` with
+  `main_gate: wait` in its record.
+- **A marker that a hand's merge squashes away.** Every repo here squashes by default,
+  and a squash commit carries the merge request's title alone, so a marker in a commit's
+  message reaches `main` only in a merge that is not squashed. The press's own merge
+  requests are unsquashed by the press. A landing by hand that is to stage a box turns
+  its merge request's squash off first, reads that back, and reads `main`'s tip back as
+  the commit itself (2026-11-21: wallbee's first such landing lost its marker and
+  switched live, nineteen seconds after its merge).
 - **Why a box has not staged yet.** The lane says what a box holds, not what it is doing:
   a box that is building its system and one that never heard of the merge both say the
   commit they ran before. The wall says `not there yet` of both, until the box stages,
@@ -1563,7 +1589,9 @@ is handed the same roster and reads none.
   defers a landing (`deferred` in its state folder) leaves it not staged with nothing
   quarantined: the lane prints no line for it, so it reads as not there yet.
 - **The lane's own reboot.** The press sends no `reboot` yet: part 3 does
-  ([[press-backup-and-reboot]]). Until then a hand sends it, or reboots by the runbook.
+  ([[press-backup-and-reboot]]). Until then a hand sends it, as for wallbee and forgebee
+  on 2026-11-21, or reboots by the runbook
+  ([`docs/runbook-reboot-round.md`](../../../docs/runbook-reboot-round.md)).
 - **The four real tokens closing the four real `main`s.** The merge and the closing are
   proven on the two drill projects, each with a token of the drill's own — the same kind,
   on the same two GitLabs. The estate's own four have opened and read merge requests,
@@ -1990,7 +2018,8 @@ one whose boxes wait for its own gate on `main`, as the estate's own repo is:
 
 A box "stages" when the drill writes its file. What the file must name is in the run's
 record once the update is merged — each repo's commit, and the system msa2 built for each
-box — so a loop beside the run writes it then, as the hold's drill swaps its token:
+box — so a loop beside the run writes it then, as the hold's drill swaps its token. It
+waits for every repo to say `merged`: the run's own `merged` is written when a run ends.
 
     says() {  # says <box> [key=value…] — the lane's lines for a box, with these said otherwise
       box=$1; shift
@@ -2001,9 +2030,11 @@ box — so a loop beside the run writes it then, as the hold's drill swaps its t
       done > "/run/press-drill/lanes/$box.new" \
         && mv "/run/press-drill/lanes/$box.new" "/run/press-drill/lanes/$box"
     }
-    cd /var/lib/manamesh-press-drill/runs-2 && before=$(ls | tail -1)
+    mkdir -p /var/lib/manamesh-press-drill/runs-2 && cd /var/lib/manamesh-press-drill/runs-2
+    before=$(ls | tail -1)
     ( for _ in $(seq 9000); do sleep 0.2; r=$(ls | tail -1); [ "$r" != "$before" ] || continue
-        [ "$(jq -r .merged "$r/record.json" 2>/dev/null)" = true ] || continue
+        [ "$(jq -r '[.repos[].merged] | length > 0 and all(. == "merged")' "$r/record.json" \
+             2>/dev/null)" = true ] || continue
         for box in forge twin; do
           c=$(jq -r ".repos.$box.commit" "$r/record.json"); t=$(jq -r ".boxes.$box.system" "$r/record.json")
           says $box "staged=$c" "staged_top=$t" "profile=$t"
@@ -2015,7 +2046,8 @@ Then part 2 on that roster, as for the merge.
   `stands.json` names the staged update and the run that staged it, both projects' rules
   are the covering one alone, and a second start is refused with `an update is staged
   already`. `press-stage --roster /run/press-drill/roster-stage.json --boxes` then holds
-  each box to that update;
+  each box to that update. A box whose file says `applied=<its commit>` and `booted` and
+  `profile` as its system counts as well, as `runs it already`;
 - for **the lift with an update staged**, `--lift` on that roster while the lanes still
   say `staged`: nothing opens, and both boxes are named. Then each lane's file is given
   `booted=<its system>`, `applied=<its commit>` and an empty `staged`, and the lift marks
@@ -2031,13 +2063,25 @@ Then part 2 on that roster, as for the merge.
   run goes on asking — and with `2` a minute later;
 - for **a box that does not stage**, no file for one box and `.stage.ceiling_s = 60`: the
   box is unread at every pass, said once, and at the minute the run ends `held` at it
-  with `did not stage`;
+  with `did not stage`. A box whose file never changes ends the same way, with what it
+  last said;
 - for **a red gate on `main`**, a commit on the forge's project that adds `main.txt` with
   `red`: its gate fails for a push to `main` and passes for a merge request, so the run's
   gates are green, its merge goes through and the pipeline GitLab makes for the merged
   commit on `main` is red. The run ends `held` at `forge's gate on main` with that
   pipeline's address, the forge's box red on the wall's word `main's gate red`. The file
-  is taken out again afterwards.
+  is taken out again afterwards. The loop leaves the forge's box as it was: in the estate
+  a box of that repo is handed the commit by the gate's last job, and a file that says
+  `staged` at once ends the run `staged` before the gate has run;
+- for **a run stopped while it reads the boxes**, `systemctl stop press-drill` once one
+  box's file says `staged`: the run ends `stopped` with a hold at `the boxes' stage` that
+  names the boxes that had staged, and a box whose file is written afterwards shows as
+  staged in `--boxes`;
+- for **a run killed there**, `systemctl kill -s KILL press-drill`: its record stays
+  `running`, the entry says `main` closed with neither a hold nor a stage, `--boxes` holds
+  each box to that run's update and says the run has not ended or died there, the next
+  start is refused with `main is closed by the press and no update is staged`, and the
+  lift opens both projects.
 
 Afterwards both projects' rules are read back as the one rule named `main`, the folders
 are deleted and the tokens revoked, as for the merge.
@@ -2911,3 +2955,186 @@ the merge. Not seen, each the first real run's to show
 rules; the forge's push mirror carrying `main` while the covering rule alone protects it;
 an administrator of the instance against `No one`; a hold on the real wall; and a merge
 that meets the hosts' quiet hours.
+
+## Proven on msa2 (2026-11-21): every box's stage
+
+Three landings. nas and kopia onto the lane every box carries, as `14ed3871` (!1743;
+merged 09:25:28Z, applied on msa2 by 09:27:34Z, on nas by 09:29:41Z, on kopia by
+09:30:37Z): each box had built its candidate system from the branch before the merge, and
+a switch to it restarted nothing; read back from msa2, nas and kopia print the receipt's
+line and answer a word that is not theirs with `reboot-lane: rejected request`. The
+station, as `27153f7c` (!1744; merged 10:34:50Z, applied on msa2 by 10:36:55Z): msa2 had
+built that candidate in 316 s, the suites in it, and the switch restarted `update-control`
+alone. Read back at 10:37Z — both units name one roster, a `press-roster/v8` that still
+says `through: gates`; part 2's unit lives eleven hours; `manamesh-press boxes` asked the
+six real boxes and ended 0. Then what the drills and the two boxes had shown, with these
+records. All times UTC. The press merged nothing on the four real repos.
+
+**Each rule broken once on purpose**, before its landing: 51 of the station, the lift and
+the roster's new words, of which 50 turned a test red and the one that did not — a lift
+on a hold that reads the boxes first — got its test; and the 18 of the last landing,
+each red.
+
+**The six real boxes as they stood**, at 10:37Z and at 11:23Z: nas, kopia, msa2, nixci
+and forgebee each named another system as its next boot than the one it had booted, with
+nothing staged — every landing since its boot had switched it live. The command called
+that `boots … next` then, which reads as a reboot owed. It says `switched live to …
+since` of such a box now, and `staged … a reboot takes it live` of a stage alone.
+
+**The drills** («Firing its sad paths», *part 2's boxes*), 10:51Z to 11:21Z: a roster of
+the two drill projects that says `stage`, the forge's the one whose boxes wait for its
+gate on `main`, a lane of the drill's own for each of the two boxes, five seconds between
+asks and ten minutes at most; part 1 once on it — no move — and then part 2, twelve
+runs. Take 1 to 2 s, the gates 40 to 69 s, the merge 5 to 7 s in each:
+
+| The drill | What the run did |
+|---|---|
+| two boxes that answer and never stage | the forge's gate on `main` read green; 600 s after the station began, to the second, `held` at `forge, twin`: each *"did not stage within 10 min of the merge"*, with what it last said. A start under the hold was refused in the hold's words; `--boxes` held both to the update that run was staging, `waiting`; the lift opened both projects |
+| both stage | their files written the moment both repos said merged: both `staged` at the first ask, the run `staged`, `2 of 2 staged`, 48 s in all. The drill's entry names the update, since when and the run; each project holds the covering rule alone. A second start: `refused: an update is staged already`. `--boxes`: both `staged`. The lift: `not lifted`, both named, exit 1, nothing opened. One box booted, its commit still named as staged: the lift named the other alone. Both booted: `lifted`, the update live `by the lift, by hand`, both projects open as declared |
+| a box that quarantined the commit | `held` at `twin` at the first ask, `quarantined`; the other box's station done, `1 of 2 staged` |
+| one that staged another system | `held`, `another system`, both paths in the sentence |
+| one that staged msa2's system and boots another next | `held`, `boots another system` |
+| one that took the commit live | `held`, `took it live`: *"it names … as applied and booted …, not the system msa2 built"* |
+| one failed try, then the second 25 s later | the first waited on; `held` at the pass after the second, `failed twice`, with how the unit ended and when. The journal had said nothing of the first try: each is said once now |
+| a box whose lane is away, one minute at most | *"unread — its lane ended 255 — ssh: connect to host …"*, said once; at the minute `held`, `did not stage within 60 s of the merge`. `--boxes` with the lane still away: that box `unread`, exit 1 |
+| a red gate on `main` | `main.txt` saying `red` on the forge's project. Both merge requests' gates green, both merged, and the pipeline GitLab made for the merged commit on `main` failed: 38 s into the station `held` at `forge's gate on main`, with that pipeline's address; the forge's box red on `main's gate red`, the twin's done |
+| one box stages, one runs the commit already | `staged`; the record says `staged` of one and `running` of the other. The lift named the first alone. `lift --anyway` opened both projects, took the stage out of the entry and said *"it was NOT marked live: not booted on forge"*; `live` stood as it had |
+| stopped while it reads the boxes | `systemctl stop` with one box staged: `stopped`, a hold at `the boxes' stage` that names the box that had staged. The other staged afterwards, and `--boxes` showed both staged. The lift took the hold away |
+| killed there | the record left `running`; the entry `main` closed with neither a hold nor a stage. The next start: `refused: main is closed by the press and no update is staged`, naming the lift, which opened both. `--boxes` said then that nothing held the press: it holds the boxes to that run's update now, as it does beside a run that still waits for them |
+
+After every lift each project's rules were read from its GitLab's side as the one rule
+`main` at Maintainers. A run that held failed its own unit, which was collected, and msa2
+counted no failed unit after any of them. One run ended `staged` while the forge's gate on
+`main` had not yet run: the drill's lane said `staged` at once («What it cannot see»).
+The drill's own loop was wrong at first — it waited for the run's `merged`, which a run
+writes when it ends — so the first run's boxes never staged, and that is the first row.
+
+Afterwards the two tokens were revoked — `45` on the forge's project, `64` on its twin —
+and each, asked of its project once more from msa2, was answered `401`; the drill's two
+folders on msa2 were deleted, `main.txt` taken out again, and both projects read back
+with no merge request open and `main` alone.
+
+**wallbee, then forgebee, staged and booted once**, each on a landing by hand in its own
+repo whose commit carries the press's marker, its reboot sent through the lane from msa2.
+The measured times are in
+[`docs/runbook-reboot-round.md`](../../../docs/runbook-reboot-round.md).
+
+- **wallbee's first landing lost its marker.** The forge squashed !32 — the project's
+  default, which the merge's `squash=false`, sent as a word, did not turn off — and the
+  commit reached `main` as its title alone. wallbee switched live nineteen seconds after
+  the merge, as for any landing. Read at once from `main`'s tip, which was not the commit.
+- **Its second staged.** !33, `53d6af3d`, its squash off and read back before the merge
+  at 11:31:36Z. Poked a second later, wallbee said *"staging … the press's marker is in
+  this landing"* and had staged at 11:31:53Z — as the path an evaluation of that commit on
+  an admin station had given before the push. `manamesh-press boxes` said `boots
+  pkay55la… next, runs 6ab20363b772, staged 53d6af3d9f66`. The word at 11:33:33Z; the lane
+  answered on a new boot, on that system, 44 s later; the box's own tick wrote the commit
+  into `applied` at 11:36:00Z.
+- **forgebee** (!21 on msa2's GitLab, `46f0dc1d`, unsquashed): staged at 11:37:52Z,
+  sixteen seconds after its merge, its guard having found GitLab's image unchanged — as
+  the path evaluated before the push. The read of the forge before its reboot found
+  another session's landing between its merge and the boxes, and the word waited five
+  minutes for it. Sent at 11:44:04Z; the lane answered on the new boot, on the staged
+  system, 65 s later; the forge served again 3 min 46 s after the word; `applied` at
+  11:46:39Z.
+- **Nothing paged, and no unit failed.** Gatus was away 52 s under wallbee's reboot. The
+  forge's row missed two probes of the three that page. Afterwards `manamesh-press boxes`
+  said of each of the two `booted …, runs <commit>`, and nothing more.
+- **A hand had rebooted wallbee that morning**, by its power button at 10:02:11Z, to move
+  it on the wall: nothing was staged, it booted the system it had switched to live, and
+  no alert followed.
+
+**The real run, by hand** — the closing proof, on the four real repos, with the roster
+that stops a run at its gates. `systemctl start manamesh-press-stage@newest` at 11:51:00Z
+took the morning's update and ended a second later, `not staged`, not taken: *"manamesh: on
+today's main the update would no longer change what it changed when it was prepared, in
+flake.lock: a landing made part of the same change — this prepared update is refused, and
+a new one has to be prepared"*. The day's first landing had moved manamesh's pin of
+estate-lib, which the morning's update moved too. Nothing was pushed and no merge request
+opened. Part 1 by hand then, run `20261121T115209Z`: prepared in 6 min 48 s, 24 moves and
+2 held, msa2's own system 295 s of it. Part 2 again at 11:59:55Z, run `20261121T115955Z`,
+ended at 12:35:10Z, `not staged`: the update taken and not gated, for a fault of the
+update's own.
+
+- **`take`, 20 s.** manamesh's `main` had moved in the minute since part 1, and the
+  update was made again on it as `0c6d3e2f`; the three box repos' commits are part 1's.
+  All six systems are the paths part 1 built.
+- **Four merge requests, pushed and opened between 12:00:16Z and 12:00:20Z**, each a
+  draft by its project's own bot, unsquashed: forgebee's !22, manamesh's !1750, nixci's
+  !85, wallbee's !34.
+- **Three gates green**: forgebee's 27 s after its push, nixci's after 49 s, wallbee's
+  after 71 s.
+- **manamesh's gate red, 34 min 49 s after its push.** Sixteen of its seventeen jobs were
+  green within seven minutes. `flake-check` ran 2062 s — the checks are built where the
+  gate runs, under the update's nixpkgs; on `main` that job takes 85 s — and failed at
+  `checks.quartz-fixture`. The update moves Quartz from its source of 2026-11-10 to that
+  of 2026-11-21, and under it every page of the fixture's site names
+  `fonts.googleapis.com` and `fonts.gstatic.com`, though its settings say the fonts come
+  from the site: the publish's own guard against outside hosts refused the built site —
+  *"quartz-publish: REFUSED — outside-guard refused the built site"* — and every claim
+  of the fixture after it fell with that. It is the update's own fault, and was mended
+  that afternoon in a landing of its own: Quartz's head of 2026-11-21 in `main` as
+  `7f9bd06d` (!1754, [[quartz-fonts-in-core]]), with the sites' fonts set where Quartz
+  now reads them.
+- **The run ended by name twenty seconds after the pipeline did**: `manamesh: its gate
+  is red — pipeline 5271 failed — flake-check`, with the pipeline's address. It closed
+  the four merge requests between 12:35:07Z and 12:35:10Z and deleted the four branches.
+  The unit ended clean after 35 min 15 s; no unit failed and nobody was paged.
+- **Nothing was merged.** manamesh's `main` stood at `5e5d9bcb` from the run's first
+  read to its end, nixci's at `1c1f1bbc`, forgebee's at `46f0dc1d`, wallbee's at
+  `53d6af3d`; afterwards no `press/update` on any of the four, no merge request open,
+  the estate in sync, all 81 Gatus rows green.
+- **While it ran,** `tools/estate-sync.sh` answered `WARN: the press's part 2 is running
+  — one change in flight is the press`. It was started while nas and kopia were still
+  applying another session's landing, which msa2 had applied.
+
+**And three times more, on an update prepared after Quartz's landing** — the proof that
+landing left to this session. Both of the day's updates then clashed with `main`, which
+makes their move of Quartz itself. Part 1 by hand at 14:47:04Z, run `20261121T144704Z`:
+prepared in 2 min 7 s, 23 moves and 2 held, Quartz `current`. Every `main` stood where
+that update was prepared, so each commit the three runs took is part 1's own, all six
+systems are the paths part 1 built, and `take` took 3 to 4 s. Each run opened its four
+merge requests, read forgebee's, nixci's and wallbee's gates green within a minute, ended
+by name, closed the four and deleted its branches; no `main` moved, no unit failed and
+nothing paged. manamesh's gate was red twice, neither time for the update, and then
+green:
+
+- **Run `20261121T144952Z`, 14:49:52Z to 15:05:05Z** (!23, !1756, !86, !35), the estate
+  in sync and nothing else in flight: red 15 min 3 s after its push, `flake-check` at
+  `checks.quartz-fixture` once more, for one claim of it — the map read, *"leaflet-state=drawn
+  leaflet-icons=missing: NetworkError"*, with no failed request beside it. That is the
+  fixture's own miss, the third that day, where its lane had counted two in nine runs
+  ([[quartz-map-icons-gate-miss]]).
+- **Run `20261121T150622Z`, 15:06:22Z to 15:11:41Z** (!24, !1757, !87, !36): red 5 min 9 s
+  after its push, read while its pipeline still ran, which the run then cancelled. `nix
+  flake check` had said *"all checks passed!"*, the fixture's map drawn. The job failed in
+  its last step, which keeps every check's result on nixci: *"gate-roots: REFUSED — an
+  output the check built is not in the store; nothing rooted"*. No gate of the day had
+  built that check, `unit-path-seeds`: msa2's cache offers its result, nix took the check
+  for done and fetched nothing ([[gate-skips-check-msa2-holds]]).
+
+- **Run `20261121T152056Z`, 15:20:56Z to 15:26:19Z** (!25, !1758, !88, !37): **gated.**
+  Before it the result msa2's store held of that check, and one more of its kind — two
+  empty files of the morning before, kept by nothing — were deleted there by hand
+  (Daniel, shown both ways on: *"we do 1."*), and msa2's cache then answered `404` for
+  both. forgebee's gate green 29 s after its push, nixci's after 49 s, wallbee's after
+  48 s, and manamesh's after 313 s, all seventeen jobs: `flake-check` took 95 s and built
+  twelve derivations, `unit-path-seeds` among them — the Quartz fixture's result stood
+  in nixci's store from the gate before — and its last step kept every check. The run
+  ended `not staged`, taken and gated: *"the update is taken, pushed and gated — every
+  gate is green on a main that stood — and nothing was merged: this roster has a run stop
+  after `gates`, its merge requests closed"*.
+
+A run tells a red for the gate's own sake from one for the update nowhere, and retries
+no gate («What it cannot see», *why a gate is red*): four runs to the gates that day, one
+red for the update, two for the gate, one gated. Afterwards each `main` stood where it
+had — manamesh's at `d15f4b24`, nixci's at `1c1f1bbc`, forgebee's at `46f0dc1d`,
+wallbee's at `53d6af3d` — with no `press/update` and no merge request open on any of the
+four, the estate in sync and all 81 Gatus rows green.
+
+Not fired on a real box, each fired in the suite and on the drill's lanes alone: a box
+that quarantines, stages another system, takes an update live or fails twice; a lane
+that is away; and a real gate on `main` gone red under the press's merge. Not seen, each
+the part's first real run's to show ([[press-stage]]): msa2 merging a real update and the
+six boxes staging it by themselves; nas, kopia and msa2 held to a system msa2 built for
+them; a hold on the real wall; and the five hours.

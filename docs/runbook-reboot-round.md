@@ -5,7 +5,10 @@
 > msa2 (`update-press.py` points 5.x). The old press's units are gone since 2026-11-15, and
 > part 3 of the rebuilt press, which will run the round again for all six boxes, is not
 > built ([[press-backup-and-reboot]], ADR-0102). Until it is, this runbook is the one way
-> a staged generation is activated.
+> a staged generation is activated. What each of the six boxes booted, staged and runs is
+> one command on msa2, `manamesh-press boxes` (`hosts/msa2/press/README.md`, «What every
+> box says»): a box that says `staged … a reboot takes it live` waits for this round, and
+> one that says `switched live to … since` waits for nothing.
 
 A **t2 kernel-triad bump** (flake.lock: kernel / initrd / kernel-modules) does not live-switch:
 the deploy loop stages it with `nixos-rebuild boot` and waits for an **orchestrated reboot**
@@ -241,6 +244,64 @@ minute after it, and forgebee went 18 minutes after the press. Started again by 
 answering within four minutes of each other, every Gatus row was green six minutes after msa2's
 kernel started but the three host rows named under "After a power cut", and those twenty minutes
 after it, at their boxes' next ticks.
+
+## A box in a repo of its own: wallbee and forgebee through the press's lane
+
+nixci, wallbee and forgebee are in no round above: each takes its repo's `main` by itself
+and switches live. One of them holds a staged system only after a landing whose commit
+carries the press's stage marker, `Manamesh-Press: stage-only`, a line of its own in the
+message — which the press will write, and a hand did once for wallbee and forgebee on
+2026-11-21 ([[press-reads-every-box]]). Such a box is rebooted through the press's lane,
+from msa2, with the one key that can say two words there:
+
+    manamesh-press boxes        # on msa2: the box says `staged <commit> as <system>: a reboot takes it live`
+    ssh -i /run/secrets/reboot_trigger_key reboottrigger@<address> reboot
+    ssh -i /run/secrets/reboot_trigger_key reboottrigger@<address> status
+
+The addresses are in each box's README. The word is a plain `systemctl reboot`; forgebee's
+own unit, which stops the forge first, comes with the press's part 3
+([[forgebee-in-the-press]]). **wallbee first** (Daniel, 2026-11-20): Gatus runs there, and
+is back to watch the forge go.
+
+- **Read the answer, not the wait.** The box has booted its stage when `boot_id` is
+  another and `booted` is the `staged_top` it named before the word. Back on any other
+  system is the failure, and is read at the first answer. About two minutes after its
+  boot the box's own tick writes the commit into `applied` and empties `staged`.
+- **By hand, the marker reaches `main` only in a merge that is not squashed.** Every repo
+  here squashes by default, and a squash commit carries the merge request's title alone.
+  Turn the merge request's squash off and read it back — `glab api -X PUT
+  projects/<id>/merge_requests/<iid> -F squash=false`, with `-F`: `-f squash=false` sends
+  a word the forge does not take for a no — merge pinned to the commit, and read `main`'s
+  tip back as the commit itself. wallbee's first such landing was squashed, lost its
+  marker and switched live nineteen seconds after its merge.
+- **Before forgebee's word, the forge is read**: no pipeline running and no merge request
+  open in any project there, `tools/estate-sync.sh` saying `OK`, every Gatus row green.
+  On 2026-11-21 that read found another landing between its merge and the boxes, and the
+  word waited five minutes for it. Keep clear of the half hours as well: wallbee's tick
+  fetches from the forge at :00 and :30, and a tick that meets the forge away fails its
+  unit.
+- **Measured on 2026-11-21**, each box staged sixteen seconds after its merge:
+
+  | | wallbee | forgebee |
+  |---|---|---|
+  | the word | 11:33:33Z | 11:44:04Z |
+  | the lane answers on the new boot, on the staged system | 44 s after it | 65 s after it |
+  | what was dark | Gatus, through msa2: 52 s (11:33:34 – 11:34:26) | the forge's page: 3 min 42 s (11:44:08 – 11:47:50), `502` from 11:46:28 with nginx up and puma not |
+  | its tick records the commit applied | 11:36:00Z | 11:46:39Z |
+  | failed units after | none | none |
+  | Gatus | no row red, no alert | `services_forge` failed twice (11:44:27, 11:46:27) and was green at 11:48:27: one short of the three that page. `deploy_forge-gate-manamesh` failed once and paged nothing. No alert sent |
+
+  forgebee's window is 3 min 46 s from the word to the forge serving, where forgepi's was
+  4 min 03 s (2026-08-27). Three probes two minutes apart fit into a window of that
+  length only when the first lands in its first seconds, as the forge row's note in
+  [`control/watchpi/gatus/config.yaml`](../control/watchpi/gatus/config.yaml) says of
+  forgepi: so a reboot of forgebee pages nobody as long as GitLab starts as it did here.
+  An admin station's own path to the forge dropped once more, for 33 seconds, ten minutes
+  after the boot, while Gatus and msa2 reached it: the mesh finding its way to a peer
+  that had rebooted, and no outage.
+- **A reboot by a hand at the box does no harm to a stage and takes none live that is
+  not there.** wallbee was powered off and on by its button that morning with nothing
+  staged, booted the system it had switched to live, and no alert followed.
 
 ## After a power cut
 

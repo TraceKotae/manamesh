@@ -223,15 +223,33 @@ def boot(said, commit, system):
 
 
 def stands(said):
-    """What a box says of itself, with no update to hold it to: one line. A box that boots
-    another system next than it booted owes a reboot, whoever staged it."""
-    parts = ["booted %s" % named(said.get("booted"))]
-    if said.get("profile") != said.get("booted"):
-        parts.append("boots %s next" % named(said.get("profile")))
+    """What a box says of itself, with no update to hold it to: one line. A box whose next
+    boot is another system than it booted is one of two things, and the line says which:
+    it STAGED that system, and a reboot takes it live; or it SWITCHED to it live since its
+    boot and runs it already — what every landing without the press's marker leaves — and
+    waits for nothing. A stage that could not be read is neither: the line names the next
+    boot and that the stage was not read."""
+    booted, profile = said.get("booted"), said.get("profile")
+    staged, top = said.get("staged"), said.get("staged_top")
+    has_stage = bool(staged) and staged != NOT_READ
+    parts = ["booted %s" % named(booted)]
+    if profile != booted:
+        if not has_stage and NOT_READ not in (staged, top):
+            parts.append("switched live to %s since" % named(profile))
+        elif not (has_stage and top == profile):
+            parts.append("boots %s next" % named(profile))
     for key, word in (("applied", "runs"), ("staged", "staged"), ("quarantined", "quarantined")):
         value = said.get(key)
         if value == NOT_READ:
             parts.append("its `%s` was not read on the box" % key)
+        elif value and key == "staged":
+            if top == profile and profile != booted:
+                parts.append("staged %s as %s: a reboot takes it live" % (short(value), named(top)))
+            elif top and top == booted:
+                parts.append("staged %s, which it has booted — its next tick records it applied"
+                             % short(value))
+            else:
+                parts.append("staged %s as %s" % (short(value), named(top)))
         elif value:
             parts.append("%s %s" % (word, short(value)))
     got = receipt(said.get("failed")) if said.get("failed") != NOT_READ else None
