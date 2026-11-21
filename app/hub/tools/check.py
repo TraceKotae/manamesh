@@ -1406,6 +1406,9 @@ CHIP = {
     # and an update from before runs counted is said as prepared, never as a number.
     "chipone": dict(hue=None, val="1 move", note=HINT, age=r"^2d ago$"),
     "chipnothing": dict(hue=None, val="nothing to move", note=HINT, age=r"^2d ago$"),
+    # An update a hand holds whole moves nothing too, and is another thing: the tile says whose
+    # doing it is, in no hue of its own.
+    "chipbyhand": dict(hue=None, val="held by hand", note=HINT, age=r"^2d ago$"),
     "chipuncounted": dict(hue=None, val="prepared", note=HINT, age=r"^2d ago$"),
     "chipuptodate": dict(hue=None, val="up to date", note=HINT, age=r"^2h ago$"),
     "chipnone": dict(hue=None, val="none prepared", note=HINT, age=r"^2d ago$"),
@@ -1470,6 +1473,9 @@ MENU = {
     "pressmenu": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
                       last="· prepared", state="started ✓", said="the part takes it from here",
                       bad=False, starts=["1"], counts=" · 12 moves, 2 held"),
+    "pressmenubyhand": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
+                            last="· prepared", state="started ✓", said="the part takes it from here",
+                            bad=False, starts=["1"], counts=" · moves nothing, held by hand"),
     "pressmenustale": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
                            last="· prepared", state="started ✓", said="the part takes it from here",
                            bad=False, starts=["1"], tile="warn"),
@@ -1544,7 +1550,10 @@ def assert_menu_opens(steps, r, want):
         # entry's two counts, in the page's words; nothing where the entry carries no count.
         moves, held = prepared.get("moves"), prepared.get("held")
         counts = ""
-        if isinstance(moves, int):
+        if prepared.get("by_hand"):
+            # A hand holds the whole update: said so, and no count beside it.
+            counts = " · moves nothing, held by hand"
+        elif isinstance(moves, int):
             counts = " · " + ("nothing to move" if moves == 0 else "1 move" if moves == 1
                               else f"{moves} moves") + (f", {held} held" if held else "")
         said = f"the update prepared {wall_when(prepared['at'], now_ms)}{counts}"
@@ -3264,9 +3273,10 @@ PLAN = {
     # Fifteen days and no update of the rebuilt press live yet: yellow, never red.
     "updateseed": (lambda m, r: (assert_stale(m, r, "warn"), assert_chip(m, r, "updateseed")), False),
     **{name: ((lambda m, r, name=name: assert_chip(m, r, name)), False)
-       for name in ("chiprest", "chipone", "chipnothing", "chipuncounted", "chipuptodate", "chipnone", "chipnever", "chipstaged", "chipheld",
+       for name in ("chiprest", "chipone", "chipnothing", "chipbyhand", "chipuncounted", "chipuptodate", "chipnone", "chipnever", "chipstaged", "chipheld",
                     "chiprun", "chipunread", "chipabsent", "chipsqueezed")},
     "pressmenu": (None, "menu"),
+    "pressmenubyhand": (None, "menu"),
     "pressmenustale": (lambda m, r: assert_stale(m, r, "warn"), "menu"),
     "pressmenurefused": (None, "menu"),
     "pressmenufault": (None, "menu"),

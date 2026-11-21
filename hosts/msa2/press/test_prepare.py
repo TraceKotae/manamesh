@@ -1464,7 +1464,9 @@ class Suite(unittest.TestCase):
                          [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
         self.assertEqual(rig.status()["prepared"]["moves"], 2)
         self.assertEqual(self.feed_entry()["stands"]["prepared"],
-                         {"run": rec["id"], "at": rec["ended"], "moves": 2, "held": 0})
+                         {"run": rec["id"], "at": rec["ended"], "moves": 2, "held": 0,
+                          "by_hand": None})
+        self.assertNotIn("by_hand", rig.status()["prepared"])
         moves = rig.walk()["moves"]
         self.assertEqual((moves["st"], moves["k"], moves["n"], moves["did"]), ("done", 3, 3, "2 moves"))
         self.assertNotIn("doing", moves)
@@ -1882,7 +1884,8 @@ class Suite(unittest.TestCase):
                          [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
         self.assertEqual((rig.status()["prepared"]["moves"], rig.status()["prepared"]["held"]), (2, 1))
         self.assertEqual(self.feed_entry()["stands"]["prepared"],
-                         {"run": rec["id"], "at": rec["ended"], "moves": 2, "held": 1})
+                         {"run": rec["id"], "at": rec["ended"], "moves": 2, "held": 1,
+                          "by_hand": None})
         moves = rig.walk()["moves"]
         self.assertEqual((moves["st"], moves["did"]), ("done", "2 moves, 1 held"))
         self.assertNotIn("doing", moves)
@@ -2095,6 +2098,12 @@ class Suite(unittest.TestCase):
                          [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
         self.assertEqual([box["state"] for box in rec["boxes"].values()], ["built"] * 3)
         self.assertEqual((rig.status()["prepared"]["id"], rig.status()["prepared"]["moves"]), (rec["id"], 0))
+        # THE WALL IS TOLD THAT A HAND HOLDS IT, with the hand's reason: the status carries
+        # it and the entry says it, so the chip reads `held by hand`, not `nothing to move`.
+        self.assertEqual(rig.status()["prepared"]["by_hand"], self.WHY)
+        self.assertEqual(self.feed_entry()["stands"]["prepared"],
+                         {"run": rec["id"], "at": rec["ended"], "moves": 0, "held": 0,
+                          "by_hand": self.WHY})
         moves = rig.walk()["moves"]
         self.assertEqual((moves["st"], moves["did"]), ("done", "nothing, held by hand"))
         self.assertNotIn("doing", moves)
@@ -2116,6 +2125,9 @@ class Suite(unittest.TestCase):
         self.assertEqual((plain["outcome"], plain["moves"], plain["holds"]),
                          ("prepared", 0, {"update": None, "gitlab": None}))
         self.assertEqual(plain["pins"]["state"], "decided")
+        # … and of that one the wall is told `nothing to move`, by no hand's word.
+        self.assertNotIn("by_hand", rig.status()["prepared"])
+        self.assertIsNone(self.feed_entry()["stands"]["prepared"]["by_hand"])
         for name in ("one", "two"):
             self.assertEqual(plain["repos"][name]["commit"], rec["repos"][name]["commit"])
         self.assertEqual(len(rig.flake_calls("prefetch")), 3)
@@ -2171,6 +2183,8 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
         self.assertEqual((rec["outcome"], rec["holds"]), ("prepared", {"update": None, "gitlab": why}))
+        # GitLab's hold is a held pin among the others on the wall, and no word of its own.
+        self.assertNotIn("by_hand", rig.status()["prepared"])
         # The walk is started, as on any day, and handed the hold: keeping it is that
         # program's (pins.py, which the pins' own suite holds to it).
         walks = rig.pins_walks()
@@ -2586,7 +2600,8 @@ class Suite(unittest.TestCase):
         self.assertEqual((ended["parts"][0]["live"], ended["parts"][0]["why"]), (True, None))
         self.assertEqual(ended["parts"][0]["last"], {"at": rec["ended"], "outcome": "prepared"})
         self.assertEqual(ended["stands"]["prepared"],
-                         {"run": run_id, "at": rec["ended"], "moves": 0, "held": 0})
+                         {"run": run_id, "at": rec["ended"], "moves": 0, "held": 0,
+                          "by_hand": None})
         self.assertNotIn("was not written", out)
 
     def test_a_run_that_is_not_prepared_says_so_in_the_entry_and_part_1_would_start_again(self):

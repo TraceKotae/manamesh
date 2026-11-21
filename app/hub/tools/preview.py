@@ -2155,15 +2155,19 @@ def press_walk_module():
     return _press_walk
 
 
-def _press_run(ago_s, outcome, took_s=26, why=(), moves=None, held=None):
+def _press_run(ago_s, outcome, took_s=26, why=(), moves=None, held=None, by_hand=None):
     """A run as part 1's status names it, started `ago_s` seconds ago. `moves` and `held` are
     the two counts a run carries once it has decided what moves — inputs and pins together,
-    and the pins a rule held; left out, the run is one from before runs counted them."""
+    and the pins a rule held; left out, the run is one from before runs counted them.
+    `by_hand` is the reason of a hand that held the run's whole update back, as the press's
+    roster says it (hosts/msa2/press/roster.nix, `holds.update`)."""
     started = _now() - ago_s
     run = {"id": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(started)), "started": _iso(started),
            "ended": None if outcome == "running" else _iso(started + took_s),
            "outcome": outcome, "why": list(why)}
     run.update({key: count for key, count in (("moves", moves), ("held", held)) if count is not None})
+    if by_hand is not None:
+        run["by_hand"] = by_hand
     return run
 
 
@@ -2240,6 +2244,14 @@ def scenario_pressmenu(fx):
                        post=[202, {"ok": True, "detail": "part 1 started"}])
 
 
+def scenario_pressmenubyhand(fx):
+    """A hand holds the whole update: this morning's run prepared one that moves nothing, and
+    the line under the title says that and whose doing it is — never `nothing to move`."""
+    morning = _press_run(3 * 3600, "prepared", moves=0, held=0, by_hand=PRESS_HOLD_WHY)
+    return _press_menu(fx, press_entry(morning, prepared=morning),
+                       post=[202, {"ok": True, "detail": "part 1 started"}])
+
+
 def scenario_pressmenustale(fx):
     """The same menu under a tile that has aged yellow: one tap opens the menu and leaves the
     tile's severity as it was (the two-tap's old regression, kept)."""
@@ -2291,6 +2303,8 @@ def scenario_pressmenuabsent(fx):
 # state folder the scenario makes, as the menu's are — and what parts 2 and 3 will write there
 # (stands.json) is written here in the shape feed.py reads, since no part writes it yet.
 PRESS_LIFT = "manamesh-press lift"     # the stills' word, and since 2026-11-18 the command (hosts/msa2/press.nix)
+# A hand's reason for holding the whole update back, as a line of the press's roster says one.
+PRESS_HOLD_WHY = "the rebuilt press's first run is an empty landing"
 
 
 def scenario_chiprest(fx):
@@ -2310,6 +2324,14 @@ def scenario_chipnothing(fx):
     """A morning with nothing new: an update is prepared and moves nothing. The tile says that,
     which is another thing than no update being prepared."""
     morning = _press_run(3 * 3600, "prepared", moves=0, held=2)
+    return _press_tile(fx, press_entry(morning, prepared=morning))
+
+
+def scenario_chipbyhand(fx):
+    """A hand holds the whole update (the press's roster, `holds.update`): the morning's run
+    prepared one that moves nothing while everything waits behind it. The tile says whose
+    doing that is, in no hue — `nothing to move` would say there is nothing waiting."""
+    morning = _press_run(3 * 3600, "prepared", moves=0, held=0, by_hand=PRESS_HOLD_WHY)
     return _press_tile(fx, press_entry(morning, prepared=morning))
 
 
@@ -2400,7 +2422,8 @@ def scenario_chipabsent(fx):
 
 
 CHIP = {"chiprest": scenario_chiprest, "chipone": scenario_chipone,
-        "chipnothing": scenario_chipnothing, "chipuncounted": scenario_chipuncounted,
+        "chipnothing": scenario_chipnothing, "chipbyhand": scenario_chipbyhand,
+        "chipuncounted": scenario_chipuncounted,
         "chipuptodate": scenario_chipuptodate,
         "chipnone": scenario_chipnone, "chipnever": scenario_chipnever,
         "chipstaged": scenario_chipstaged, "chipheld": scenario_chipheld,
@@ -2860,6 +2883,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "whisperlastbare": scenario_whisperlastbare,
              "reel": scenario_reel,
              "pressmenu": scenario_pressmenu, "pressmenustale": scenario_pressmenustale,
+             "pressmenubyhand": scenario_pressmenubyhand,
              "pressmenurun": scenario_pressmenurun,
              "pressmenurefused": scenario_pressmenurefused,
              "pressmenufault": scenario_pressmenufault,

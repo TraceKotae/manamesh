@@ -15,8 +15,12 @@ tools/estate-sync.sh reads it, and none of them judges it — what they say is w
     stands   where the press stands between the parts. `prepared` is the newest prepared
              update: its run, when it was made, how many subjects it moves (`moves`: inputs
              and pins together) and how many pins a rule held where they stand (`held`) —
-             each null for a run from before runs counted it. `staged`, `live`, `main` and
-             `hold` are what <state>/stands.json says (WHERE THE PRESS STANDS, below)
+             each null for a run from before runs counted it — and `by_hand`: the reason a
+             hand held that whole update back with (the roster's `holds.update`; prepare.py,
+             WHAT A HAND HOLDS BACK), null when no hand did. Such an update moves nothing
+             because a hand said so, which the wall says in place of `nothing to move`.
+             `staged`, `live`, `main` and `hold` are what <state>/stands.json says (WHERE
+             THE PRESS STANDS, below)
     run      the part in flight, or the last that ended: which part, its run, its start, its
              end, how it ended and why — and its walk: `acts`, the stations the wall's band
              draws, `point`, the one it stands at, and `update`, when each of the three
@@ -497,6 +501,13 @@ def count_of(entry, key):
     return count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
 
 
+def by_hand_of(entry):
+    """The reason a hand held this run's whole update back with, as its status carries it
+    (`by_hand`), or None: no hand held it, or the run is from before runs said so."""
+    reason = entry.get("by_hand")
+    return reason if isinstance(reason, str) and reason else None
+
+
 def run_of(part, status):
     """The entry's `run` for a part's newest run, as its status has it. The update a run of
     part 1 carries is the one it makes, prepared when it ended so; a later part says which
@@ -589,7 +600,8 @@ def compose(state, mine=None, when=None, part=1):
         "stands": {
             "prepared": ({"run": prepared["id"], "at": prepared.get("ended"),
                           "moves": count_of(prepared, "moves"),
-                          "held": count_of(prepared, "held")}
+                          "held": count_of(prepared, "held"),
+                          "by_hand": by_hand_of(prepared)}
                          if prepared is not None else None),
             "staged": stands.get("staged") if stands is not None else None,
             "live": stands.get("live") if stands is not None else None,

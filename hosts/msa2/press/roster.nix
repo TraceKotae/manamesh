@@ -110,9 +110,11 @@
   #            reads the forge's pin in forgebee's repo the rules hold GitLab by themselves
   #            ([[forgebee-in-the-press]]); this line holds it whatever they can read.
   #
-  # Neither reds a row nor pages anyone: a hold is a decision, not a fault. An input has no
-  # hold of its own (Daniel, 2026-11-16); a recipe is held by dropping its `trackedTag`, an
-  # image line by `# held: <reason>` (update-guide.md).
+  # Neither reds a row nor pages anyone: a hold is a decision, not a fault. The wall says a
+  # held update — `held by hand` on its chip, where a quiet morning reads `nothing to move`
+  # — and counts GitLab's hold among the held pins. An input has no hold of its own (Daniel,
+  # 2026-11-16); a recipe is held by dropping its `trackedTag`, an image line by `# held:
+  # <reason>` (update-guide.md).
   holds = {
     update = null;
     gitlab = null;

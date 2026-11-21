@@ -774,7 +774,7 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
 
 | In the entry | What it holds |
 |---|---|
-| `stands` | where the press stands between the parts. `prepared` is the newest prepared update: its run, when it was made, `moves`, how many subjects it moves — inputs and pins together, each counted once however many repos name it — and `held`, how many pins a rule held where they stand; each `null` for a run from before runs counted it. `staged`, `live`, `main` and `hold` are what `stands.json` says («Where the press stands») |
+| `stands` | where the press stands between the parts. `prepared` is the newest prepared update: its run, when it was made, `moves`, how many subjects it moves — inputs and pins together, each counted once however many repos name it — and `held`, how many pins a rule held where they stand; each `null` for a run from before runs counted it — and `by_hand`, the reason a hand held that whole update back with, `null` when no hand did («What a hand holds back»). `staged`, `live`, `main` and `hold` are what `stands.json` says («Where the press stands») |
 | `run` | the part in flight, or the last that ended: which part, its run, its start, its end, how it ended and why — and its walk: `acts`, its stations; `point`, the one it stands at; `update`, when each of the three products of the update it carries was made («The walk»). `ok` is whether it ended with its part's product — `prepared`, `staged`, `live` — and `null` while it runs, so no reader has to know the words a part can end with. `headline` and `detail` are the part's own few words and its sentence on where the run stands, where it gives them. A run whose status still says `running` while it does not hold the press's lock is told as `died`, at once, the stations it left running as bad, and what it last said of itself is dropped |
 | `parts` | one answer per part, in order: `live`, whether it would start now; `why`, the reason when it would not; `does`, what the part does; `acts_on`, what a start would act on; `last`, when it last ran and how that ended |
 | `unread` | `null`, or why something the entry is made from could not be read — a part's status, or where the press stands. What could not be read is then empty because nothing was read, never because nothing is prepared, and a `main` that could not be read is `null`, never `open` |
@@ -818,6 +818,11 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
   run's record. The wall's chip says the first — `12 moves`, `nothing to move` — and the
   menu's line under its title both: `the update prepared today 07:45 · 12 moves, 2 held`
   (`app/hub/README.md`, «update everything»).
+- **An update a hand holds whole says so, with the hand's reason,** as
+  `stands.prepared.by_hand`: its `moves` is 0 because a hand said so, and the wall reads
+  `held by hand` on the chip and `· moves nothing, held by hand` in the menu's line, where
+  `nothing to move` would say that nothing waits. A run's status carries the word from its
+  record's `holds.update`, and the entry takes it from there.
 - **What the wall draws of it** is in the hub's front door (`app/hub/README.md`): the chip
   says where the press stands («update everything»), the menu shows each part's answer
   («the press's menu»), and the band draws a run's walk («the press band») — a part 2 or 3
@@ -1263,7 +1268,10 @@ an empty line is never read as no hold.
   registry, no runner.
 - **Neither reds a row nor pages anyone,** as a subject a rule holds does not (Daniel,
   2026-11-16): a hold is a decision. GitLab's is on the wall as it is today, in the count
-  of held pins.
+  of held pins. **A held update is said on the wall** in place of `nothing to move`: the
+  chip reads `held by hand` and the menu's line `the update prepared today 07:45 · moves
+  nothing, held by hand`, in no hue (Daniel, 2026-11-21; `app/hub/README.md`, «update
+  everything»). The reason is not on the wall: it is the roster's and the record's.
 - **A held update is no memory for the images** («What moves: the pins», *a run fetches
   an image once*): it decided no pin, so its commits hold `main`'s recipes. The run after
   the hold is taken out remembers the newest prepared update whose pins were decided, for

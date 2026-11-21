@@ -227,7 +227,22 @@ class Suite(unittest.TestCase):
                 self.leave(MORNING, prepared=dict(MORNING, moves=said, held=said))
                 self.assertEqual(feed.compose(self.state)["stands"]["prepared"],
                                  {"run": "20261115T064500Z", "at": "2026-11-15T06:45:32Z",
-                                  "moves": told, "held": told})
+                                  "moves": told, "held": told, "by_hand": None})
+
+    def test_the_entry_says_that_a_hand_holds_the_prepared_update_and_with_which_reason(self):
+        # The reason is the run's own, from its status: a string that says something, or the
+        # entry carries none — a hold is never made up from anything else.
+        why = "the rebuilt press's first run is an empty landing"
+        for said, told in ((why, why), (None, None), ("", None), (True, None), (0, None),
+                           (["a reason"], None)):
+            with self.subTest(said=said):
+                self.leave(MORNING, prepared=dict(MORNING, moves=0, held=0, by_hand=said))
+                self.assertEqual(feed.compose(self.state)["stands"]["prepared"],
+                                 {"run": "20261115T064500Z", "at": "2026-11-15T06:45:32Z",
+                                  "moves": 0, "held": 0, "by_hand": told})
+        # A status from before runs said it carries no such word, and the entry says none.
+        self.leave(MORNING, prepared=dict(MORNING, moves=3, held=1))
+        self.assertIsNone(feed.compose(self.state)["stands"]["prepared"]["by_hand"])
 
     # -- part 2's check -------------------------------------------------------------------
 
@@ -355,7 +370,7 @@ class Suite(unittest.TestCase):
         # is not said to be none.
         self.assertEqual(got["stands"], {"prepared": {"run": "20261115T064500Z",
                                                      "at": "2026-11-15T06:45:32Z", "moves": None,
-                                                     "held": None},
+                                                     "held": None, "by_hand": None},
                                          "staged": None, "live": None, "main": "open", "hold": None})
         # A status with no walk gives a run with no stations, and never another run's. The
         # update a run of part 1 carries is the one it made.

@@ -204,7 +204,9 @@ have no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
 THE STATUS. <state>/status.json is written when a run starts, at every station and when it
 ends, renamed into place, for the readers that must not list the runs themselves — the row's
 reporter and the press's entry on the hub's feed:
-    newest    the run that started last: its id, start, end, outcome and why
+    newest    the run that started last: its id, start, end, outcome and why — and, once it
+              has decided them, `moves` and `held`, the wall's two counts, and `by_hand`, the
+              reason of a hand that held its whole update back
     finished  the newest run that has ended, however it ended — what is still true while a
               run is in flight
     prepared  the newest run that is prepared: the update a later part would take
@@ -707,6 +709,11 @@ def write_status(state, process=None):
             held = (rec.get("counts") or {}).get("held") if isinstance(rec.get("counts"), dict) else None
             if _is_int(held, 0):
                 entry["held"] = held
+            # An update a hand held whole says so, with the hand's reason: it moves nothing
+            # because a hand said so, and the wall's words for that are not `nothing to move`.
+            holds = rec.get("holds")
+            if isinstance(holds, dict) and isinstance(holds.get("update"), str) and holds["update"]:
+                entry["by_hand"] = holds["update"]
             acts = walk_of(rec)
         except (OSError, ValueError, AttributeError) as e:
             entry["why"] = ["its record was not read: %s" % clip(e, 200)]

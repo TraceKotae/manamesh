@@ -2674,7 +2674,20 @@ function pressAt(run) {
 // (`held`). The page forms the words and judges nothing: a count the entry does not carry —
 // an update prepared before runs counted — is said as neither a number nor "nothing", and the
 // tile then says only that an update is prepared.
+//
+// ⭐ AN UPDATE A HAND HOLDS IS NOT A MORNING WITH NOTHING NEW (Daniel, 2026-11-21,
+// [[pi-consolidation]] #44). A line of the press's roster can hold the whole update back
+// (hosts/msa2/press/roster.nix, `holds.update`): part 1 then prepares one that moves nothing
+// while everything waits behind it. The entry says so by carrying the hand's reason
+// (`stands.prepared.by_hand`), and the wall says `held by hand` where it would say `nothing
+// to move`, which would be the wall telling of waiting updates that there are none. No hue
+// goes with it: a hold is a decision, and the tile's age is what turns it yellow.
+function pressByHand(prepared) {
+  return typeof prepared?.by_hand === "string" && prepared.by_hand !== "";
+}
+
 function pressMoves(prepared) {
+  if (pressByHand(prepared)) return "held by hand";
   const n = prepared?.moves;
   if (!Number.isInteger(n) || n < 0) return null;
   return n === 0 ? "nothing to move" : n === 1 ? "1 move" : `${n} moves`;
@@ -2683,6 +2696,7 @@ function pressMoves(prepared) {
 // The menu's line has room for both counts: ` · 12 moves, 4 held`. A hold is said only where
 // there is one, and never without the count it stands beside.
 function pressCounts(prepared) {
+  if (pressByHand(prepared)) return " · moves nothing, held by hand";
   const moves = pressMoves(prepared);
   if (moves == null) return "";
   const held = Number.isInteger(prepared.held) && prepared.held > 0 ? `, ${prepared.held} held` : "";

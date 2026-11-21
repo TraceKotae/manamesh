@@ -87,6 +87,7 @@ entry on the host feed, `press`, which the press's parts write
 | The entry says | The chip reads | Its note | Hue |
 |---|---|---|---|
 | an update is prepared | what it moves — `12 moves`, `1 move`, `nothing to move` — and how long ago the estate last went live; `prepared` alone for an update from before runs counted | `tap for the menu` | none |
+| an update is prepared that a hand holds whole | `held by hand`, and how long ago the estate last went live | `tap for the menu` | none |
 | what is prepared is what is live | `up to date` | `tap for the menu` | none |
 | nothing is prepared | `none prepared` | `tap for the menu` | none |
 | a part is in flight | `part 1 · kopia` — the part, and its headline or the station it stands at | `tap for the menu` | none |
@@ -104,6 +105,17 @@ entry on the host feed, `press`, which the press's parts write
   that carries no count — an update prepared before runs counted — is said as `prepared`:
   never as a number, and never as nothing. `check.py`'s scenes `chiprest`, `chipone`,
   `chipnothing` and `chipuncounted` hold the four, and `pressmenu` the menu's line.
+- **An update a hand holds is not a morning with nothing new** (Daniel, 2026-11-21,
+  [[pi-consolidation]] #44; ADR-0102's amendment of that day). A line of the press's roster
+  can hold the whole update back, with its reason: part 1 then prepares one that moves
+  nothing while everything waits behind it, and the entry carries the hand's reason as
+  `stands.prepared.by_hand`. The tile then reads `held by hand` where it would read `nothing
+  to move`, and the menu's line `the update prepared today 07:45 · moves nothing, held by
+  hand` — in no hue, since a hold is a decision; the tile's age turns it yellow as it does
+  for any reason. The reason itself is the roster's and the run's record's
+  ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «What a hand holds back»).
+  GitLab held by a hand is no word of its own here: it is one of the held pins the menu
+  counts. `check.py`'s scenes `chipbyhand` and `pressmenubyhand` hold the two readings.
 - **It ages out loud** (Daniel, 2026-08-23): once the estate has not gone live on an update
   for **7 days the age becomes the reading, in yellow** — `8d`, with what is prepared stepped
   down into the note — and after **14 it is red**. The red waits until the rebuilt press has
