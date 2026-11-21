@@ -8,8 +8,8 @@ below) — and one script, `quartz-publish`, that builds a content repo's `vault
 the site is served. A reader's browser asks the site for everything — nothing on a page comes from a
 third party.
 
-Since 2026-11-21 it builds all seven sites. Quartz v4's image, [`app/quartz-builder/`](../quartz-builder/README.md),
-builds none and leaves with [[quartz-v4-leaves]], the last session of [[quartz-v5]].
+It builds all seven sites, and it is the estate's one Quartz image: the image that built them with Quartz v4
+left with [[quartz-v4-leaves]], the last session of [[quartz-v5]].
 
 ## Which sites it builds
 
@@ -17,25 +17,24 @@ builds none and leaves with [[quartz-v4-leaves]], the last session of [[quartz-v
   `ci/recording-meetings.yml` names `quartz:ci` ([[quartz-v5-pilot]]); that template is included by
   meeting-minutes alone. It moved in the change after the one that loaded this image — a job that
   names something new in an image lands after the image, never with it.
-- **A repo of `ci/recording-pipeline.yml` that carries a `quartz.config.yaml`.** That template is
-  shared by the four vault repos — obsidianbuddy, manamesh-vault, research-de and avernus-dm-vault —
-  so it carries two publish jobs and the repo's own file decides which one runs: with a
-  `quartz.config.yaml` at its root the repo is built here (`publish`), without one by v4
-  (`publish-v4`). A repo moves in one commit — the YAML in, `quartz.config.ts` and
-  `quartz.layout.ts` out — and goes back with that commit's revert; no repo carries a switch that
-  outlives v4 ([[quartz-v5-vault-sites]]). All four moved on 2026-10-03, and the way back was fired
-  once, on manamesh-vault: its revert put the v4 site back word for word, and the move was made
-  again. Whether a repo carries the file:
-  `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/files/quartz.config.yaml?ref=main" | jq -r .file_path`.
+- **The four vault sites** — obsidianbuddy (`vault.manamesh.org/buddy/`), manamesh-vault (`/infra/`),
+  research-de (`/research-de/`) and avernus-dm-vault (`/avernus-dm/`), whose publish job is in
+  `ci/recording-pipeline.yml`, the template the four share. Each carries a `quartz.config.yaml` at its root,
+  a copy of [`quartz.config.vault.yaml`](quartz.config.vault.yaml) ("The vault sites' look", below). All
+  four moved on 2026-10-03, each in one commit — the YAML in, `quartz.config.ts` and `quartz.layout.ts`
+  out ([[quartz-v5-vault-sites]]).
+- **The two campaign wikis** — descent-into-avernus (`dndlog.manamesh.org/avernus/`) and pirate-campaign
+  (`/pirates/`), whose publish job is in `ci/recording-publish.yml`. Each carries a `quartz.config.yaml`, a
+  copy of [`quartz.config.campaign.yaml`](quartz.config.campaign.yaml) ("The campaign wikis' look",
+  below). Both moved on 2026-11-21, each in one commit: the YAML in, `quartz.config.ts` (and avernus's
+  `quartz-plugins/`) out, and the repo's `.gitignore` — which keeps out every file it does not name —
+  naming `quartz.config.yaml` where it named `quartz.config.ts` ([[quartz-v5-campaign-sites]]).
 
-- **A repo of `ci/recording-publish.yml` that carries a `quartz.config.yaml`** — the two campaign
-  wikis, descent-into-avernus (`dndlog.manamesh.org/avernus/`) and pirate-campaign (`/pirates/`). The
-  template carries the same two jobs, `publish` and `publish-v4`, decided the same way, and a campaign
-  repo's settings are a copy of [`quartz.config.campaign.yaml`](quartz.config.campaign.yaml) ("The
-  campaign wikis' look", below). Both moved on 2026-11-21, each in one commit: the YAML in,
-  `quartz.config.ts` (and avernus's `quartz-plugins/`) out, and the repo's `.gitignore` — which keeps
-  out every file it does not name — naming `quartz.config.yaml` where it named `quartz.config.ts`
-  ([[quartz-v5-campaign-sites]]). Reverting that commit puts a site back on v4.
+A repo's settings are its own `quartz.config.yaml`; one without the file is built on upstream's defaults
+with its title, as the meetings site is. Reverting a move commit no longer takes a site back anywhere: the
+publish refuses a repo that carries v4's settings, and the served site stays as it was ("How a site is
+published", step 1). Whether a repo carries the file:
+`glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/files/quartz.config.yaml?ref=main" | jq -r .file_path`.
 
 ## How a site is published
 
@@ -62,8 +61,9 @@ repo with no settings) set by the content repo's `.gitlab-ci.yml`. `quartz-publi
 4. adds the site's own fonts and libraries and points the pages at them (below);
 5. gives every old folder address a redirect page to its folder's page (`folder-redirects`, "Old
    addresses", below);
-6. runs three guards on what it built — `lfs-pointer-guard`, `analytics-guard` (shared with v4, whose
-   [README](../quartz-builder/README.md) describes them) and `outside-guard` — and only then
+6. runs three guards on what it built — `lfs-pointer-guard` (a file that is still a Git LFS pointer),
+   `analytics-guard` (an analytics loader in the site's script files) and `outside-guard` (an address
+   outside the site), each described in `image.nix` or its own file — and only then
    `rsync --delete`s the site into `/var/lib/sites/<SITE>/<SLUG>/`.
 
 Every refusal comes before the rsync, so the served site stays as it was. The job log is the
@@ -88,8 +88,8 @@ the estate owns, as a YAML document so the file's comments survive:
   the page would fall back to the reader's system font without a word. The image carries Quartz's
   own three: Schibsted Grotesk, Source Sans Pro and IBM Plex Mono;
 - **no analytics** — `configuration.analytics` is set to null whatever the settings say (Daniel,
-  2026-10-02: *"yes lets do it in settings - v5 proof."*). The same step is installed as
-  `quartz-no-analytics <tree>`, the name v4's switch has.
+  2026-10-02: *"yes lets do it in settings - v5 proof."*). The same switch is installed as a tool of its
+  own, `quartz-no-analytics <tree>`, which the publish runs after the settings step.
 
 ### The vault sites' look
 
@@ -557,3 +557,9 @@ the vault or campaign settings file, obsidianai's `note_links.py` or the test it
 
 No durable state: the image is a pure derivation, rebuildable from git. No Kopia source — a conscious
 skip, recorded here.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Related: [dnd-pipeline](../../docs/dnd-pipeline/README.md)
+<!-- graph:end -->

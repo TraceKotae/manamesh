@@ -5,9 +5,9 @@
 # daemon (app/gitlab-runner/compose.yaml mounts the socket, control plane only), the same
 # daemon every pod unit `docker load`s its store images into. So the rendezvous is one
 # oneshot unit: at every converge it makes sure the daemon holds each declared image under
-# the image's FIXED tag (app/dnd-worker/image.nix: `dnd-worker:ci`; app/quartz-builder/image.nix:
-# `quartz-builder:ci`; app/quartz/image.nix: `quartz:ci`; estate-lib's gate-image.nix:
-# `forge-gate:nix`, for edgewalk's jobs; app/gitlab-runner/gate-image.nix: `forge-gate:nixci-gate`),
+# the image's FIXED tag (app/dnd-worker/image.nix: `dnd-worker:ci`; app/quartz/image.nix:
+# `quartz:ci`; estate-lib's gate-image.nix: `forge-gate:nix`, for edgewalk's jobs;
+# app/gitlab-runner/gate-image.nix: `forge-gate:nixci-gate`),
 # and the pipeline templates name that tag with `pull_policy: never` — never pulled from
 # anywhere, a missing load fails the job by name. The tag is a moving pointer in the daemon;
 # the pin is the deployed generation; rollback is the previous generation's loader (its script

@@ -698,13 +698,9 @@
   # untouched since 2026-06-11) is unmanaged — delete by hand when sentiment runs out.
   manamesh.ciImages = [
     (import ../../app/dnd-worker/image.nix { inherit pkgs; })
-    # quartz-builder — the campaign sites' publish image ([[ci-image-quartz-builder]],
-    # 2026-09-03): Quartz at a pinned rev with its node_modules baked in, loaded as
-    # `quartz-builder:ci` for the publish jobs of ci/recording-{publish,pipeline,meetings}.yml.
-    (import ../../app/quartz-builder/image.nix { inherit pkgs; })
-    # quartz — Quartz v5's publish image beside v4's ([[quartz-v5-pilot]], 2026-10-02): the same
-    # mold, its own name, `quartz:ci`, for the publish jobs that have moved to v5; v4's leaves when
-    # the last site has ([[quartz-v4-leaves]]).
+    # quartz — the published sites' publish image ([[quartz-v5-pilot]], 2026-10-02): Quartz at a
+    # pinned rev with its node_modules baked in, loaded as `quartz:ci` for the publish jobs of
+    # ci/recording-{publish,pipeline,meetings}.yml.
     (import ../../app/quartz/image.nix { inherit pkgs; })
     # forge-gate — the gate's job image ([[edgewalk-nix-volume-seed]], 2026-10-30): estate-lib's recipe,
     # nixci's gate lanes run the same one, built here from this repo's nixpkgs and loaded as

@@ -1448,140 +1448,6 @@
             touch $out
           '';
 
-        # quartz-builder fixture ([[ci-image-quartz-builder]], ADR-0075): the publish image's
-        # FUNCTION probe — a two-page vault built with the image's own Quartz tree and node
-        # at a subpath baseUrl, inside the sandbox (no network), asserting the site it emits:
-        # the pages exist, links are relative, every absolute URL carries the subpath, and no
-        # emitted file references a root-absolute /static/ path. That last line is the check
-        # the July v5 cut lacked — v5's explorer and search fetch /static/contentIndex.json
-        # absolutely, which 404s under vault.manamesh.org/<slug> — so a Quartz move that
-        # regresses it fails HERE, before any content repo publishes. The stock config's
-        # CustomOgImages emitter is dropped for the fixture only: it fetches two Google fonts at
-        # build time, which the sandbox cannot do (the image header says what that means).
-        quartz-builder-fixture =
-          let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
-            image = import ./app/quartz-builder/image.nix { inherit pkgs; };
-          in assert nixpkgs.lib.assertMsg image.passthru.caDeclared
-            "quartz-builder: the image must ship cacert and declare SSL_CERT_FILE — the stock config's font fetch failed without them (2026-09-03)";
-          pkgs.runCommand "quartz-builder-fixture"
-            { nativeBuildInputs = [ image.passthru.nodejs pkgs.git pkgs.git-lfs ]; } ''
-            cp -a ${image.passthru.quartz}/opt/quartz ./quartz
-            chmod -R u+w quartz
-            mkdir vault
-            printf '# Fixture\n\nA note linking to [[Second]].\n' > vault/index.md
-            printf '# Second\n\nBack to [[index]].\n' > vault/Second.md
-            cd quartz
-            sed -i 's|baseUrl:.*|baseUrl: "vault.manamesh.org/fixture",|' quartz.config.ts
-            sed -i '/Plugin.CustomOgImages()/d' quartz.config.ts
-            cp quartz.config.ts ../stock.config.ts   # the stock settings — analytics ON (Plausible)
-            export HOME=$TMPDIR
-            fail() { echo "quartz-builder-fixture: $*" >&2; exit 1; }
-            noAnalytics=${image.passthru.noAnalytics}/bin/quartz-no-analytics
-            analyticsGuard=${image.passthru.analyticsGuard}/bin/analytics-guard
-
-            # The site below is built the way the publish jobs build one: the settings step
-            # first ([[meetings-site-analytics]]), then Quartz, then the guard on what came out.
-            # The stock settings switch Plausible on, so this is the meetings site's case — if
-            # the step stops working, the guard refuses the site HERE.
-            $noAnalytics .
-            node quartz/bootstrap-cli.mjs build -d ../vault -o public
-            $analyticsGuard public
-            test -s public/index.html && test -s public/Second.html && test -s public/static/contentIndex.json
-            grep -q 'href="./Second"' public/index.html
-            grep -q 'vault.manamesh.org/fixture/index.xml' public/index.html
-            if grep -rIl '"/static/' public; then
-              echo "quartz-builder-fixture: a root-absolute /static/ reference — this 404s under subpath serving" >&2
-              exit 1
-            fi
-
-            # The vault/ LFS pull ([[publish-lfs-pointers]]): the image's /etc/gitconfig must
-            # configure the LFS filter (without it `git lfs pull` fetches nothing and exits 0 —
-            # [[dnd-worker-lfs-filter]]), and an empty config must fail the same assertion.
-            export HOME=$TMPDIR
-            want='git config filter.lfs.process = "git-lfs filter-process"'
-            if ! GIT_CONFIG_SYSTEM=${image.passthru.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
-              echo "quartz-builder-fixture: the image's /etc/gitconfig does not configure the LFS filter — the vault/ pull would no-op with exit 0" >&2
-              exit 1
-            fi
-            if GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
-              echo "quartz-builder-fixture: an empty git config PASSED the LFS filter assertion — the check lost its teeth" >&2
-              exit 1
-            fi
-
-            # lfs-pointer-guard, every exit fired: the fixture site is clean (0); the same site
-            # with one pointer planted is refused (1); an empty directory is unread (2).
-            guard=${image.passthru.lfsPointerGuard}/bin/lfs-pointer-guard
-            $guard public
-            cp -a public planted
-            printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 123\n' 0 > planted/map.jpg
-            rc=0; $guard planted || rc=$?
-            [ "$rc" = 1 ] || { echo "quartz-builder-fixture: the guard answered $rc on a planted pointer, want 1" >&2; exit 1; }
-            mkdir empty
-            rc=0; $guard empty || rc=$?
-            [ "$rc" = 2 ] || { echo "quartz-builder-fixture: the guard answered $rc on an empty directory, want 2" >&2; exit 1; }
-
-            # No analytics ([[meetings-site-analytics]]), every exit fired. The site above went
-            # through the settings step and passed; these are the same build with one thing
-            # changed each time.
-            # 1. The stock settings with the step left out — what the meetings site was until
-            #    2026-10-02: refused, and the refusal names plausible.io.
-            cp ../stock.config.ts quartz.config.ts
-            node quartz/bootstrap-cli.mjs build -d ../vault -o ../site-stock
-            rc=0; $analyticsGuard ../site-stock 2> ../guard-stock.log || rc=$?
-            [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a stock-settings site, want 1"
-            grep -q 'plausible\.io' ../guard-stock.log || fail "the refusal of a stock-settings site does not name plausible.io: $(cat ../guard-stock.log)"
-
-            # 2. Every provider this tree's settings admit, each on a host of its own: the
-            #    guard sees each one. The list is read from the tree, so a provider upstream
-            #    adds fails here until analyticsMarkers (app/quartz-builder/image.nix) knows it.
-            providers=$(sed -n 's/^ *provider: "\([a-z0-9-]*\)".*/\1/p' quartz/cfg.ts | sort -u)
-            [ -n "$providers" ] || fail "no analytics provider read from quartz/cfg.ts — the provider walk has nothing to walk"
-            set_provider() {
-              cp ../stock.config.ts quartz.config.ts
-              printf 'config.configuration.analytics = { provider: "%s", host: "analytics-fixture.invalid", scriptSrc: "https://analytics-fixture.invalid/count.js", websiteId: "fixture", siteId: "1", tagId: "G-FIXTURE", apiKey: "fixture", projectId: "fixture" } as any\n' "$1" >> quartz.config.ts
-            }
-            for p in $providers; do
-              set_provider "$p"
-              node quartz/bootstrap-cli.mjs build -d ../vault -o "../site-$p" > "../build-$p.log" 2>&1 || { cat "../build-$p.log" >&2; fail "the build with provider $p failed"; }
-              rc=0; $analyticsGuard "../site-$p" 2> "../guard-$p.log" || rc=$?
-              [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a site built with provider $p, want 1 — analyticsMarkers has no line that sees it"
-              echo "provider $p: refused — $(sed -n 2p "../guard-$p.log")"
-            done
-            echo "analytics-guard refused all $(echo "$providers" | wc -w) providers: $(echo $providers)"
-
-            # 3. Whatever the settings say: a provider on a host of its own, then the settings
-            #    step. The built site carries neither a loader nor the host — and the same
-            #    settings WITHOUT the step do carry the host (site-matomo above), so the grep
-            #    that finds nothing here has been seen finding it.
-            grep -rq 'analytics-fixture\.invalid' ../site-matomo || fail "the matomo site does not carry its host — the control for the settings step cannot see"
-            set_provider matomo
-            $noAnalytics .
-            node quartz/bootstrap-cli.mjs build -d ../vault -o ../site-matomo-off
-            $analyticsGuard ../site-matomo-off
-            if grep -rl 'analytics-fixture\.invalid' ../site-matomo-off; then
-              fail "quartz-no-analytics ran and the built site still carries the provider's host"
-            fi
-
-            # 4. The two tools' own refusals. The settings step: no settings file, and a
-            #    settings file of a shape it does not know — exit 2, and nothing written.
-            mkdir ../no-settings
-            rc=0; $noAnalytics ../no-settings || rc=$?
-            [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on a tree with no settings file, want 2"
-            mkdir ../odd-settings
-            printf 'export default { configuration: {} }\n' > ../odd-settings/quartz.config.ts
-            cp ../odd-settings/quartz.config.ts ../odd-settings.before
-            rc=0; $noAnalytics ../odd-settings || rc=$?
-            [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on a settings file with no 'export default config', want 2"
-            cmp -s ../odd-settings.before ../odd-settings/quartz.config.ts || fail "quartz-no-analytics refused a settings file and changed it anyway"
-            #    The guard: a directory with no script file is unread, never clean.
-            rc=0; $analyticsGuard empty || rc=$?
-            [ "$rc" = 2 ] || fail "analytics-guard answered $rc on a directory with no script file, want 2"
-            rc=0; $analyticsGuard ../not-there || rc=$?
-            [ "$rc" = 2 ] || fail "analytics-guard answered $rc on a missing directory, want 2"
-            touch $out
-          '';
-
         # quartz fixture — Quartz v5's publish image (app/quartz, [[quartz-v5-pilot]]): the image's own
         # `quartz-publish`, the script every v5 publish job runs, on fixture repos in the sandbox (no
         # network), then the site it wrote opened in headless Chromium. It asserts what the jobs rely
@@ -1608,7 +1474,9 @@
         #      Quartz has taken into its core;
         #   5. the tools' own refusals: no settings file, a CDN host planted in a page, a library
         #      address the image does not carry, a directory with nothing to read; and each form the
-        #      settings can give Quartz's built-in fonts, read back as the settings step left it;
+        #      settings can give Quartz's built-in fonts, read back as the settings step left it; the
+        #      two guards the publish runs before its rsync, every answer of each; and the image's git
+        #      config, which the job's LFS pull needs;
         #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
         #      a site published with that file, and each difference it makes read back from the
         #      pages against the same vault on upstream's defaults — a BPMN diagram drawn and a folder
@@ -1637,7 +1505,7 @@
           in assert nixpkgs.lib.assertMsg p.caDeclared
             "app/quartz: the image must ship cacert and declare SSL_CERT_FILE — git-lfs and the OG-image font fetch use it";
           pkgs.runCommand "quartz-fixture"
-            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.folderRedirects p.outsideGuard p.analyticsGuard pkgs.python3 ]; } ''
+            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.folderRedirects p.outsideGuard p.analyticsGuard p.lfsPointerGuard pkgs.python3 ]; } ''
             export HOME=$TMPDIR
             # Chromium's one font of its own. The build sandbox has none, and Blink, laying out a page while one of its
             # web fonts loads, stands a font of its own in for it — with none at all it drops the web font's sources
@@ -1832,6 +1700,28 @@
             [ "$rc" = 2 ] || fail "outside-guard answered $rc on a directory with nothing to read, want 2"
             rc=0; outside-guard not-there /fixture || rc=$?
             [ "$rc" = 2 ] || fail "outside-guard answered $rc on a missing directory, want 2"
+            # The two guards the publish runs before every rsync, every answer: lfs-pointer-guard reads the
+            # published site clean (0), refuses it with a pointer planted (1, naming the file) and calls an empty
+            # directory unread (2); analytics-guard calls a directory with no script file, and a missing one,
+            # unread (2) — its refusals are step 3's.
+            rc=0; lfs-pointer-guard "$s" > lfs-clean.log 2>&1 || rc=$?
+            [ "$rc" = 0 ] || fail "lfs-pointer-guard answered $rc on the published site, want 0: $(cat lfs-clean.log)"
+            cp -r "$s" lfsplanted && printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 123\n' 0 > lfsplanted/maps/map-one.png
+            rc=0; lfs-pointer-guard lfsplanted 2> lfs-planted.log || rc=$?
+            [ "$rc" = 1 ] && grep -q 'maps/map-one\.png' lfs-planted.log || fail "lfs-pointer-guard answered $rc on a site with a pointer planted, want 1 naming it: $(cat lfs-planted.log)"
+            rc=0; lfs-pointer-guard empty || rc=$?
+            [ "$rc" = 2 ] || fail "lfs-pointer-guard answered $rc on an empty directory, want 2"
+            rc=0; analytics-guard empty || rc=$?
+            [ "$rc" = 2 ] || fail "analytics-guard answered $rc on a directory with no script file, want 2"
+            rc=0; analytics-guard not-there || rc=$?
+            [ "$rc" = 2 ] || fail "analytics-guard answered $rc on a missing directory, want 2"
+            # The image's /etc/gitconfig configures the LFS filter — without it the job's `git lfs pull` fetches
+            # nothing and exits 0 ([[dnd-worker-lfs-filter]]) — and an empty config fails the same read.
+            lfsenv() { PATH=${pkgs.gitMinimal}/bin:${pkgs.git-lfs}/bin:$PATH GIT_CONFIG_SYSTEM=$1 GIT_CONFIG_GLOBAL=/dev/null git lfs env; }
+            want='git config filter.lfs.process = "git-lfs filter-process"'
+            lfsenv ${p.etc}/etc/gitconfig | grep -qxF "$want" \
+              || fail "the image's /etc/gitconfig does not configure the LFS filter — the job's git lfs pull would fetch nothing and exit 0"
+            if lfsenv /dev/null | grep -qxF "$want"; then fail "an empty git config passed the LFS filter read — the check has lost its teeth"; fi
 
             # 6. The vault sites' look. Every vault repo carries a copy of quartz.config.vault.yaml as
             # its quartz.config.yaml; the fixture vault is published with THAT file, and each of its
@@ -2237,7 +2127,7 @@
         # script task in app/kestra-flows/ runs. Its effect is unobservable here — it
         # executes in a rootless podman inside a container on msa2 — so this asserts the
         # things the flows DEPEND ON and nothing would red until a tick failed: the CA
-        # store and fakeNss DECLARATIONS at eval (the quartz-builder idiom — a store image
+        # store and fakeNss DECLARATIONS at eval (app/quartz/image.nix's `caDeclared` idiom — a store image
         # ships neither for free; three flows do public HTTPS from inside the sandbox, and
         # the image file records what each of the two actually buys, measured on the real
         # sandbox rather than assumed), then, in the sandbox, that its own contents really

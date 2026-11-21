@@ -1,6 +1,6 @@
 ---
 consumes: [craig (files), nextcloud (files), whisper (local), gitlab (git), gitlab-runner (ci), dnd-worker (ci), obsidianai (git), dndlog (files), vault (files)]
-see-also: [quartz-builder]
+see-also: [quartz]
 adr: [0027, 0038]
 ---
 
@@ -54,11 +54,9 @@ composite-system case, `docs/README.md` "The estate graph").
    titled note, it runs untitled. Each lands in one commit with its job-file archived
    (ADR-0038; `app/obsidianai/README.md`).
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`, whose
-   job is chosen by the repo itself: one that carries a `quartz.config.yaml` is built by
-   Quartz v5 on the store-built `quartz:ci` image (`app/quartz/README.md` — the map
-   plugin in it), as both campaign repos are since 2026-11-21
-   ([[quartz-v5-campaign-sites]]); the template's v4 job, for a repo without one, runs for
-   none and leaves with [[quartz-v4-leaves]].
+   job builds the repo with Quartz v5 on the store-built `quartz:ci` image
+   (`app/quartz/README.md` — the map plugin in it) from the repo's own `quartz.config.yaml`,
+   as both campaign repos are since 2026-11-21 ([[quartz-v5-campaign-sites]]).
    It fetches `vault/`'s own LFS files (images, PDFs — never the recordings), switches
    analytics off whatever the repo's settings say, builds the vault, refuses to publish if
    an LFS pointer or an analytics loader is left in the built site, and rsyncs the site

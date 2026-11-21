@@ -87,7 +87,7 @@ land-enqueue:
 # (app/quartz/README.md) — meeting-minutes ships no settings, so the publish takes upstream's
 # defaults with a title from CAMPAIGN, owns the address, switches analytics off, serves the fonts
 # and libraries from the site, refuses any fault Quartz reports with exit 0, and rsyncs only a site
-# its three guards passed. The other two templates' publish jobs are still Quartz v4's.
+# its three guards passed.
 publish:
   stage: publish
   needs: []

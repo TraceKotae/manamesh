@@ -22,7 +22,7 @@ serialization note; the edgewalk lane since 2026-07-15, the nixci-gate lane sinc
   (below), and mount **`/var/lib/sites` rw** (the publish path; the dndlog/vault containers serve
   the same trees RO). Since 2026-09-03 the lane also admits `pull_policy: never`
   (`allowed_pull_policies` in `config.toml`) for the store-built tool images `dnd-worker:ci`
-  and `quartz-builder:ci` (the publish jobs' Quartz tree) that `hosts/msa2/ci-images.nix`
+  and `quartz:ci` (the publish jobs' Quartz tree) that `hosts/msa2/ci-images.nix`
   docker-loads onto msa2's daemon whenever a converge finds it without them ([[ci-tool-images-nix]],
   [[ci-image-quartz-builder]]): never pulled, a missing load fails the job by name.
 - **`edgewalk-ci` lane** (`tags: [edgewalk]`, PROJECT-scoped to edgewalk/edgewalk + locked,

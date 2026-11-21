@@ -1,12 +1,10 @@
 # app/quartz/image.nix — the published sites' Quartz v5 image as a nix build ([[quartz-v5-pilot]], ADR-0075
 # and its 2026-10-02 amendment). The front door is app/quartz/README.md.
 #
-# Beside v4's image (app/quartz-builder/, `quartz-builder:ci`) until the last of the seven sites has
-# moved ([[quartz-v5]]): hosts/msa2/ci-images.nix docker-loads both onto msa2's daemon at every
-# converge, each under its own fixed tag, and a site moves when its publish job names `quartz:ci`.
-# The name is the one this image keeps when v4 has left (Daniel, 2026-10-02: "quartz:ci is good").
-# It has a folder of its own because its vendored package.json and package-lock.json sit beside it,
-# and v4's recipe has a pair of its own.
+# It builds all seven sites: hosts/msa2/ci-images.nix docker-loads it onto msa2's daemon at every converge
+# under its fixed tag, and the publish jobs of ci/recording-{publish,pipeline,meetings}.yml name it as
+# `image: { name: quartz:ci, pull_policy: never }` (Daniel, 2026-10-02: "quartz:ci is good"). It has a folder
+# of its own because its vendored package.json and package-lock.json sit beside it.
 #
 # What it holds: Quartz v5's tree at ONE pinned commit with node_modules installed inside it, at
 # /opt/quartz, and the estate's own Quartz plugins in it — plugins/bpmn/ (BPMN diagrams, with the viewer
@@ -15,16 +13,39 @@
 # packages, and a site turns it on in its settings; slim node 22; the files Quartz's plugins would load
 # from a CDN (site-libs.nix); and the publish — `quartz-publish` (publish.sh), its settings step
 # (settings.mjs, also installed as `quartz-no-analytics`), `folder-redirects` (folder-redirects.mjs) and
-# three guards: `lfs-pointer-guard` and `analytics-guard`, shared with v4's image (they live in its
-# recipe until v4 leaves), and `outside-guard` (outside-guard.sh). A publish job is the LFS pull and one
-# line, `quartz-publish`; the gate's test runs the same script.
+# three guards: `lfs-pointer-guard` and `analytics-guard` (below) and `outside-guard` (outside-guard.sh).
+# A publish job is the LFS pull and one line, `quartz-publish`; the gate's test runs the same script.
 #
-# THE BUILD is v4's recipe (app/quartz-builder/image.nix, whose header says why each line), with one
-# difference, measured on 2026-10-02: patchelf's rewrite corrupts sharp 0.35.4's bundled
-# libvips-cpp.so.8.18.6, and the tree then dies with a segfault at `import('sharp')` — so
-# node_modules/@img is left as shipped (its files load under the store's node, and carry their own
-# $ORIGIN run paths) and autoPatchelf runs on everything else. checks.quartz-fixture builds a site with
-# this tree, which imports sharp, on every rebuild.
+# THE BUILD, and why each line (measured on 2026-09-03, when the publish image was first built here, and on
+# 2026-10-02 for v5):
+#   * ONE derivation: node_modules is installed INSIDE the tree by importNpmLock's npmConfigHook. A separate
+#     node_modules derivation copied in ships TWICE — autoPatchelf's run paths point back into the original
+#     store path (sharp's .node) and nix follows the reference.
+#   * The npm closure comes from package.json + package-lock.json VENDORED beside this file — the lockfile's
+#     own integrity hashes fetch each package, so there is no npmDepsHash to recompute on a move — and cmp'd
+#     against the source's in postPatch: a rev moved without the pair fails HERE, and the gate never imports
+#     from a derivation.
+#   * npm under the sandbox cannot tell which libc runs and installs BOTH the glibc and the musl variants of
+#     the native packages; the musl ones never load and autoPatchelf refuses them, so they go before fixup.
+#   * npm's hidden node_modules/.package-lock.json names every tarball by its store path — with it, every
+#     tarball ships in the image, the musl ones included. Removed.
+#   * sharp's prebuilt libvips is left as shipped: patchelf's rewrite corrupts sharp 0.35.4's bundled
+#     libvips-cpp.so.8.18.6, and the tree then dies with a segfault at `import('sharp')` — so node_modules/@img
+#     is not patched (its files load under the store's node, and carry their own $ORIGIN run paths) and
+#     autoPatchelf runs on everything else. checks.quartz-fixture builds a site with this tree, which imports
+#     sharp, on every rebuild.
+#   * Runtime node is nodejs-slim_22; full node is a build input only — its npm drags python in through a
+#     single patched shebang, which is why slim node comes FIRST in nativeBuildInputs (patchShebangs resolves
+#     `node` through PATH) and disallowedReferences is the tooth.
+#   * git, git-lfs and /etc/gitconfig's `[filter "lfs"]` block ([[publish-lfs-pointers]], 2026-09-24): the jobs
+#     check out with GIT_LFS_SKIP_SMUDGE=1 (an unguarded checkout smudges every historical recording) and pull
+#     vault/'s own LFS files through origin, the runner's job-token URL; without the block the pull fetches
+#     nothing and exits 0 ([[dnd-worker-lfs-filter]]). `lfs-pointer-guard` is the failure signal: the publish
+#     runs it on the built site before the rsync, so a pointer that survives any route fails the job and the
+#     served site stays as it was. checks.quartz-fixture asserts the gitconfig against git-lfs and fires the
+#     guard's every answer.
+#   * root: the publish job writes the root-owned /var/lib/sites mount. No Entrypoint (the runner supplies the
+#     command), no Healthcheck (nothing listens).
 #
 # THE VERSION RULE: Quartz is pinned to one commit and moved by hand, by decision (Daniel, 2026-11-21:
 # "lets pin quartz"; ADR-0075's amendment of that day; [[quartz-pinned]]). Three heads of its branch in
@@ -143,13 +164,109 @@ let
     ln -s ${leafletPlugin} $out/opt/quartz/plugins/leaflet
   '';
 
-  # Shared with v4's image, so the two publish paths refuse the same things by the same code: the
-  # LFS pointer guard, the analytics guard and its markers, and /etc (root, and the LFS filter for the
-  # job's `git lfs pull`). They move here when v4 leaves ([[quartz-v4-leaves]]).
-  v4 = (import ../quartz-builder/image.nix { inherit pkgs; }).passthru;
-  inherit (v4) lfsPointerGuard analyticsGuard etc;
+  # root only: the job runs as root and nothing else resolves a uid here. /etc/gitconfig is what
+  # `git lfs install --system` writes (header), plus safe.directory — parity with dnd-worker; the
+  # job runs as root on the helper-populated /builds, so git has no ownership to doubt today.
+  etc = pkgs.runCommand "quartz-etc" { } ''
+    mkdir -p $out/etc
+    printf 'root:x:0:0:root:/root:/bin/bash\n' > $out/etc/passwd
+    printf 'root:x:0:\n' > $out/etc/group
+    printf '[safe]\n\tdirectory = *\n[filter "lfs"]\n\tclean = git-lfs clean -- %%f\n\tsmudge = git-lfs smudge -- %%f\n\tprocess = git-lfs filter-process\n\trequired = true\n' > $out/etc/gitconfig
+  '';
 
-  # The settings step (settings.mjs), and the name the v4 image's analytics switch has.
+  # lfs-pointer-guard <dir>: exit 0 = no file under <dir> is a Git LFS pointer; 1 = some are
+  # (named); 2 = could not look (not a directory, empty, or grep failed) — never read as clean.
+  lfsPointerGuard = pkgs.writeShellApplication {
+    name = "lfs-pointer-guard";
+    runtimeInputs = [ pkgs.findutils pkgs.gnugrep pkgs.coreutils ];
+    text = ''
+      dir=''${1:?usage: lfs-pointer-guard <dir>}
+      if [ ! -d "$dir" ] || [ -z "$(find "$dir" -type f -print -quit)" ]; then
+        echo "lfs-pointer-guard: $dir is missing or empty — nothing read" >&2
+        exit 2
+      fi
+      rc=0
+      hits=$(grep -rlxF 'version https://git-lfs.github.com/spec/v1' "$dir") || rc=$?
+      case $rc in
+        0) echo "lfs-pointer-guard: $(printf '%s\n' "$hits" | wc -l) Git LFS pointer(s) under $dir, e.g.:" >&2
+           printf '%s\n' "$hits" | sed -n 1,5p >&2
+           exit 1 ;;
+        1) echo "lfs-pointer-guard: no Git LFS pointer among $(find "$dir" -type f | wc -l) files under $dir" ;;
+        *) echo "lfs-pointer-guard: grep failed (exit $rc) under $dir — nothing read" >&2
+           exit 2 ;;
+      esac
+    '';
+  };
+
+  # NO ANALYTICS ([[meetings-site-analytics]], 2026-10-02): Quartz's stock settings switch Plausible on, and the
+  # meetings site — the one repo with no settings of its own — made every reader's browser load plausible.io's
+  # script. No published site loads analytics, and two tools are how: `quartz-no-analytics` switches the setting
+  # off in the settings, in the settings and not in Quartz's code (Daniel, 2026-10-02: "lets do it in settings -
+  # v5 proof"), and `analytics-guard` reads the built site.
+  #
+  # What an analytics loader looks like in a built site. Quartz writes every provider's loader into the site's
+  # script files (static/scripts/, read 2026-10-02), and most providers take a host from the settings, so a
+  # list of hosts alone would miss them: each provider is named here by its default host AND by a string its
+  # loader carries on any host. checks.quartz-fixture builds one site per provider the tree's settings admit,
+  # each on a host of its own, and requires this list to catch every one — a provider upstream adds later
+  # fails the gate there until it has a line here.
+  analyticsMarkers = pkgs.writeText "analytics-markers" ''
+    plausible.io
+    /js/script.manual.js
+    googletagmanager.com
+    analytics.umami.is
+    data-website-id
+    gc.zgo.at
+    goatcounter
+    posthog
+    tinylytics
+    withcabin.com
+    /hello.js
+    clarity.ms
+    matomo.php
+    _vercel/insights
+    rybbit.io
+    data-site-id
+  '';
+
+  # analytics-guard <dir>: exit 0 = no script file under <dir> carries an analytics loader;
+  # 1 = some do (file and marker named); 2 = could not look (not a directory, no script file
+  # at all — a Quartz site always has two — or grep failed) — never read as clean. It reads
+  # script files only: a note that mentions plausible.io in its text is not a loader.
+  analyticsGuard = pkgs.writeShellApplication {
+    name = "analytics-guard";
+    runtimeInputs = [ pkgs.findutils pkgs.gnugrep pkgs.coreutils pkgs.gnused ];
+    text = ''
+      dir=''${1:?usage: analytics-guard <dir>}
+      if [ ! -d "$dir" ]; then
+        echo "analytics-guard: $dir is not a directory — nothing read" >&2
+        exit 2
+      fi
+      rc=0
+      n=$(find "$dir" -type f \( -name '*.js' -o -name '*.mjs' \) | wc -l) || rc=$?
+      if [ "$rc" != 0 ]; then
+        echo "analytics-guard: could not list $dir (exit $rc) — nothing read" >&2
+        exit 2
+      fi
+      if [ "$n" = 0 ]; then
+        echo "analytics-guard: no script file under $dir — nothing read" >&2
+        exit 2
+      fi
+      rc=0
+      hits=$(grep -rHoF -f ${analyticsMarkers} --include='*.js' --include='*.mjs' -- "$dir") || rc=$?
+      case $rc in
+        0) echo "analytics-guard: an analytics loader in the built site under $dir (file:marker):" >&2
+           printf '%s\n' "$hits" | sort -u | sed -n 1,10p >&2
+           exit 1 ;;
+        1) echo "analytics-guard: no analytics loader in $n script file(s) under $dir" ;;
+        *) echo "analytics-guard: grep failed (exit $rc) under $dir — nothing read" >&2
+           exit 2 ;;
+      esac
+    '';
+  };
+
+  # The settings step (settings.mjs), and its analytics switch as a tool of its own, which the publish runs
+  # after it (NO ANALYTICS, above).
   quartzSettings = pkgs.writeShellApplication {
     name = "quartz-settings";
     runtimeInputs = [ nodejs ];

@@ -136,32 +136,22 @@ finalize:
   script:
     - python -m app.cli finalize
 
-# publish — the MAIN-branch jobs (P4.4): a push to main that touches vault/** or the repo's
+# publish — the MAIN-branch job (P4.4): a push to main that touches vault/** or the repo's
 # Quartz settings rebuilds the site and writes it STRAIGHT into the served webroot
 # (/var/lib/sites/$SITE/$SLUG/ — the pipeline lane's rw mount; the dndlog/vault containers
 # serve it RO, so publishing restarts NOTHING).
 #
-# WHICH Quartz builds a repo is read off the repo itself ([[quartz-v5-vault-sites]]; Daniel,
-# 2026-10-03, to the repo's own settings file deciding instead of a variable each repo sets:
-# "agree."): a repo that carries `quartz.config.yaml` is built by Quartz v5 (`publish`), one
-# that does not is still built by v4 (`publish-v4`). So a repo moves in ONE
-# commit — the YAML in, v4's quartz.config.ts / quartz.layout.ts out — and goes back with that
-# commit's revert, and no repo carries a switch that outlives v4. `rules:exists` on a job is
-# answered from the repo the pipeline runs in, never from this template's own repo. `publish-v4`
-# and both `exists` lines leave when the last repo has moved ([[quartz-v4-leaves]]).
-
-# Quartz v5 — the store-built `quartz:ci` image (app/quartz/image.nix) and its one script,
-# `quartz-publish` (app/quartz/README.md): the repo's quartz.config.yaml laid over the image's
-# tree, the address owned by the publish, analytics off, the fonts and libraries served by the
-# site, every fault Quartz reports with exit 0 refused, and the rsync only after its three guards.
+# The store-built `quartz:ci` image (app/quartz/image.nix) and its one script, `quartz-publish`
+# (app/quartz/README.md): the repo's quartz.config.yaml laid over the image's tree — a copy of
+# app/quartz/quartz.config.vault.yaml with the repo's own title, colours and footer link — the
+# address owned by the publish, analytics off, the fonts and libraries served by the site, every
+# fault Quartz reports with exit 0 refused, and the rsync only after its three guards.
 publish:
   stage: publish
   needs: []
   tags: [pipeline]
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
-      exists:
-        - quartz.config.yaml
       changes:
         paths:
           - vault/**/*
@@ -177,60 +167,3 @@ publish:
     # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).
     - git lfs pull --include="vault/**"
     - quartz-publish
-
-# Quartz v4 — a repo that has not moved yet. Builds the repo's vault/ with the BAKED Quartz
-# tree of the store-built quartz-builder image (app/quartz-builder/image.nix — Quartz's version
-# lives there; nothing is cloned or npm-installed at publish time since 2026-09-03). Per-repo
-# theming: the repo's own quartz.config.ts / quartz.layout.ts / quartz-plugins/ overlay the
-# clone when present (stock config + a title from CAMPAIGN otherwise); the pipeline OWNS
-# deployment addressing by sed-ing baseUrl to $SITE-host/$SLUG, because the repo configs carry
-# historical values (tailscale-era hardcodes, env shims). It also switches analytics off in the
-# settings, whatever the repo's own say, and refuses a built site whose script files carry a
-# loader ([[meetings-site-analytics]], app/quartz-builder/README.md).
-publish-v4:
-  stage: publish
-  needs: []
-  tags: [pipeline]
-  rules:
-    - exists:
-        - quartz.config.yaml
-      when: never   # the repo has moved: `publish` above builds it
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - vault/**/*
-          - quartz.config.ts
-          - quartz.layout.ts
-          - quartz-plugins/**/*
-  image:
-    name: quartz-builder:ci   # loaded: app/quartz-builder/image.nix — docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
-    pull_policy: never        # never pulled from anywhere — a missing load fails the job by name
-  timeout: 1h
-  variables:
-    GIT_LFS_SKIP_SMUDGE: "1"   # the checkout stays pointer-only: recordings are never smudged
-  script:
-    # vault/'s own LFS files (images, PDFs), and nothing else — --include keeps recordings/ out
-    # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).
-    - git lfs pull --include="vault/**"
-    - case "$SITE" in dndlog) HOST=dndlog.manamesh.org;; vault) HOST=vault.manamesh.org;; *) echo "unknown SITE '$SITE'" >&2; exit 1;; esac
-    - cp -aL /opt/quartz /tmp/quartz   # the baked tree (Quartz + node_modules), dereferenced — Quartz writes its transpile cache beside its own files
-    - 'if [ -f quartz.config.ts ]; then cp quartz.config.ts /tmp/quartz/quartz.config.ts; else sed -i "s|pageTitle:.*|pageTitle: \"$CAMPAIGN\",|" /tmp/quartz/quartz.config.ts; fi'
-    - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
-    # Repo plugins are TRANSFORMER plugins written to live INSIDE the quartz
-    # tree (their relative imports — ../../types, ../../../util/resources —
-    # prove it: the old setup vendored them into its quartz submodule). Land
-    # them at quartz/plugins/transformers/ and barrel-export, so configs can
-    # keep the stock `import * as Plugin from "./quartz/plugins"` shape
-    # (avernus: Plugin.ObsidianLeaflet()).
-    - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
-    - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
-    # No published site loads analytics, whatever the repo's settings say: one line appended to the
-    # settings sets it to null after everything above ([[meetings-site-analytics]]; the stock
-    # settings switch Plausible on). A settings file of a shape the tool does not know fails HERE.
-    - quartz-no-analytics /tmp/quartz
-    - cd /tmp/quartz && node quartz/bootstrap-cli.mjs build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
-    - lfs-pointer-guard /tmp/quartz/public   # a pointer that survived fails HERE, before the served site is touched
-    - analytics-guard /tmp/quartz/public     # so does an analytics loader in the site's script files
-    - mkdir -p "/var/lib/sites/$SITE/$SLUG"
-    - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
-    - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"

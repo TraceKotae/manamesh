@@ -318,7 +318,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the recipes: a name tag re-resolved, `3.12-alpine`, or the highest full match of a shape,
   `*.*.*` on the gate's `nixos/nix`), `# lockstep: <recipe>` (a recipe's literal copy —
   the gate's kestra and authentik jobs — moved with the recipe), `# loaded: <recipe>` (a store-built
-  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci`, `quartz:ci`, and the
+  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz:ci`, and the
   Kestra flows' `localhost/kestra-task:exec` — moves with nixpkgs, never here),
   `# held: <reason>` (a digest a NAMED mechanism limit stops from moving — never resolved,
   but named HELD with its reason in every receipt so the gap stays visible). **No line
@@ -408,9 +408,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   as a derivation by the forge — a digest whose prefetch hash does not build cannot merge —
   and lands under the ladder like every other pin: backups first, then the reboot waves.
 - **Source pins move too, since 2026-09-04** ([[craig-upstream-on-press]], session 33 — the
-  fifth resolver, `resolve_sources`). Two images are compiled from somebody else's SOURCE at
-  a pinned rev: quartz-builder (Quartz v4) and quartz (Quartz v5, `app/quartz/`, from
-  2026-10-02 until its pin of 2026-11-21 — moved by hand since, the list at the top) — craig
+  fifth resolver, `resolve_sources`). Quartz's image is compiled from somebody else's SOURCE at
+  a pinned rev (`app/quartz/`, moved by the press from 2026-10-02 until its pin of 2026-11-21 —
+  by hand since, the list at the top — as v4's recipe was until it left, [[quartz-v4-leaves]]) — craig
   was the first, its upstream tree and its fdkaac helper, until Craig v3 took upstream's own
   image ([[craig-v3-hop]]) — and so, since 2026-10-26, are the agent
   box's two BPMN tools, bpmn.io's linter and layout command (`app/obsidianai-box/bpmn/`,
@@ -432,13 +432,13 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `package-lock.json` at the tag (tags: bpmnlint on its major's line `v12.*.*`, bpmn-js on its
   `v18.*.*`, bpmn-auto-layout on the 2.0.0 pre-releases that alone carry its command,
   `v2.0.0-alpha.*`). What rides along in the same write: `yarnHashAttr` recomputed from the
-  `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz-builder's, the BPMN
+  `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (the BPMN
   tools' and the BPMN viewer's vendored
   `package.json`/`package-lock.json`, whose builds refuse to differ from the rev's) — npm's lock
   moves this way when its upstream keeps one in git, and a file from npm alone has no route yet
   ([[press-npm-pins]]). A `successorRef` is reported in every receipt and NEVER taken — craig's
-  `master` (v3 since 2026-08-30) was one until Craig v3 ([[craig-v3-hop]]), and quartz-builder's
-  `v5` is a migration with its own sessions — v5 has its own recipe, which the sites move to one by one ([[quartz-v5]]).
+  `master` (v3 since 2026-08-30) was one until Craig v3 ([[craig-v3-hop]]), and Quartz v4's `v5`
+  until v4's recipe left ([[quartz-v4-leaves]]) — v5 had a recipe of its own, which the sites moved to one by one ([[quartz-v5]]).
   A `tags:` successor that no tag matches yet reads `not published yet`, without the ⚠: the
   tag list was read, and nobody has published one — bpmn-auto-layout's final 2.0.0 until it is
   out (2026-10-26). **A `tags:` route's version is the shape's numbers alone** — the press writes
@@ -994,7 +994,7 @@ What does **not** move is everything the code is built *on*.
       tag existed on 2026-09-03; the first real hop is recorded in that task when it lands.
 - [x] **quartz-builder** — **SETTLED 2026-09-03 by the nix build**
       ([[ci-image-quartz-builder]]): the Dockerfile, its CI lane and the parked v5 template are
-      gone; the image is `app/quartz-builder/image.nix` — Quartz at a pinned `rev` + `hash`
+      gone; the image was `app/quartz-builder/image.nix` — Quartz at a pinned `rev` + `hash`
       with `trackedBranch = "v4"` beside them (the press moves the rev to the v4 branch head
       once session 33's git-rev class lands; the vendored `package-lock.json` moves with it),
       node from the package set. The three publish templates' in-job `git clone -b v4.5.2` +
@@ -1002,7 +1002,8 @@ What does **not** move is everything the code is built *on*.
       2026-10-02 the next major builds beside it in its own recipe — `app/quartz/image.nix`,
       `quartz:ci`, which tracked `branch:v5` until its pin of 2026-11-21 (moved by hand since,
       the list at the top) — and the sites moved to it one group at a time, the last two on
-      2026-11-21 ([[quartz-v5]]); this box closes when v4 leaves ([[quartz-v4-leaves]]).
+      2026-11-21 ([[quartz-v5]]); v4's recipe left after them, and this box closed with it
+      ([[quartz-v4-leaves]]).
 - [x] **the Python app pins** — **SETTLED 2026-09-05, the box migrated itself away.**
       Its own check command now returns exactly ONE file, `app/dnd-worker/app/requirements.txt`,
       and that one is not a pin: `app/dnd-worker/image.nix` deliberately does not ship it
@@ -1053,8 +1054,9 @@ chore that follows in session 25.
       the image-line walk (§Vendor recipes). Was 2026-06-11's digest; the tag had moved
       2026-08-16 and again to 3.12.14 by the close.
 - [x] **~~`node:22-bookworm`~~ — `ci/recording-{pipeline,publish,meetings}.yml` — CLOSED
-      2026-09-03**: the three publish jobs run on the store-built `quartz-builder:ci`
-      ([[ci-image-quartz-builder]]), `# loaded:` on the line; the pin left with the lane.
+      2026-09-03**: the three publish jobs run on a store-built image — `quartz-builder:ci` then
+      ([[ci-image-quartz-builder]]), `quartz:ci` since [[quartz-v5]] — `# loaded:` on the line; the pin
+      left with the lane.
 - [x] **~~`alpine:3.21`~~ — `app/exit/.gitlab-ci.yml` — CLOSED 2026-08-30**: the lane died with
       exit's lane-1 migration ([[service-shape-migrate-exit]]); it was three minors behind its own
       product and was deleted rather than fixed. *Check:* `ls app/exit/.gitlab-ci.yml` → nothing.
