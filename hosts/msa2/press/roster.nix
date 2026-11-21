@@ -115,9 +115,16 @@
   # — and counts GitLab's hold among the held pins. An input has no hold of its own (Daniel,
   # 2026-11-16); a recipe is held by dropping its `trackedTag`, an image line by `# held:
   # <reason>` (update-guide.md).
+  #
+  # GITLAB IS HELD since 2026-11-21 (Daniel: landed and left standing; [[pi-consolidation]]
+  # #44). The rebuilt press's first run takes GitLab's hop as its last step, by itself
+  # (ADR-0102, decision 10), and the day the press can read the forge's pin
+  # ([[forgebee-in-the-press]]) the rules stop holding GitLab themselves: this line then
+  # keeps the hop out of every morning's update until that step takes the line out again —
+  # a merge that sets it back to `null` ([[press-after-the-pis]]).
   holds = {
     update = null;
-    gitlab = null;
+    gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 
   # The repos part 1 reads, each at `main`: the branch a merge lands on, and the one part 2 will

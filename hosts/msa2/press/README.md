@@ -1153,6 +1153,11 @@ The program itself:
   do ([[forgebee-in-the-press]]), and the runner has nothing to pair with. That hold is
   the rules' own and goes the day they can read the pin; a hand's hold of GitLab is a line
   of the roster and stays until a merge takes it out («What a hand holds back», below).
+  **A hand holds GitLab since 2026-11-21** (Daniel: landed and left standing): the record
+  says of `gitlab` and `runner` `held by hand — GitLab's hop is a step of its own in the
+  rebuilt press's first run (ADR-0102, decision 10)`, the picker is not asked, and the
+  hold stands until the first run's GitLab step takes the roster's line out
+  ([[press-after-the-pis]]).
 - **One pin in two repos is one pin** — `same` in the plan, this program's one rule of
   its own (Daniel, 2026-11-16: one sidecar pin estate-wide). wallbee's Gatus pod runs the
   sidecar manamesh's pods run, as a recipe in wallbee's repo that nothing moved. After the
@@ -1239,7 +1244,7 @@ Part 1 moves whatever it finds. Two things a hand can hold back, each by **one l
 
     holds = {
       update = null;   # or "why nothing moves"
-      gitlab = null;   # or "why GitLab stays where it is"
+      gitlab = null;   # or "why GitLab stays where it is" — it holds one since 2026-11-21
     };
 
 A merge of the line is the whole change, as the schedule's is. msa2 renders the roster

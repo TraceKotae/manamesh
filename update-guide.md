@@ -122,7 +122,11 @@ Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
 2026-11-13 that read raises a named hold instead, holding the **whole** GitLab hop so msa2's half
 never moves without the forge's; forgepi's sibling entry, its `5.5-forgepi` station and its
 `update-press` token left the press that day ([[pi-round-retired]]; Daniel). No press runs before
-then (Daniel, 2026-11-09).
+then (Daniel, 2026-11-09). **Since 2026-11-21 a hand holds GitLab as well** — `holds.gitlab` in
+the press's roster, both instances and both runners (Daniel; [[press-holds-by-hand]]): the
+rebuilt press's first run takes GitLab's hop as a step of its own, last (ADR-0102, decision 10),
+and that step is the merge that takes the line out. Until then nothing moves GitLab, whatever
+the rules can read.
 Since 2026-08-21 their pins live as **pullImage
 recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
 `app/forge/image.nix` in `manamesh/forgepi` until it retired (the forge's own pin is
