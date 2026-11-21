@@ -369,12 +369,21 @@ of its own, `hue`, with probepi its one router and masquerade on, as #1 has it f
 `groups.tf`, `policies.tf`), over #5's relay like every path to probepi. 80 answers on the bridge and stays
 shut, since its API v1 over plain HTTP carries the app's key in the URL, and so does udp/2100, Hue Sync's
 Entertainment API. The bridge's certificate names its ID, never its address, so a routed address changes
-nothing for TLS. **There is no other way to the bridge:** the phones at home are on the guest network,
-which reaches nothing on 31, and Philips has turned the Hue's cloud control off (Daniel, 2026-11-21) — so
-while probepi is dark, or NetBird is off on a phone, the app reaches no bridge. **No failure signal of its
-own** (*"5. No alert"*): `hosts_probepi` reds when the box is down, as for the printers. **probepi needs no
-change:** NetBird writes the accept and the masquerade into its own table. Its README, its runbook and the
-comment over its forwarding still name the printers alone, at Daniel's word (*"we will leave probepi alone
-with the readme wrong until then"*), until probepi's next change carries them and spares the box a trial
-reboot of their own ([[probepi-docs-hue]]). Rejected: a fourth resource in `printers` — the same reach,
-but the network's name would stop being true. Task: [[lan-hue-phones]].)*
+nothing for TLS. **Hue's cloud is the other way:** the phones at home are on the guest network,
+which reaches nothing on 31, and the app takes Philips' cloud while the route is down — it switched the
+lights with NetBird off, and on mobile data with Wi-Fi and Bluetooth off (Daniel, 2026-11-21), where the
+session had first written, on Daniel's note, that the cloud was gone. **No failure signal of its own**
+(*"5. No alert"*): the app falls back to the cloud by itself, and `hosts_probepi` reds when the box is
+down, as for the printers. **probepi needs no change:** NetBird writes the accept and the masquerade into
+its own table; probepi's docs, which name the printers alone, stay as they are (*"we will leave probepi
+alone with the readme wrong until then"*) and are true again once the route leaves. Rejected: a fourth
+resource in `printers` — the same reach, but the network's name would stop being true. **Landed
+2026-11-21** as manamesh !1778 (`816fbecb`; forgebee's reconcile wrote the six objects at 18:41:13Z, every
+other object unchanged in the full dumps before and after). **Fired:** Daniel's phone reached the bridge's
+443 through probepi, its connections read in probepi's connection table; `http://` to the bridge, which
+answers 80 on 31, was refused at probepi; Robin's phone stands in probepi's accept beside Daniel's, and
+NixMain, outside `acc_hue`, holds no route. Not told apart: whether the app on mobile data with NetBird on
+went through probepi or the cloud. **It goes with the bridge's move:** Daniel's target since the same day
+is the bridge on the internet and nothing local (*"the hue should now have just the minimum reach it needs
+locally - which should be none"*) — it moves alone onto network 35, and this route is removed with the
+move (*"T1 remove it with the move in 27"*), [[hue-internet-only]]. Task: [[lan-hue-phones]].)*

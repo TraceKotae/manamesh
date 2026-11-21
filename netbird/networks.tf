@@ -112,9 +112,9 @@ resource "netbird_network_resource" "plug_estate" {
 # acc_hue_tcp (policies.tf) — tcp/443 alone. Nothing else on 31 is routed. The ⚠ above holds for res_hue.
 #
 #   * masquerade = true — 31 knows no way back to the mesh, so the bridge sees probepi's own address.
-#   * peer, not peer_groups — one router; while probepi is dark the phones reach no bridge at all, for
-#     Philips has turned the Hue's cloud control off (Daniel, 2026-11-21), and nothing pages for it but
-#     probepi's own row (*"5. No alert"*).
+#   * peer, not peer_groups — one router; while probepi is dark the app takes Hue's cloud, which answers
+#     too (measured 2026-11-21), and nothing pages for it but probepi's own row (*"5. No alert"*).
+#   * This network leaves when the bridge moves alone onto network 35 ([[hue-internet-only]], Daniel).
 
 resource "netbird_network" "hue" {
   name        = "hue"

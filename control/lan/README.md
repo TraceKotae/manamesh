@@ -318,9 +318,13 @@ reach it through probepi on tcp/443 alone — the `hue` network in `netbird/netw
 answers HTTPS on 443 and plain HTTP on 80 (2026-11-06, and again 2026-11-21); through probepi 80 stays
 shut, since the bridge's API v1 carries the app's key in the URL there, and so does Hue Sync's udp/2100.
 Its certificate names the bridge's ID (`CN=ecb5fafffea931bf`, under `O=Philips Hue, CN=root-bridge`),
-never its address. There is no other way to it: the phones at home are on the guest network, which
-reaches nothing on 31, and Philips has turned the Hue's cloud control off (Daniel, 2026-11-21), so while
-probepi is dark the app finds no bridge. Hue's own lookup, `https://discovery.meethue.com/`, names the
+never its address. Philips' cloud is the app's other way, and the one it takes while the route is down: the app
+switched the lights with NetBird off, and on mobile data with Wi-Fi and Bluetooth off (Daniel,
+2026-11-21). The bridge takes its firmware over the internet alone, a release every few weeks —
+`swversion` 1978545030 on 2026-11-06, 1978688000 (Philips' release of 2026-11-12) on 2026-11-21 — and
+Philips' release notes name no way to update it offline, nor a setting that turns its cloud off. Daniel's
+target since 2026-11-21 is the bridge on the internet and nothing local: [[hue-internet-only]] moves it
+alone onto 35 and removes the route. Hue's own lookup, `https://discovery.meethue.com/`, names the
 bridge's address to an asker from the house's public address — `192.168.31.2` (2026-11-06).
 
 ## Changing it
