@@ -67,7 +67,8 @@ default that calls out off.
 The apps bind every interface whatever the container says (upstream's launcher pins `HOST`), so
 in the pod's one netns kitchen, ferret and the streamer listen on the mesh interface too —
 reachable only where a policy allows, and none does. Postgres, Redis and the bot's control API
-bind loopback.
+bind loopback. Probed on 2026-11-21 from NixMain, which reaches craig's :443, and from nas: nothing
+but :443 answers on craig's mesh address.
 
 ## How the image moves
 
@@ -78,7 +79,9 @@ attestation. Whether the press follows the image by digest or it moves by hand i
 2026-11-21: *"lets keep it open. tbd."* — [[craig-image-updates]]); until then nothing moves it.
 A move is the recipe's TO BUMP BY HAND block, read against what upstream changed between the
 two builds — `master` changed its own settings twice in November 2026, and an image that pulls
-fine can carry such a change into a pod that does not start. Three of upstream's internals are
+fine can carry such a change into a pod that does not start. A moved pin is also a new image to
+load at the next start, inside the pod unit's 300 s: the first start on v3 (2026-11-21) took 24 s,
+16 of them loading the image. Three of upstream's internals are
 leaned on here, and the block names their files: kitchen's job API (the exporter), the bot's
 control API (its health check) and how kitchen names a track (the D&D worker). Upstream
 documents none of them and promises nothing; each has kept its shape since at least April 2025
@@ -215,8 +218,15 @@ revert of that landing brings them back with v2.
   that is **stopped** (docker runs no check then; a crash loop reads `restarting` and reds), a
   red while `hosts_msa2` is already red for something else (no new page), and a shard that says
   ready while Discord sends it nothing. `checks.craig-bot-health` fires every verdict in the
-  build (`bot-health-check.nix`, `tools/bot_health_test.py`). Logs: `journalctl
+  build (`bot-health-check.nix`, `tools/bot_health_test.py`), and it was fired once on the live
+  bot (2026-11-21): the shard's process frozen with `kill -STOP` read unhealthy 94 s later as
+  `control API unread: TimeoutError` — upstream's ask of a shard waits 5 s, the check's own limit,
+  so a frozen shard reads as an API that does not answer — and `hosts_msa2` named it; thawed, the
+  shard resumed its Discord session within a second and read healthy 32 s later. Logs: `journalctl
   CONTAINER_NAME=craig-bot` (and `craig-kitchen`, `craig-ferret`, …).
+- A burst of `Packet was dropped due to it being an empty packet` at debug in the bot's log, when a
+  speaker starts talking, is no fault: the first v3 recording had 53 in its first second of speech,
+  none after, and its track came out whole.
 - A pod stop mid-recording: tini hands the bot the SIGTERM (`init: true`); upstream gives the
   bot 90 s to close a recording, and the estate's stop leash is 120 s (`modules/service-pod.nix`).
   Cooks abort and the exporter asks again on its next sweep.
