@@ -85,7 +85,7 @@ holds to one commit with the rest ([ADR-0096](docs/adr/0096-estate-lib-shared-co
 
 | Host | Role |
 |------|------|
-| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab; carries the estate's GPU, a Radeon AI PRO R9700 over OCuLink ([ADR-0082](docs/adr/0082-msa2-discrete-gpu-oculink.md); operating knowledge and rules in [`hosts/msa2/dgpu.md`](hosts/msa2/dgpu.md)); the one box on nixpkgs' newest kernel line, the others on their default or their vendor's ([ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md)) |
+| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab; carries the estate's GPU, a Radeon AI PRO R9700 over OCuLink ([ADR-0082](docs/adr/0082-msa2-discrete-gpu-oculink.md); operating knowledge and rules in [`hosts/msa2/dgpu.md`](hosts/msa2/dgpu.md)); the one box on nixpkgs' newest kernel line, every other box on its default ([ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md)) |
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; always on — its scheduled wake was removed on 2026-08-18 (`hosts/kopia/configuration.nix`) |
 | **wallpi** (own repo: `architecture/wallpi`) | Pi 5 kiosk that drove the wall display (ADR-0062) until 2026-11-11, when the wall's panel moved to wallbee and stayed (Daniel); retired on 2026-11-13 — powered off since 2026-11-11 and unplugged, off the mesh, read by no watcher and built by nothing, its repo archived; its drive wiped and read back empty on 2026-11-15 ([[pi-consolidation]] #3, #22) |

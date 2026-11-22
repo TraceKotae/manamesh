@@ -518,17 +518,19 @@ resume tail is still active (one change in flight).
 
 **Which kernel each box runs is [ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md).** msa2 runs
 nixpkgs' newest line (`linuxPackages_latest`), and a press can carry a new line to it a day or two after
-its release. nas, kopia, nixci and probepi run nixpkgs' default; the Pi 5s ran their vendor's `main`
+its release. nas, kopia, nixci, forgebee, wallbee and probepi run nixpkgs' default (forgebee and wallbee
+named on it 2026-11-22, ADR-0097's amendment of that day); the Pi 5s ran their vendor's `main`
 until the last of them, buildpi, retired on 2026-11-13 ([[pi-consolidation]] #8). A press
-moves all of these with no hand. nixci is
-not a wave of the press's ladder: it boots an installed kernel by itself, with one try at it, at the
-first self-update tick after its landing that finds no container running, and `reboot_nixci` says when
-it could not (ADR-0097's amendment; `modules/kernel-reboot.nix` and the README in nixci's repo).
+moves all of these with no hand. nixci also boots an installed kernel by itself, with one try at it,
+at the first self-update tick after a landing outside a press that finds no container running, and
+`reboot_nixci` says when it could not (ADR-0097's amendment; `modules/kernel-reboot.nix` and the README
+in nixci's repo); in a press its own unit gives the press's reboot the same one try (ADR-0101's
+amendment).
 
 The standing posture: **manual kernel bumps do not happen.** probepi (mainline)
 got kernel moves with every nixpkgs press until round 2 left on 2026-11-13 — it takes none until
 the rebuilt press takes it in — and runs the old kernel until a reboot;
-the vendor Pis' kernels sit at the pinned vendor input until the automation lands.
+the vendor Pis' kernels sat at the pinned vendor input until they retired.
 Both lags are EXPECTED and must become visible, not silent — the queued tree:
 [[pi-kernel-lag-visibility]] (booted≠current on the hub, display-only) →
 [[pi-tryboot-fallback]] (firmware A/B; a failed boot self-reverts) →

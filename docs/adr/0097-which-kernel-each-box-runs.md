@@ -6,9 +6,12 @@
   on their vendor's `main` for now, the question left open for his own research — *"A right now - i
   want to spend more time researching here"*.
 - Date: 2026-11-01
-- Amended: 2026-11-01 — nixci boots the kernel it has installed, with one try at it (below)
+- Amended: 2026-11-01 — nixci boots the kernel it has installed, with one try at it (below);
+  2026-11-05 — a freeze resets msa2 too (below); 2026-11-22 — the boxes that remain: forgebee and
+  wallbee on their default, msa2 stays on the newest line (below)
 - Amended by: [0099](0099-pi5s-leave-their-vendor.md) (2026-11-07) — decision 3: the Pi 5s leave their
-  vendor for nixpkgs' newest line, booted from their NVMe by a loader of the estate's
+  vendor for nixpkgs' newest line, booted from their NVMe by a loader of the estate's; not carried out,
+  the Pi 5s retired instead
 - Deciders: Daniel
 - Anchors: [0021](0021-reboot-required-updates-orchestration.md) (a kernel lands by a reboot),
   [0073](0073-service-shapes-nix-native.md) (the press moves it),
@@ -130,3 +133,28 @@ and its kernel read `Previous system reset reason [0x02000800]: hardware watchdo
 systemd did not: it retries a missing device only every 5 s, and the driver appears just after it starts,
 while the initrd is over at 3.5 s. Loading the driver in the initrd is what lets the system's systemd take it
 at once; an initrd that runs past 5 s would take it too (systemd 260's `watchdog.c`, unfired).
+
+## Amendment 2026-11-22 — the boxes that remain
+
+Read in session 16 of [[kernel-tracks]], whose Briefing says how each fact was taken. The three Pi 5s
+retired on their vendor's 6.18.34, and watchpi with them, between 2026-11-11 and 11-13
+([[pi-consolidation]]), so decision 3 has no box left and ADR-0099 was never carried out. forgebee
+(2026-11-09) and wallbee (2026-11-11) came after decision 2 and have run nixpkgs' default since their
+install, only because nothing in their repos sets another. And stable took the speech fix: 6.18.63
+(2026-11-10) carries `342981fff328`, so after the first press that moves nixpkgs, 6.18 has neither of
+msa2's two faults; the read-around one is only on 7.2 and later (ADR-0098). On the agent's proposals,
+Daniel:
+
+1. **forgebee and wallbee run nixpkgs' default** — *"ok"*. Decision 2 now reads: nas, kopia, nixci,
+   forgebee, wallbee and probepi run nixpkgs' default.
+2. **msa2 stays on `linuxPackages_latest`**, though 6.18 now carries the speech fix — *"latest -
+   perhaps once the stuff we use is better supported we can go with default, not now or in 6
+   months."*
+3. **Decision 4 stands as written.** On the agent's proposal that the rebuilt press's part 3 give
+   msa2 that one try by machinery until boot counting reaches it — *"the press will not run that often
+   and will be attended as its not done building. lets not build boot counting ourselves a few days
+   before upstream has it."* So a new line on msa2 gets the runbook's one try from whoever presses.
+
+Every box but msa2 now runs nixpkgs' default, and none runs a vendor's kernel. The Consequences'
+*"with the speech bug until stable takes `342981fff328`"* holds for the estate's 6.18 until a press
+lands 6.18.63 or later; msa2's kernel docs say so then ([[msa2-kernel-upstream-reports]]).
