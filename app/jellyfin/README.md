@@ -10,6 +10,14 @@ and resolved as four ordinary systemd units in one netns; no image, no sidecar, 
 The version is the package set's (`pkgs.jellyfin`) and **moves with the press**. Only nginx
 is inbound on `wt0:443`; jellyfin binds `:8096` reachable from loopback only.
 
+**Moving to docker** ([[jellyfin-docker]], ADR-0080's 2026-11-14 amendment): Jellyfin leaves
+this container for a pod on its official image, at the version it runs. Until the cutover two
+files here serve the move only — `image.nix`, the image's recipe (Docker Hub's 10.11.11, the
+digest the pod ran until 2026-08-31, moved by the press inside 10.11 alone), and
+`vaapi-probe.nix`, a unit started by hand that runs that image the way the pod will and asks
+whether VAAPI works in it on the iGPU (`systemctl start jellyfin-vaapi-probe`, then
+`journalctl -u jellyfin-vaapi-probe -b`). The cutover deletes the probe and rewrites this page.
+
 ## Storage
 
 - **Config / metadata / cache** — msa2 NVMe at `/var/lib/jellyfin`, bind-mounted at the
