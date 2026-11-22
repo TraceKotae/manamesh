@@ -29,6 +29,9 @@
 - Amended 2026-11-15 — **§5: every check manamesh's gate builds keeps its root, taken from the
   check's own log** ([[gate-keeps-check-results]], [[flake-check-evaluates-once]], session 1 of
   [[nixci-improvements]]). The third paragraph under §5 records it.
+- Amended 2026-11-22 — **§5: every gate's flake check builds every check, on its own repo's
+  `nixVersions.latest` with `--print-out-paths`** ([[gates-build-every-check]], session 7 of
+  [[nixci-improvements]]). The fourth paragraph under §5 records it.
 - Amended 2026-08-09 — **workstation forge auth is `glab` + the OS keyring** (Daniel's
   call, at the first post-cutover clone). The cutover notes had recorded "no long-lived
   forge PAT exists by design"; that posture is deliberately replaced, because after the
@@ -282,6 +285,22 @@ check's own log — the pairs `nix flake check` prints, which merge-watch alread
 them evaluates nothing, where the step before evaluated the three systems a second time, 44 s a
 run. `ci/gate-roots.sh` refuses, red, when the log names less than it should, and
 `ci/gate-roots.nix` fires each refusal in the gate. The newest six pipelines' roots stay kept.
+
+**Amendment 2026-11-22 — every gate builds every check, on its own repo's nix**
+([[gates-build-every-check]]). Since nix 2.32 `nix flake check` builds only the checks it finds
+missing, and a check whose result a cache offers is not missing to it: nix counts the check passed
+on the cache's word, its signature unchecked. Every gate asks msa2's cache first (ADR-0102 decision
+2), so a check msa2 had built passed without running — nixci's own gate passed its runner pin on
+msa2's build in all 18 of its runs from 2026-11-14 to 2026-11-22. manamesh's `flake-check` builds
+every check with `--print-out-paths` since that day (ADR-0102's amendment of it); the image's nix,
+2.34, has no such flag. Decided (Daniel, *"3 b as recommended"*): **every other gate — estate-lib's,
+forgebee's, wallbee's and probepi's on nixci, nixci's own on msa2 — runs its flake check on its own
+repo's `nixVersions.latest` with `--print-out-paths`**: the 2026-09-14 rule, extended from
+manamesh's gate to every gate. The image's nix and the hosts' stay as they are. None of those gates
+keeps a check's result, and by Daniel's call that day none gets a witness of its own: a later nix
+that stopped building every check under the flag would pass silently there. manamesh's
+`gate-roots` refuses an output its store lacks, under the nix the repos that pin nixpkgs share;
+estate-lib commits no lock and runs the release's newest, so it would meet such a nix first.
 
 ### 6. Gates for aarch64 hosts are eval-only
 

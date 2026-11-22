@@ -2355,9 +2355,12 @@ and refused to keep one its store did not hold (pipeline 5285, 2026-11-21,
   makes nix 2.35 build every check: a result msa2 built is refused for its key and built on nixci
   (`ci/forge-gate.yml`). Deleting such a result from msa2's store by hand, the way through on
   2026-11-21 (that day's amendment, D5), is no longer needed there.
-- **The other gates do not, yet.** estate-lib's, forgebee's, wallbee's and probepi's on nixci, and
-  nixci's own on msa2, run the gate image's nix 2.34, which has no such flag
-  ([[gates-build-every-check]]).
+- **The other gates followed the same day.** estate-lib's, forgebee's, wallbee's and probepi's on
+  nixci, and nixci's own on msa2, ran the gate image's nix 2.34, which has no such flag; each runs
+  its flake check on its own repo's `nixVersions.latest` with `--print-out-paths` since then
+  (ADR-0070's amendment of 2026-11-22, [[gates-build-every-check]]). nixci's own gate, on an empty
+  store each run, had passed its runner pin and its restart check on msa2's builds in every run
+  since 2026-11-14.
 - **No trust changes.** Every gate still trusts cache.nixos.org's key alone; what changes is what
   nix builds, not what it accepts. `docs/runbook-nixcache.md` says how a gate takes from the cache.
 

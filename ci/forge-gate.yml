@@ -216,7 +216,9 @@ variables:
 # missing, not what it then builds; and the paths it prints come after `all checks passed!`, bare,
 # taken by neither reader below. No release note says the flag builds every check — the code does —
 # so a later nix that drops it shows as gate-roots' refusal again. The gate image's own nix, 2.34,
-# has no such flag; the other repos' gates are [[gates-build-every-check]].
+# has no such flag, so every other repo's gate runs its flake check this way too, on its own repo's
+# `nixVersions.latest`, since 2026-11-22 ([[gates-build-every-check]]) — and keeps no result, so this
+# refusal is the one place such a nix would show (ADR-0070's amendment of that day).
 # ⚠ THIS JOB'S LOG HAS TWO READERS. `nix flake check` prints, for each check, `checking derivation
 # checks.x86_64-linux.<name>...` and then `derivation evaluated to <path>`. tools/merge-watch.sh
 # compares the hosts' paths between two pipelines to tell which boxes a commit changes, so that no

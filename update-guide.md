@@ -358,10 +358,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   NIXCI's nixpkgs (static tools outside `/nix`, no store layers) docker-loaded on that box
   at every converge — so its nix version rides nixci's `flake.lock`, moved by the press's
   sibling resolve and named in the receipt's `siblings:` clause, and the press MR's own
-  pipeline is still the proof (it runs on whatever image nixci serves). One job builds
-  with another nix: since 2026-09-14 `flake-check` takes manamesh's own
-  `nixVersions.latest`, so the press's nixpkgs move moves it ([[gate-realisation-memory]],
-  ADR-0070 §5). The hosts' own nix stays the release's default, by decision (Daniel,
+  pipeline is still the proof (it runs on whatever image nixci serves). Each gate's flake
+  check builds with another nix: its own repo's `nixVersions.latest` — manamesh's
+  `flake-check` since 2026-09-14, the other repos' gates since 2026-11-22 — so the press's
+  nixpkgs move moves it ([[gate-realisation-memory]], [[gates-build-every-check]], ADR-0070
+  §5). The hosts' own nix stays the release's default, by decision (Daniel,
   2026-11-21): no host's build came near a limit — nas and kopia peak at 6–7 GB, msa2 at
   33.6 of its 96 GB — and the press builds one system per nix call
   ([[host-nix-scheduler-memory]]). msa2 loads the same recipe for edgewalk's jobs, estate-lib's `gate-image.nix`, built from
@@ -1081,8 +1082,10 @@ chore that follows in session 25.
       job runs in nixci's runner default `forge-gate:nix`, a nix build of nixci's own
       nixpkgs loaded on that box at every converge; the nix version's one home is nixci's
       `flake.lock`, moved by the press's sibling resolve (`siblings: nixci merged …` in the
-      receipt) — except manamesh's `flake-check`, which builds with this repo's
-      `nixVersions.latest` since 2026-09-14 ([[gate-realisation-memory]]). The same day the three Pi repos' gates (wallpi, watchpi, buildpi — the same
+      receipt) — except each gate's flake check, which builds with its own repo's
+      `nixVersions.latest`: manamesh's `flake-check` since 2026-09-14
+      ([[gate-realisation-memory]]), the other repos' gates since 2026-11-22
+      ([[gates-build-every-check]]). On 2026-09-04 the three Pi repos' gates (wallpi, watchpi, buildpi — the same
       `2.34.8` pin, the same volume) and forgepi's dropped their image lines too. The
       record: `# held:` for one day, after the walk moved the pin once and the press MR's
       own pipeline died on eleven jobs with `shell not found` — the volume was a snapshot

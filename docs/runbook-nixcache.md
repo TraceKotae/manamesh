@@ -60,10 +60,15 @@ A gate's verdict never rests on a build of msa2's: a job trusts cache.nixos.org'
 only key the gate image is written with. **`nix flake check` is the exception nix makes:** since
 2.32 it builds only the checks it finds missing, and a check whose output a cache offers is not
 missing to it — nix takes the cache's word without checking a signature and counts the check
-passed without running it. manamesh's `flake-check` runs with `--print-out-paths`, which makes it
-build every check (`ci/forge-gate.yml`, since 2026-11-22; ADR-0102's amendment of that day). The
-other repos' gates run the gate image's nix 2.34, which has no such flag, and still count a check
-msa2 holds as passed ([[gates-build-every-check]]).
+passed without running it. So every gate runs its flake check on its own repo's
+`nixVersions.latest` with `--print-out-paths`, which makes nix 2.35 build every check — manamesh's
+`flake-check` (`ci/forge-gate.yml`) and the five other gates' `.gitlab-ci.yml`, since 2026-11-22
+(ADR-0070's and ADR-0102's amendments of that day); the gate image's own nix, 2.34, has no such
+flag. A job's log shows it: `ignoring substitute for '…' … not signed` for a result msa2 built,
+then `building '…drv'`, and one bare path per check after `all checks passed!` — `running N flake
+checks` counts only what nix found missing. Only manamesh's gate keeps each check's result and
+refuses one its store lacks, so it alone would turn red on a nix that stopped building every check
+([[gates-build-every-check]]).
 
 - **What the module sets** (estate-lib's `nix-cache-settings.nix` says why): the cache as one more
   substituter, `connect-timeout = 5`, `fallback = true`, `narinfo-cache-negative-ttl = 60`. No key.
