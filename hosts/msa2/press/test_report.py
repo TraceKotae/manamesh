@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The suite of press-report (report.py): every verdict the row can be handed, fired once.
+"""The suite of press-report (report.py): every verdict the row can be handed, fired once, and
+every way a hold's page can go.
 
 It asks the real `systemd-analyze` about every schedule — the lateness is systemd's own
 reading of the timer's line, so a stand-in would prove nothing — and it pushes to a real
-HTTP server on this box's loopback. It runs where msa2's system is built
+HTTP server on this box's loopback, and pages to another. It runs where msa2's system is built
 (hosts/msa2/press.nix), on the unit's own PATH, so a verdict broken by an edit fails the gate.
 """
 import contextlib
@@ -58,6 +59,8 @@ def status_of(newest, finished=None, prepared=None, process=None):
 
 MORNING = run_of("20261115T064500Z", "prepared", ended="2026-11-15T06:45:32Z")
 SOON_AFTER = at("2026-11-15T06:46:00Z")
+# A pass seconds after a run of part 2 held (the suite's hold is of 07:02:11Z).
+HOLD_SEEN = at("2026-11-15T07:02:15Z")
 
 
 class Gatus(http.server.BaseHTTPRequestHandler):
@@ -74,26 +77,57 @@ class Gatus(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# What ntfy answers when it takes a message: the message as it keeps it, with the id it gave.
+TOOK = {"id": "page-1", "time": 1763190131, "expires": 1763233331, "event": "message",
+        "topic": "manamesh-update", "message": "…"}
+
+
+class Ntfy(http.server.BaseHTTPRequestHandler):
+    """A topic that takes pages: every request is kept — its path, title, priority and body —
+    and answered with the status and the body the test says."""
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        self.server.seen.append((self.command, self.path, self.headers.get("X-Title"),
+                                 self.headers.get("X-Priority"), body))
+        reply = self.server.reply if self.server.answer == 200 else b""
+        self.send_response(self.server.answer)
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply)
+
+    def log_message(self, *_args):
+        pass
+
+
+def serve(handler):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.seen, server.answer = [], 200
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 class Suite(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="press-report-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gatus)
-        self.server.seen, self.server.answer = [], 200
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        self.server = serve(Gatus)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
+        self.ntfy = serve(Ntfy)
+        self.ntfy.reply = json.dumps(TOOK).encode()
+        self.addCleanup(self.ntfy.server_close)
+        self.addCleanup(self.ntfy.shutdown)
         self.status_file = os.path.join(self.tmp, "status.json")
         self.token_file = os.path.join(self.tmp, "token")
         with open(self.token_file, "w") as f:
             f.write("the-push-token\n")
 
     def config(self, **change):
-        config = {"schema": "press-report/v2", "state_dir": self.tmp, "schedule": DAILY,
+        config = {"schema": "press-report/v3", "state_dir": self.tmp, "schedule": DAILY,
                   "grace_s": 3600, "token_file": self.token_file,
                   "push_url": "http://127.0.0.1:%d/api/v1/endpoints/services_press-prepare/external"
-                              % self.server.server_address[1]}
+                              % self.server.server_address[1],
+                  "pages_url": "http://127.0.0.1:%d/manamesh-update" % self.ntfy.server_address[1]}
         for key, value in change.items():
             if value is None:
                 del config[key]
@@ -433,6 +467,185 @@ class Suite(unittest.TestCase):
                                         "error": "the reporter met something it has no name for — "
                                                  "RuntimeError: the calendar fell over"})
 
+    # -- a hold's page -------------------------------------------------------------------
+
+    def hold(self, **change):
+        """A hold where the press stands, written by the press's own writer, shaped as part 2
+        leaves one at a box (stage.py, `write_hold`) — with these keys said otherwise."""
+        hold = {"box": "nas", "at": "2026-11-15T07:02:11Z",
+                "why": "nas quarantined the commit after three builds that failed",
+                "lift": "manamesh-press lift",
+                "run": {"part": 2, "id": "20261115T065800Z", "outcome": "held", "ok": False}}
+        hold.update(change)
+        report.feed.write_stands(self.tmp, main="closed", hold=hold)
+        return hold
+
+    def lift(self):
+        report.feed.write_stands(self.tmp, main="open", hold=None)
+
+    def page_pass(self, when=HOLD_SEEN, **change):
+        """A pass after the hold was written: the one its unit's ExecStopPost starts."""
+        return self.run_report(when=when, **change)
+
+    def pages(self):
+        """The pages ntfy was sent since the last look: (path, title, priority, message)."""
+        seen, self.ntfy.seen = self.ntfy.seen, []
+        return [(path, title, priority, body) for _method, path, title, priority, body in seen]
+
+    def paged(self):
+        with open(os.path.join(self.tmp, "hold-page.json")) as f:
+            return json.load(f)
+
+    def test_a_hold_is_paged_once_by_name_with_what_lifts_it(self):
+        self.leave(status_of(MORNING))
+        self.hold()
+        said, pushes = self.page_pass()
+        self.assertEqual(self.pages(), [(
+            "/manamesh-update", "press held at nas", "4",
+            "the press is held at nas — nas quarantined the commit after three builds that failed\n"
+            "lift on msa2: manamesh-press lift\n"
+            "part 2, run 20261115T065800Z, since 07:02 UTC")])
+        self.assertIn("paged the hold at nas — ntfy took it as page-1", said)
+        self.assertEqual(pushes[0][2], {"success": "true", "error": ""})
+        self.assertEqual(self.paged(), {
+            "schema": "press-hold-page/v1", "sent": "2026-11-15T07:02:15Z",
+            "hold": {"at": "2026-11-15T07:02:11Z", "run": "20261115T065800Z", "box": "nas"}})
+        # Every pass after it, the timer's every thirty minutes, pages nothing more.
+        for later in ("2026-11-15T07:07:03Z", "2026-11-15T07:37:05Z"):
+            said, pushes = self.page_pass(when=at(later))
+            self.assertEqual(self.pages(), [])
+            self.assertIn("the hold at nas stands — paged at 2026-11-15T07:02:15Z", said)
+            self.assertEqual(pushes[0][2], {"success": "true", "error": ""})
+
+    def test_a_new_hold_is_paged_and_one_that_was_lifted_pages_nobody(self):
+        self.leave(status_of(MORNING))
+        self.hold()
+        self.page_pass()
+        self.assertEqual(len(self.pages()), 1)
+        self.lift()
+        said, pushes = self.page_pass(when=at("2026-11-15T08:00:02Z"))
+        self.assertEqual(self.pages(), [])
+        self.assertNotIn("hold", said)
+        # The next run holds at the merge: another hold, another page, in its own words.
+        self.hold(box="the merge", at="2026-11-15T09:10:42Z",
+                  why="forgebee's merge was refused — merged: manamesh, nixci; not merged: forgebee, wallbee",
+                  run={"part": 2, "id": "20261115T090100Z"})
+        said, pushes = self.page_pass(when=at("2026-11-15T09:10:44Z"))
+        self.assertEqual(self.pages(), [(
+            "/manamesh-update", "press held at the merge", "4",
+            "the press is held at the merge — forgebee's merge was refused — merged: manamesh, "
+            "nixci; not merged: forgebee, wallbee\n"
+            "lift on msa2: manamesh-press lift\n"
+            "part 2, run 20261115T090100Z, since 09:10 UTC")])
+        self.page_pass(when=at("2026-11-15T09:37:04Z"))
+        self.assertEqual(self.pages(), [])
+
+    def test_where_no_hold_stands_nobody_is_paged(self):
+        self.leave(status_of(MORNING))
+        said, pushes = self.page_pass()  # no file: nothing has ever held
+        report.feed.write_stands(self.tmp, main="closed")  # merged and staging: no hold
+        said2, pushes2 = self.page_pass()
+        self.assertEqual(self.pages(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "hold-page.json")))
+        self.assertEqual([pushes[0][2], pushes2[0][2]], [{"success": "true", "error": ""}] * 2)
+
+    def test_a_page_ntfy_does_not_take_reds_the_row_and_goes_at_the_next_pass(self):
+        self.leave(status_of(MORNING))
+        self.hold()
+        self.ntfy.answer = 413
+        self.assertEqual(report.main(["--config", self.config_file()]), 0)
+        self.assertEqual(len(self.pages()), 1)
+        self.server.seen = []
+        said, pushes = self.page_pass()
+        self.assertEqual(len(self.pages()), 1)
+        self.assertEqual(pushes[0][2], {
+            "success": "false",
+            "error": "the hold at nas was not paged — ntfy answered 413; the next pass sends it"})
+        self.assertIn("the hold at nas was not paged: ntfy answered 413", said)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "hold-page.json")))
+        # An answer that is no message ntfy took: what a page a redirect turned into a read
+        # would get back.
+        self.ntfy.answer, self.ntfy.reply = 200, b"<!DOCTYPE html><html>ntfy web app</html>"
+        said, pushes = self.page_pass()
+        self.assertEqual(len(self.pages()), 1)
+        self.assertIn("the hold at nas was not paged — ntfy did not answer with the message it "
+                      "took: <!DOCTYPE html>", pushes[0][2]["error"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "hold-page.json")))
+        # An ntfy nothing answers for: the loopback's discard port.
+        said, pushes = self.page_pass(pages_url="http://127.0.0.1:9/manamesh-update")
+        self.assertIn("the hold at nas was not paged — ntfy was not reached", pushes[0][2]["error"])
+        # Said beside what the run left, never in its place.
+        self.leave(status_of(run_of("20261115T064500Z", "not prepared", ended="2026-11-15T06:45:32Z",
+                                    why=["nas: will not build"])))
+        said, pushes = self.page_pass(pages_url="http://127.0.0.1:9/manamesh-update")
+        error = pushes[0][2]["error"]
+        self.assertIn("run 20261115T064500Z not prepared: nas: will not build", error)
+        self.assertIn(" — and the hold at nas was not paged — ntfy was not reached", error)
+        self.assertLessEqual(len(error), report.ERROR_MAX)
+        # ntfy is back: the next pass sends the page, once, and the row says nothing of it.
+        self.leave(status_of(MORNING))
+        self.ntfy.reply = json.dumps(TOOK).encode()
+        said, pushes = self.page_pass(when=at("2026-11-15T07:37:05Z"))
+        self.assertEqual([title for _path, title, _priority, _body in self.pages()],
+                         ["press held at nas"])
+        self.assertEqual(pushes[0][2], {"success": "true", "error": ""})
+        self.page_pass(when=at("2026-11-15T08:07:02Z"))
+        self.assertEqual(self.pages(), [])
+
+    def test_a_hold_this_pass_cannot_see_is_said_and_never_fine(self):
+        self.leave(status_of(MORNING))
+        with open(os.path.join(self.tmp, "stands.json"), "w") as f:
+            f.write('{"schema": "press-stands/v1", "hold": ')
+        said, pushes = self.page_pass()
+        self.assertEqual(self.pages(), [])
+        self.assertEqual(pushes[0][2]["success"], "false")
+        self.assertIn("where the press stands was not read", pushes[0][2]["error"])
+        self.assertIn(", so a hold would page nobody", pushes[0][2]["error"])
+
+    def test_a_memory_that_cannot_be_read_pages_the_hold_again_and_says_so(self):
+        self.leave(status_of(MORNING))
+        self.hold()
+        with open(os.path.join(self.tmp, "hold-page.json"), "w") as f:
+            f.write("{")
+        said, pushes = self.page_pass()
+        self.assertEqual(len(self.pages()), 1)
+        self.assertIn("which hold was paged last was not read", pushes[0][2]["error"])
+        self.assertIn(" — the hold at nas is paged again", pushes[0][2]["error"])
+        # Kept again with the page: the pass after it is quiet and green.
+        said, pushes = self.page_pass(when=at("2026-11-15T07:07:03Z"))
+        self.assertEqual(self.pages(), [])
+        self.assertEqual(pushes[0][2], {"success": "true", "error": ""})
+
+    def test_a_page_that_is_not_kept_says_so_and_is_paged_again(self):
+        self.leave(status_of(MORNING))
+        self.hold()
+        os.makedirs(os.path.join(self.tmp, "hold-page.json.new", "in-the-way"))
+        said, pushes = self.page_pass()
+        self.assertEqual(len(self.pages()), 1)
+        self.assertIn("the hold at nas was paged, and that it was is not kept, so the next pass "
+                      "pages it again — IsADirectoryError", pushes[0][2]["error"])
+        said, pushes = self.page_pass(when=at("2026-11-15T07:07:03Z"))
+        self.assertEqual(len(self.pages()), 1)
+
+    def test_a_page_that_breaks_says_so_on_the_row_beside_the_rest(self):
+        self.leave(status_of(MORNING))
+        self.hold()
+        real = report.page_of
+
+        def boom(_hold):
+            raise RuntimeError("the words fell over")
+        report.page_of = boom
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                said, pushes = self.page_pass()
+        finally:
+            report.page_of = real
+        self.assertEqual(self.pages(), [])
+        self.assertEqual(pushes[0][2], {"success": "false",
+                                        "error": "the hold's page met something it has no name "
+                                                 "for — RuntimeError: the words fell over"})
+        self.assertEqual(self.entry()["schema"], "press-feed/v1")
+
     # -- refused -------------------------------------------------------------------------
 
     def test_what_it_does_not_understand_is_refused_before_anything_is_read(self):
@@ -451,9 +664,15 @@ class Suite(unittest.TestCase):
             ("a state folder that is no path", ["--config", self.config_file(state_dir="state")]),
             ("the config of before the entry", ["--config", self.config_file(
                 schema="press-report/v1", state_dir=None, status_file=self.status_file)]),
+            ("the config of before the hold's page", ["--config", self.config_file(
+                schema="press-report/v2", pages_url=None)]),
             ("an address with a query on it",
              ["--config", self.config_file(push_url="http://127.0.0.1/external?success=true")]),
+            ("a page's address with a query on it",
+             ["--config", self.config_file(pages_url="https://ntfy.manamesh.org/manamesh-update?p=5")]),
+            ("no address for the pages", ["--config", self.config_file(pages_url="")]),
         ]
+        self.hold()
         for label, argv in cases:
             with self.subTest(label):
                 err = io.StringIO()
@@ -463,6 +682,7 @@ class Suite(unittest.TestCase):
                 self.assertIn("refused:", err.getvalue())
                 self.assertIn("usage: press-report --config FILE", err.getvalue())
                 self.assertEqual(self.server.seen, [], label)
+                self.assertEqual(self.ntfy.seen, [], label)
 
 
 if __name__ == "__main__":

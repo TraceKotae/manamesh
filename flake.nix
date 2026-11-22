@@ -3586,9 +3586,9 @@
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             nginxStart = ctr.systemd.services.nginx.serviceConfig.ExecStart;
             ntfyStart = ctr.systemd.services.ntfy-sh.serviceConfig.ExecStart;
-            # The press's pages: the address its roster declares for the parts that will write
-            # one. The old press's unit carried it until 2026-11-15; no part publishes there yet,
-            # and the door is held open for the ones that will.
+            # The press's pages: the address its roster declares, where the reporter pages a
+            # hold (hosts/msa2/press/report.py, A HOLD'S PAGE). The old press's unit carried it
+            # until 2026-11-15, and the door was held open for the parts that would page.
             pressTopic =
               msa2.manamesh.press.pagesTopic
                 or (throw "checks.ntfy-door: msa2's press names no address for its pages (hosts/msa2/press/roster.nix, `pages`)");

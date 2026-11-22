@@ -1,22 +1,46 @@
 #!/usr/bin/env python3
 """press-report — the reporter of part 1's Gatus row (ADR-0102): it reads where part 1 stands
-and pushes one verdict — and at every pass it writes the press's entry on the hub's feed anew.
+and pushes one verdict — and at every pass it writes the press's entry on the hub's feed anew,
+and pages a hold of the press, once.
 
     press-report --config FILE
 
 FILE is rendered by the NixOS module (hosts/msa2/press.nix): the press's state folder, where
 part 1 writes its status, the schedule part 1's timer runs on, the grace, Gatus's address for
-the row and the token it takes a push with.
+the row and the token it takes a push with, and the ntfy address the press's pages go to (the
+roster's `pages`).
 
-A REPORTER, NOT A PROBE (hosts/msa2/nixcache-reporter.nix's mold): it reads one file, asks
-systemd one question about a calendar and costs nothing. It is a unit of its own, so that it
-can speak while a run is in flight, and it runs after every run and every thirty minutes.
+A REPORTER, NOT A PROBE (hosts/msa2/nixcache-reporter.nix's mold): it reads the press's own
+files, asks systemd one question about a calendar and costs nothing. It is a unit of its own,
+so that it can speak while a run is in flight, and it runs after every run and every thirty
+minutes.
 
 THE ENTRY ON THE HUB'S FEED (feed.py, beside this file) is written by a run when it starts
 and when it ends. A run that was killed writes no ending, and its entry would go on saying
 "part 1 is running" until the next start. This program runs after every ending of the run's
 unit, however it ended, so it writes the entry again from what is true then; and since it is
 the one writer that always comes round, an entry it could not write is a fault of the row.
+
+A HOLD'S PAGE (Daniel, 2026-11-22; [[pi-consolidation]] #51). A part that holds — it stopped
+past its merge with something in the way, and a hand must look — writes the hold where the
+press stands (feed.py, WHERE THE PRESS STANDS) and fails its unit. The first pass that sees
+the hold pages it on ntfy, at the roster's `pages`: by name, with what lifts it. It is this
+program's for the same reason as the entry: every part's unit starts it when it ends, however
+it ended — the module refuses a part's unit that does not — and its timer comes round every
+thirty minutes. So a hold a run left as it was stopped or crashed pages too, a page ntfy did
+not take goes at the next pass, and a part built later pages its holds by being a part. The
+words are Daniel's (D3):
+    title    press held at <where>
+    message  the press is held at <where> — <why>     (the sentence a refused start says)
+             lift on msa2: <the lift>
+             part <n>, run <id>, since <hh:mm> UTC
+at priority 4, Gatus's own for its alerts, whatever the hour. A page counts as sent once ntfy
+answers with the message it took. Which hold was paged is kept in <state>/hold-page.json — the
+hold's time, its run and where — so a hold pages once, across passes and boots, and a new one
+pages again (D2: once; the wall's chip and hosts_msa2 stay red while it stands). A memory that
+cannot be read pages the hold again and says so: twice is better than never. A hold that is
+lifted before its page went pages nobody. A hand's hold — the roster's `holds` — is not one of
+these: it is a decision, not a fault, and pages nobody (press/roster.nix).
 
 WHAT IT SAYS. The row is green when the newest run that has ended is `prepared` and no run is
 overdue. It is red, and the error says which, when
@@ -29,7 +53,9 @@ overdue. It is red, and the error says which, when
   * the status or the schedule could not be read. A reporter that could not look says so; it
     never says fine;
   * the press's entry on the hub's feed could not be written: the wall's menu would go on
-    showing an older picture, and nothing else would say so.
+    showing an older picture, and nothing else would say so;
+  * a hold may have paged nobody (D4): ntfy did not take its page, which the next pass sends
+    again, or where the press stands could not be read, so a hold would not be seen.
 While a run is in flight the row keeps what the newest ended run left, and is not overdue.
 Before any run has ended it pushes nothing.
 
@@ -50,9 +76,9 @@ process finds that zone's file, and one that does not reads the time as UTC and 
 estate's hours — the hosts' quiet hours, the backups, Gatus's mute — are UTC, so the line that
 is placed among them is too.
 
-HOW IT ENDS. Exit 0 whatever it found and whether or not Gatus took the push: a failed
-reporter would be counted among msa2's failed units, an alarm about the alarm, and a push
-that does not arrive is what the row's own heartbeat is for. A config this program does not
+HOW IT ENDS. Exit 0 whatever it found and whether or not Gatus took the push or ntfy the
+page: a failed reporter would be counted among msa2's failed units, an alarm about the alarm,
+and a push that does not arrive is what the row's own heartbeat is for. A config this program does not
 understand is refused, exit 2, before anything is read.
 """
 import datetime
@@ -70,10 +96,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — the press's entry on the hub's feed, and the status's one reader
 import prepare  # noqa: E402 — part 1's own program: `alive`, and the sentence's clip
 
-SCHEMA = "press-report/v2"
+SCHEMA = "press-report/v3"
 TAG = "[press-report]"
 USAGE = "usage: press-report --config FILE"
-CONFIG_KEYS = {"schema", "state_dir", "schedule", "grace_s", "push_url", "token_file"}
+CONFIG_KEYS = {"schema", "state_dir", "schedule", "grace_s", "push_url", "token_file", "pages_url"}
 UTC = datetime.timezone.utc
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 # What systemd-analyze prints for a calendar, asked in UTC: one "Next elapse" line.
@@ -83,6 +109,13 @@ NEXT_ELAPSE = re.compile(r"^\s*Next elapse: \w{3} (\d{4}-\d\d-\d\d \d\d:\d\d:\d\
 ERROR_MAX = 300
 WORDS_MIN = 80
 PUSH_TIMEOUT_S = 10
+# A HOLD'S PAGE (the header): where the reporter keeps which hold it paged, the page's
+# priority — Gatus's own for its alerts (control/watchpi/gatus/config.yaml, `ntfy`) — and how
+# long it waits for ntfy.
+PAGED_FILE = "hold-page.json"
+PAGED_SCHEMA = "press-hold-page/v1"
+PAGE_PRIORITY = 4
+PAGE_TIMEOUT_S = 15
 
 
 class Refusal(Exception):
@@ -139,6 +172,9 @@ def load_config(argv):
     if not (isinstance(config["push_url"], str)
             and re.match(r"^https?://[A-Za-z0-9._:/_-]+$", config["push_url"])):
         raise Refusal("push_url is no address this program can push to")
+    if not (isinstance(config["pages_url"], str)
+            and re.match(r"^https?://[A-Za-z0-9._:/_-]+$", config["pages_url"])):
+        raise Refusal("pages_url is no address this program can page to")
     return config
 
 
@@ -260,6 +296,130 @@ def push(config, success, error):
     return None
 
 
+# ---------------------------------------------------------------- a hold's page
+
+def hold_of(state):
+    """The hold that stands, or None — read through the one reader of where the press stands
+    (feed.py), so the page and the wall cannot read it differently. A file that cannot be read
+    is Unread: a hold this pass cannot see is not no hold."""
+    try:
+        return feed.read_stands(feed.stands_path(state)).get("hold")
+    except feed.Unread as e:
+        raise Unread(str(e))
+
+
+def where_of(hold):
+    return hold.get("box") or "a place the hold does not name"
+
+
+def key_of(hold):
+    """What tells one hold from another: when it was written, by which run, and where. A run
+    leaves one at most and a lift takes it away, so a hold that reads the same was paged."""
+    run = hold["run"] if isinstance(hold.get("run"), dict) else {}
+    return {"at": hold.get("at"), "run": run.get("id"), "box": hold.get("box")}
+
+
+def page_of(hold):
+    """(title, message) — Daniel's words of 2026-11-22 (A HOLD'S PAGE, above)."""
+    where = where_of(hold)
+    run = hold["run"] if isinstance(hold.get("run"), dict) else {}
+    try:
+        since = datetime.datetime.strptime(hold.get("at"), STAMP).strftime("%H:%M UTC")
+    except (TypeError, ValueError):
+        since = "%s" % (hold.get("at"),)
+    lines = [feed.HELD % (where, hold.get("why") or "it says no more"),
+             "lift on msa2: %s" % (hold.get("lift") or "the hold names none"),
+             "part %s, run %s, since %s" % (run.get("part", "?"), run.get("id", "?"), since)]
+    return "press held at %s" % where, "\n".join(lines)
+
+
+def read_paged(state):
+    """Which hold this reporter paged last — `hold`, its key, and `sent` — or None when it has
+    paged none. A memory that cannot be read is Unread."""
+    path = os.path.join(state, PAGED_FILE)
+    try:
+        with open(path) as f:
+            paged = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        raise Unread("which hold was paged last was not read: %s" % prepare.clip(e, 160))
+    if not (isinstance(paged, dict) and paged.get("schema") == PAGED_SCHEMA
+            and isinstance(paged.get("hold"), dict)):
+        raise Unread("which hold was paged last was not read: %s is not a %s"
+                     % (path, PAGED_SCHEMA))
+    return paged
+
+
+def keep_paged(state, key, when):
+    """Which hold was paged, renamed into place, so that no pass reads half of it."""
+    path = os.path.join(state, PAGED_FILE)
+    with open(path + ".new", "w") as f:
+        json.dump({"schema": PAGED_SCHEMA, "hold": key, "sent": stamp(when)}, f, indent=1,
+                  sort_keys=True)
+        f.write("\n")
+    os.replace(path + ".new", path)
+
+
+def send_page(url, title, message):
+    """One POST to ntfy: (the id ntfy gave the message, None), or (None, what went wrong). A
+    page is sent once ntfy answers with the message it took — an answer of another shape,
+    such as a page a redirect turned into a read, is no page."""
+    request = urllib.request.Request(url, data=message.encode(), method="POST",
+                                     headers={"X-Title": title, "X-Priority": str(PAGE_PRIORITY)})
+    try:
+        with urllib.request.urlopen(request, timeout=PAGE_TIMEOUT_S) as answer:
+            body = answer.read(65536)
+    except urllib.error.HTTPError as e:
+        return None, "ntfy answered %d" % e.code
+    except (urllib.error.URLError, OSError) as e:
+        return None, "ntfy was not reached: %s" % prepare.clip(e, 160)
+    try:
+        took = json.loads(body)
+    except ValueError:
+        took = None
+    if not (isinstance(took, dict) and took.get("event") == "message"
+            and isinstance(took.get("id"), str) and took["id"]):
+        return None, ("ntfy did not answer with the message it took: %s"
+                      % prepare.clip(body.decode(errors="replace").strip() or "nothing", 120))
+    return took["id"], None
+
+
+def page_hold(config, when):
+    """A HOLD'S PAGE (the header): pages a hold that stands and was not paged yet. Returns the
+    faults it leaves for the row: none, or each reason a hold may have paged nobody."""
+    state = config["state_dir"]
+    try:
+        hold = hold_of(state)
+    except Unread as e:
+        return [("%s, so a hold would page nobody" % e, True)]
+    if hold is None:
+        return []
+    where, key, faults = where_of(hold), key_of(hold), []
+    try:
+        paged = read_paged(state)
+    except Unread as e:
+        paged = None
+        faults.append(("%s — the hold at %s is paged again" % (e, where), True))
+    if paged is not None and paged["hold"] == key:
+        say("the hold at %s stands — paged at %s" % (where, paged.get("sent")))
+        return faults
+    title, message = page_of(hold)
+    took, failed = send_page(config["pages_url"], title, message)
+    if failed:
+        say("the hold at %s was not paged: %s" % (where, failed))
+        return faults + [("the hold at %s was not paged — %s; the next pass sends it"
+                          % (where, failed), True)]
+    say("paged the hold at %s — ntfy took it as %s" % (where, took))
+    try:
+        keep_paged(state, key, when)
+    except OSError as e:
+        faults.append(("the hold at %s was paged, and that it was is not kept, so the next pass "
+                       "pages it again — %s: %s" % (where, type(e).__name__, prepare.clip(e, 160)),
+                       True))
+    return faults
+
+
 def write_entry(state):
     """The press's entry on the hub's feed, written anew from what is true now. Returns the
     faults it left for the row: none, or the one sentence that says it was not written."""
@@ -273,8 +433,14 @@ def write_entry(state):
 
 def report(config, when=None):
     when = when or datetime.datetime.now(UTC).replace(microsecond=0)
-    # First, so that what it leaves is in this pass's verdict.
+    # First, so that what they leave is in this pass's verdict.
     also = write_entry(config["state_dir"])
+    try:
+        also += page_hold(config, when)
+    except Exception as e:  # noqa: BLE001 — a page that broke says so on the row, beside the rest
+        traceback.print_exc()
+        also.append(("the hold's page met something it has no name for — %s: %s"
+                     % (type(e).__name__, e), True))
     try:
         verdict = judge(read_status(config["state_dir"]), when, config["schedule"],
                         config["grace_s"], also=also)

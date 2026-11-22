@@ -313,8 +313,9 @@ refuses, a red gate, a merge request another hand closed, a wait that ran out an
 that moved once too often each leave it not gated, by name. Exit 0 for those is on
 purpose, as it is for a run of part 1 that is not prepared: nothing is broken on msa2, and
 a failed unit pages through hosts_msa2. A hold is the other thing: the estate is in
-between and needs a hand, so it fails the unit and that row is its red — the press writes
-no page of its own yet ([[press-stage]]). Part 2 has no Gatus row (Daniel, 2026-08-18):
+between and needs a hand, so it fails the unit and that row is its red — and the reporter,
+which the unit's end starts, pages it once by name with what lifts it (report.py, A HOLD'S
+PAGE; [[press-hold-page]]). Part 2 has no Gatus row (Daniel, 2026-08-18):
 what says how a run ended is its last line, its record and the wall's band, which draws any
 run that did not end `staged` in red for three minutes — and a hold for as long as it
 stands.

@@ -27,12 +27,12 @@
   # at the reporter's first push after 07:00.
   schedule.prepare = "*-*-* 06:45:00 UTC";
 
-  # WHERE THE PRESS'S PAGES GO — the ntfy address a part writes a verdict to that a person is to
-  # read on a phone. No part writes one yet: the old press did, to this address, until its units
-  # went on 2026-11-15, and parts 2 and 3 will (Daniel, 2026-11-15: the door stays). It is
-  # declared here so that checks.ntfy-door goes on holding the address to a door that takes a
-  # page (app/ntfy/container.nix, `pageDoors`): an address that takes only a poke would answer a
-  # part's first page with 413 and nothing would be red.
+  # WHERE THE PRESS'S PAGES GO — the ntfy address for what a person is to read on a phone: a
+  # hold of the press, by name and with what lifts it, which the reporter pages once
+  # (press/report.py, A HOLD'S PAGE; Daniel, 2026-11-22). The old press paged here until its
+  # units went on 2026-11-15, and the door stayed (Daniel, that day). checks.ntfy-door holds the
+  # address to a door that takes a page (app/ntfy/container.nix, `pageDoors`): an address that
+  # takes only a poke would answer a page with 413 — which the reporter's row then says.
   pages = "https://ntfy.manamesh.org/manamesh-update";
 
   # WHO THE PRESS'S COMMITS ARE BY. Part 1 makes one commit per repo for every update it

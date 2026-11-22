@@ -35,7 +35,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
+| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built. Its build is laid out along its walk — [[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[press-holds-at-a-box]], [[forgebee-in-the-press]], [[press-boxes-after-msa2]] — and [[press-backup-and-reboot]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-22). |
 
 ## A run of part 1
@@ -369,8 +369,9 @@ stages, and whatever stands in the way is a **hold**:
   — `hold` in `stands.json`: where (`the merge`), since when, why, the command that lifts
   it, and the run that stopped — and `main` stays closed there. The wall's chip turns red
   and the band draws that run until the hold is gone. `hosts_msa2` is red for as long as
-  the unit stands failed, which is the hold's page: the press writes none of its own yet
-  ([[press-stage]]).
+  the unit stands failed, and pages once as for any failed unit; the reporter, which the
+  unit's end starts, pages the hold itself, once, by name and with the lift («A hold's
+  page»).
 - **A GitLab that does not answer is waited for, fifteen minutes in all across the
   station** (`mergeAwayS` in [`../press.nix`](../press.nix); Daniel, 2026-11-18: the
   home's line drops for a few minutes at night). After every silence the merge request,
@@ -446,8 +447,8 @@ amendment of 2026-11-21).
   up to an hour and a half for an update, and until the hosts' quiet hours are gone a box
   that dropped its poke stages at 06:00 UTC ([[quiet-hours-removed]]).
 - **Every ending but one is a hold**, as after the first merge: the run ends `held`, the
-  unit fails, `main` stays closed, and the entry names the boxes — or the gate — and the
-  lift. A run that is stopped or crashes while it reads the boxes leaves a hold at `the
+  unit fails, `main` stays closed, the entry names the boxes — or the gate — and the
+  lift, and the reporter pages it («A hold's page»). A run that is stopped or crashes while it reads the boxes leaves a hold at `the
   boxes' stage`, and says which boxes had staged.
 - **With every box staged the run ends `staged`.** The press's entry then names the
   update that is staged, since when, and the run that staged it (`staged` in
@@ -609,7 +610,8 @@ and 3). What says how a run ended is its last line in the journal, its record, a
 wall: the band draws a run of part 2 at once, and any run that did not end `staged` in red
 for three minutes. On msa2 every run ends so, a gated one too, for as long as its roster
 has a run stop at its gates. A red gate pages nobody: the run ends clean. A unit that
-failed — a crash, a stop, a hold — pages through `hosts_msa2`, as part 1's does.
+failed — a crash, a stop, a hold — pages through `hosts_msa2`, as part 1's does, and a
+hold pages by name besides («A hold's page»).
 
 ### What a start is refused for
 
@@ -964,9 +966,9 @@ names the box. What each part leaves there, and what the wall does with it:
 | the update its run carries | `update` in the status's `newest`: when it was `prepared`, `staged`, `live` | the band's three teeth and their times |
 | its product's word as the run's `outcome` when it ends well | `feed.PRODUCT`: `staged`, `live` | `run.ok`. Any other word is a run that did not make its product: the band draws it red |
 | where the press stands | `stands.json`: `staged`, `live`, `main`, `hold` | the chip, and `tools/estate-sync.sh` for a closed `main` |
-| a hold, with the run that stopped | `hold` in `stands.json`: `box`, `at`, `why`, `lift`, and `run` in the entry's own shape — `feed.run_of(part, status)` | the chip turns red and names the box; the band draws that run's walk until the hold is gone |
+| a hold, with the run that stopped | `hold` in `stands.json`: `box`, `at`, `why`, `lift`, and `run` in the entry's own shape — `feed.run_of(part, status)` | the chip turns red and names the box; the band draws that run's walk until the hold is gone. The reporter pages it once, in those words («A hold's page») |
 | what a station takes away | `down`, `blind` and `will` on the station, in `walk.py` | while a `down` station runs, the wall explains the estate's reds as the press's own; at a `blind` one it keeps a calm line while the hub is gone, bounded at ten minutes |
-| the entry itself, at every ending of its unit | `feed.write`, as part 1's unit and its reporter do («The entry on the hub's feed») | a part that died is told as ended. Until it is, the wall goes on explaining reds for a station that is no longer running |
+| the entry itself, at every ending of its unit | `feed.write`, as part 1's unit and its reporter do («The entry on the hub's feed»). A part's unit is in `partUnits` and takes `reporterPoke` as its ExecStopPost, or msa2's build fails ([`../press.nix`](../press.nix)) | a part that died is told as ended. Until it is, the wall goes on explaining reds for a station that is no longer running, and a hold it left is not paged |
 
 ## Where the press stands
 
@@ -987,10 +989,11 @@ run that prepared it; `at`; and `by`, the run of part 2 that staged it — and l
 `open`, takes a hold away and, with an update staged, takes `staged` away and names the
 update `live` once every box has booted it («The merge, and how `main` is closed», «Every
 box's stage», «The lift»). A write changes the keys it names and leaves the others, and a
-file that could not be read is never written over. On msa2 part 2's first real run wrote
-it on 2026-11-21 and the lift took that update live («Proven on msa2 (2026-11-21): part
-2's first real run»); between the part's real runs a run there stops at its gates («How
-far a run walks»).
+file that could not be read is never written over. Beside the entry and part 2's check,
+the reporter reads it at every pass and pages a hold it finds («A hold's page»). On msa2
+part 2's first real run wrote it on 2026-11-21 and the lift took that update live
+(«Proven on msa2 (2026-11-21): part 2's first real run»); between the part's real runs a
+run there stops at its gates («How far a run walks»).
 
 **When the estate last went live** was seeded once by msa2's module with the old press's
 last run, which ended green on 2026-11-09 at 00:27:50 UTC ([`../press.nix`](../press.nix),
@@ -1041,7 +1044,7 @@ every run and every thirty minutes ([`report.py`](report.py)).
     journalctl -u manamesh-press-report -n 5      # on msa2: what it pushed, and why
     systemctl start manamesh-press-report         # on msa2: push now
 
-It is red for one of five things, and its error says which:
+It is red for one of six things, and its error says which:
 
 | The error begins | What happened | What turns it green |
 |---|---|---|
@@ -1050,6 +1053,7 @@ It is red for one of five things, and its error says which:
 | `no run started at its time` | the schedule's first time after the newest run ended has passed by more than an hour, and no run has started since | a run: the timer's next, or one by hand |
 | `the press's status …` or `the schedule … was not read` | the reporter could not read the file or the schedule; it never pushes that as fine | whatever the words name |
 | `the press's entry on the hub's feed was not written` | the reporter could not write `feed.json`, so the wall's menu shows an older picture; the error it met follows, and stands beside any of the faults above | the next pass that writes it |
+| `the hold at <where> was not paged`, `where the press stands was not read … so a hold would page nobody`, `which hold was paged last was not read`, `the hold's page met something` | a hold of the press may have paged nobody («A hold's page»): ntfy did not take the page, or the reporter could not see whether a hold stands. These stand beside any fault of part 1's: the row is the reporter's, and says how its page went, not how a part ended | the pass that sends the page, or sees where the press stands again; a hold lifted first |
 
 - **Nothing on the estate is broken by a red here.** No box takes part 1's work until a
   later part is started, and that part takes the newest run that is prepared. The row
@@ -1066,6 +1070,51 @@ It is red for one of five things, and its error says which:
   07:07 UTC. The backups' verdict is pushed at 07:10 UTC for the same reason (ADR-0033).
 - **A reporter that is gone is the row's heartbeat:** two hours without a push turn it
   red by Gatus itself.
+
+## A hold's page
+
+When the press holds — a run of part 2 stopped past its merge with something in the way,
+and a hand must look; part 3's holds will be the same — the reporter pages it on ntfy, once,
+by name and with what lifts it (Daniel, 2026-11-22; [[press-hold-page]]; ADR-0102's
+amendment of that day). The address is the roster's `pages`,
+`https://ntfy.manamesh.org/manamesh-update`, one of the phone's two topics, which
+`checks.ntfy-door` holds to a door that takes a page.
+
+    title    press held at nas
+    message  the press is held at nas — <why, as the hold has it>
+             lift on msa2: manamesh-press lift
+             part 2, run 20261122T070100Z, since 07:02 UTC
+
+    curl -s 'https://ntfy.manamesh.org/manamesh-update/json?poll=1&since=12h' | jq -c '{time, title, priority, message}'
+    cat /var/lib/manamesh-press/hold-page.json      # on msa2: which hold was paged, and when
+    journalctl -u manamesh-press-report -g hold     # on msa2: what each pass did with it
+
+- **The reporter sends it, not the part** (Daniel's D1, A). Every part's unit starts the
+  reporter when it ends, however it ended — msa2's build refuses a unit in `partUnits`
+  without `reporterPoke` as its ExecStopPost ([`../press.nix`](../press.nix)) — and its
+  timer comes round at :07 and :37. So the page goes seconds after the hold is written, a
+  hold a run left as it was stopped or crashed pages too, and part 3 pages its holds by
+  being a part.
+- **Once per hold** (D2). Which hold was paged is kept in `hold-page.json` — the hold's
+  time, its run and where — so the passes after it, and a boot, page nothing more, and the
+  next hold pages again. Nothing says a second time that a hold still stands: the wall's
+  chip and `hosts_msa2` stay red while it does.
+- **In Daniel's words, at priority 4, whatever the hour** (D3). The message's first line is
+  the sentence a refused start says (`HELD` in [`feed.py`](feed.py)). Priority 4 is Gatus's
+  own for its alerts, and the phone's Do Not Disturb decides what it does at night; Gatus's
+  nightly mute does not hold it back.
+- **A page counts once ntfy answers with the message it took**, whose id the journal
+  says. An answer of any other shape — a page a redirect turned into a read — is no page.
+- **A page that did not go reds the reporter's row** (D4), by name, beside whatever part
+  1's run left: ntfy refused it or was not reached, or `stands.json` could not be read, so
+  a hold would not be seen («The row»). The next pass sends it. A memory that cannot be
+  read pages the hold again and says so — twice is better than never — and a hold lifted
+  before its page went pages nobody.
+- **So a hold pages twice**: once as a failed unit on msa2, from Gatus by mail and ntfy, and
+  once by name from the press. The first is the backstop, and it arrives by mail when ntfy
+  is what is down.
+- **A hand's hold is not a hold here.** The roster's `holds` are decisions, not faults, and
+  page nobody («What a hand holds back»).
 
 ## What moves: the locks
 
@@ -1743,9 +1792,14 @@ is handed the same roster and reads none.
 - **A landing between a repo's merge and its closing.** Seconds apart, and nothing holds
   `main` in them but the estate's own landing tool. The tip is read after the closing, so
   such a landing is found and is a hold; it is not prevented.
-- **A hold nobody reads.** A hold fails part 2's unit, and `hosts_msa2` pages for it once.
-  The press writes no page of its own — the address is declared and unused («The
-  roster», `pages`) — and nothing says a second time that a hold still stands.
+- **A hold that stands on.** A hold pages once — `hosts_msa2` for the failed unit and the
+  reporter by name («A hold's page») — and nothing says a second time that it still
+  stands (Daniel, 2026-11-22: once); the wall's chip and `hosts_msa2` stay red while it does.
+- **A run that died after its merge.** A run that is killed outright, or that msa2 goes down
+  under, writes no hold, so its `main` stays closed with nothing paged by name; after a boot
+  no failed unit is left for `hosts_msa2` either. Part 2's next start says `main is closed by
+  the press and no update is staged`, and the wall draws the run as one that died. Read in the
+  code on 2026-11-22, not fired.
 - **A landing that asks nobody.** While part 2 runs, `tools/merge-watch.sh` holds every
   landing in manamesh behind it. A merge by hand, a landing with `--anyway` and a landing
   in a box repo ask nobody: that is the `main` that moves under a gate.
@@ -2271,6 +2325,31 @@ red and once resolved, so say so first.
 
 The reporter's other verdicts are fired in its suite ([`test_report.py`](test_report.py)),
 which asks the real `systemd-analyze` and pushes to a real server on the build's loopback.
+
+**A hold's page, fired for real.** Every way a page can go is fired in the same suite,
+against a stand-in ntfy on the build's loopback. To page the phone itself without holding
+the press, the reporter is handed a state folder of the drill's own, holding a hold that
+says it is a drill, and a push address nothing listens on, so the real row is left alone.
+**It pages**, once, so say so first:
+
+    mkdir -p /run/press-drill /var/lib/manamesh-press-drill
+    cp -a /var/lib/manamesh-press/status.json /var/lib/manamesh-press-drill/
+    start=$(systemctl show manamesh-press-report -p ExecStart --value)
+    report=$(echo "$start" | grep -o '/nix/store/[^ ;]*/bin/press-report' | head -1)
+    jq '.state_dir = "/var/lib/manamesh-press-drill" | .push_url = "http://127.0.0.1:9/external"' \
+      "$(echo "$start" | grep -o '/nix/store/[^ ;]*-press-report.json' | head -1)" > /run/press-drill/report.json
+    jq '.main = "closed" | .hold = {box: "nas", at: (now | todate), lift: "manamesh-press lift",
+          why: "a drill of the press'"'"'s page for a hold: nothing is held, and nothing waits for a lift",
+          run: {part: 2, id: "drill"}}' \
+      /var/lib/manamesh-press/stands.json > /var/lib/manamesh-press-drill/stands.json
+    # A door that takes no page answers 413, and the pass says so:
+    jq '.pages_url = "https://ntfy.manamesh.org/press-drill"' /run/press-drill/report.json > /run/press-drill/refused.json
+    "$report" --config /run/press-drill/refused.json
+    "$report" --config /run/press-drill/report.json      # pages, and says the id ntfy gave it
+    "$report" --config /run/press-drill/report.json      # pages nothing: the hold was paged
+    rm -rf /run/press-drill /var/lib/manamesh-press-drill
+
+Read it back on the topic (the first command of «A hold's page») and on the phone.
 
 ## Proven on msa2 (2026-11-14)
 

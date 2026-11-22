@@ -2428,3 +2428,51 @@ come from upstream anyhow."* — which the agent read back to him in four points
   the wall says across wallbee's own reboot, which #59 designs with a still for him.
 
 Nothing is built, and no box and no repo but this one was touched.
+
+## Amendment (2026-11-22): the press pages a hold — once, by name, from its reporter ([[pi-consolidation]] #51)
+
+The amendment of 2026-11-21 on part 2's last station left open whether the press writes a page
+of its own for a hold, which was `hosts_msa2`'s red and nothing else; part 2's first real run went
+without one on Daniel's D7, *"no issue"*, since he attended it. Shown the session with six calls
+and a recommendation each, he answered *"D0 51 only as recommended"*, *"D1 A"*, *"D2 once as
+recommended"*, *"D3 ok"*, *"D4 as recommended"*, *"D5 ok not an issue"* — read by the agent, the
+six together, as his go, as on 2026-11-21.
+
+- **The reporter pages a hold, not the part** — D1, A. `manamesh-press-report` already ran after
+  every ending of every part's unit, however it ended — part 1's ExecStopPost, which part 2's unit
+  inherits — and every thirty minutes, and it read where the press stands for the wall's entry. It
+  pages a hold the first time it sees it, on ntfy at the roster's `pages`. So a hold a run left as
+  it was stopped or crashed pages too, a page ntfy did not take goes at the next pass, and part 3's
+  holds page with no code of their own: msa2's build refuses a unit in `partUnits` that does not
+  take the reporter's poke as its ExecStopPost. Put beside it and not taken: part 2 sending the page
+  as it writes the hold, which is lost when ntfy is away that second or the run is killed right
+  after, and which part 3 would have to send too.
+- **Once per hold** — D2. The reporter keeps which hold it paged — the hold's time, its run and
+  where — in `hold-page.json` in the press's state folder, and a new hold pages again. Nothing says
+  a second time that a hold still stands: the wall's chip and `hosts_msa2` stay red while it does.
+  Put beside it and not taken: a reminder each morning while a hold stands.
+- **Its words, at priority 4, whatever the hour** — D3. The title is `press held at <where>`; the
+  message is the sentence a refused start says, `the press is held at <where> — <why>`, then `lift
+  on msa2: <the lift>` and `part <n>, run <id>, since <hh:mm> UTC`. Priority 4 is Gatus's own for
+  its alerts; the phone's Do Not Disturb decides at night, and Gatus's mute does not hold the page
+  back. Put beside it and not taken: holding the page until 07:00 UTC, as the mute does.
+- **A page that did not go reds the reporter's row** — D4. `services_press-prepare` says it by name,
+  as it says an entry it could not write, until a pass sends the page: ntfy refused it or was not
+  reached, or where the press stands could not be read, so a hold would not be seen. The row says
+  how the reporter's page went, not how a part ended, so part 2 still has no row of its own (Daniel,
+  2026-08-18). Put beside it and not taken: the journal alone, with `hosts_msa2`'s page the backstop.
+- **A hold pages twice** — said to him with D1, not asked by itself. `hosts_msa2`'s page for the
+  failed unit, from Gatus by mail and ntfy, stays as it was: the backstop, and the one that arrives
+  when ntfy is what is down. The press's own comes by name.
+- **The proof** — D5. The reporter's suite fires every way a page can go against a stand-in ntfy on
+  the build's loopback. On msa2, after the landing, one real page to Daniel's phone, from a state
+  folder of the drill's own holding a hold that says it is a drill, with a push address nothing
+  listens on so that the real row is left alone: no real run, `main` never closed, no hold on the
+  real press.
+- **The agent's, not put to him:** a page counts once ntfy answers with the message it took, so one
+  a redirect turned into a read is no page; a memory that cannot be read pages the hold again and
+  says so, since twice is better than never; a hold lifted before its page went pages nobody.
+
+Not decided here: a run that is killed outright after its merge, or that msa2 goes down under,
+writes no hold, so its closed `main` is paged by nobody by name. Read in the code during the
+session, not fired, and offered to him as a task of its own without an answer yet.

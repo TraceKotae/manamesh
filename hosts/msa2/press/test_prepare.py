@@ -2736,7 +2736,10 @@ class Suite(unittest.TestCase):
         rig = self.rig
         rig.plan(sleep={"a": 3})
         proc = rig.spawn()
-        rig.wait_for(lambda: rig.record()["boxes"]["a"]["state"] == "building")
+        # The record is written first and the entry after it (prepare.py, `told`): a read
+        # between the two found the entry a station behind once, in msa2's build (2026-11-22).
+        rig.wait_for(lambda: rig.record()["boxes"]["a"]["state"] == "building"
+                     and self.feed_entry()["run"]["point"] == "build-a")
         flying = self.feed_entry()
         run_id = rig.runs()[-1]
         self.assertEqual((flying["run"]["part"], flying["run"]["id"], flying["run"]["outcome"]),

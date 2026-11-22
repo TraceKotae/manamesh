@@ -9,7 +9,9 @@
 # under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
 # Its timer starts it on the roster's one schedule line, and a hand may at any time;
 # `manamesh-press-report.service` pushes where part 1 stands to its Gatus row,
-# `services_press-prepare`, after every run and every thirty minutes. A run and the reporter
+# `services_press-prepare`, after every run and every thirty minutes, and pages a hold of the
+# press once on ntfy, at the roster's `pages` (press/report.py, A HOLD'S PAGE): every part's
+# unit starts it when it ends, which an assertion below holds. A run and the reporter
 # also write the press's entry on the hub's feed (press/feed.py), which hoststats relays as
 # `press`: where the press stands, the part in flight with its walk — the stations a run
 # goes through, press/walk.py — and each part's answer to "would you start now". The wall's
@@ -152,7 +154,7 @@ let
   rowKey = "services_press-prepare";
 
   reportConfig = pkgs.writeText "press-report.json" (builtins.toJSON {
-    schema = "press-report/v2";
+    schema = "press-report/v3";
     state_dir = stateDir;
     inherit schedule;
     # A run started by the timer begins within seconds of its time, and one caught up after a
@@ -161,7 +163,21 @@ let
     push_url = "http://${gatus}:8080/api/v1/endpoints/${rowKey}/external";
     # Declared in health-publisher.nix, co-imported on msa2 (the reporters' shared token).
     token_file = config.sops.secrets.GATUS_PUSH_TOKEN.path;
+    # Where a hold's page goes (press/report.py, A HOLD'S PAGE): the roster's address, which
+    # checks.ntfy-door holds to a door that takes a page. ntfy takes it with no login, as
+    # every publisher on the mesh does.
+    pages_url = roster.pages;
   });
+
+  # HOW A PART'S UNIT TELLS THE REPORTER IT ENDED — one spelling, which part 1's unit carries,
+  # part 2's inherits and an assertion below holds every part's unit to. The reporter writes
+  # the wall's entry anew and pages a hold only when it runs, so a part whose unit did not
+  # start it would leave the wall behind and a hold of its own unpaged until the timer's next
+  # pass, up to thirty minutes later. `restart`, not `start`: a report in flight read the
+  # status before the run wrote its ending, and a start would join it. The `-`: a poke that
+  # systemd turns down — the box is going down — must not make a run that ended well a failed
+  # unit; the reporter's own timer comes round within thirty minutes.
+  reporterPoke = "-${config.systemd.package}/bin/systemctl restart --no-block manamesh-press-report.service";
 
   # A RUN'S CEILING, and its wait for msa2's build lock (hosts/msa2/nixcache.nix, `buildLockLib`,
   # says why there is one lock: the cache builder builds on this box under the same caps, and
@@ -587,13 +603,14 @@ in
     description = "Where the press writes its entry on the hub's feed; read by the collector that relays it.";
   };
 
-  # The ntfy address the press's parts write their pages to (press/roster.nix, `pages`), for
-  # checks.ntfy-door, which holds it to a door that takes a page. No part publishes there yet.
+  # The ntfy address the press's pages go to (press/roster.nix, `pages`), for checks.ntfy-door,
+  # which holds it to a door that takes a page. The reporter pages a hold there
+  # (press/report.py, A HOLD'S PAGE).
   options.manamesh.press.pagesTopic = lib.mkOption {
     type = lib.types.str;
     readOnly = true;
     default = roster.pages;
-    description = "The ntfy address the press's parts write their pages to.";
+    description = "The ntfy address the press's pages go to: the reporter pages a hold there.";
   };
 
   # What the wall's button is handed (update-control.nix): the command that asks a part for its
@@ -646,6 +663,20 @@ in
         assertion = lib.all (u: config.systemd.services ? ${lib.removeSuffix ".service" u})
           (lib.attrValues cfg.partUnits);
         message = "hosts/msa2/press.nix: `partUnits` names a unit this host does not declare: ${toString (lib.attrValues cfg.partUnits)}.";
+      }
+      {
+        # A part holds by writing the hold and failing its unit; the reporter pages it when
+        # the unit's end starts it (`reporterPoke`). A part whose unit did not would hold
+        # with nothing said by name until the timer's next pass, and leave the wall behind.
+        assertion = lib.all (u: lib.elem reporterPoke (lib.toList
+            (config.systemd.services.${lib.removeSuffix ".service" u}.serviceConfig.ExecStopPost or [ ])))
+          (lib.attrValues cfg.partUnits);
+        message = ''
+          hosts/msa2/press.nix: a part's unit does not start the reporter when it ends — every
+          unit in `partUnits` (${toString (lib.attrValues cfg.partUnits)}) takes `reporterPoke`
+          as its ExecStopPost, so that a hold it leaves is paged at once and the wall is told
+          how it ended (press/report.py, A HOLD'S PAGE).
+        '';
       }
       {
         assertion = lib.hasSuffix " UTC" schedule;
@@ -821,13 +852,10 @@ in
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax;
         # The row hears of every ending at once, a run that was killed included — and so does
         # the wall, since the reporter writes the feed's entry anew at every pass, which a
-        # killed run left saying "part 1 is running": this runs
-        # however the unit ends, where a line at the program's end would not. `restart`, not
-        # `start`: a report in flight read the status before this run wrote its ending, and a
-        # start would join it. The `-`: a poke that systemd turns down — the box is going
-        # down — must not make a run that ended well a failed unit; the reporter's own timer
-        # comes round within thirty minutes.
-        ExecStopPost = "-${config.systemd.package}/bin/systemctl restart --no-block manamesh-press-report.service";
+        # killed run left saying "part 1 is running", and so does the phone, since the same
+        # pass pages a hold a run left: this runs however the unit ends, where a line at the
+        # program's end would not (`reporterPoke`, above, says the rest).
+        ExecStopPost = reporterPoke;
       };
     };
 
