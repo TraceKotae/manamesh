@@ -34,9 +34,10 @@
 #     nas dead longer than that cancels the consumers loudly (named journal lines,
 #     the jellyfin Gatus row) and they are started by hand after storage returns —
 #     the same runbook step as any deliberate tank stop.
-# Deliberate tank.mount stops (nas maintenance) still stop container@jellyfin with
-# the mount — the storage-reboot rule enforced by systemd; the runbook's
-# start-consumers step (or the Gatus red) is what brings it back.
+# Deliberate tank.mount stops (nas maintenance) still stop jellyfin with the mount — since
+# 2026-11-22 its pod, manamesh-pod-jellyfin, whose unit declares RequiresMountsFor=/tank/media
+# (hosts/msa2/services.nix) where the container's bind generated it — the storage-reboot rule
+# enforced by systemd; the runbook's start-consumers step (or the Gatus red) is what brings it back.
 {
   fileSystems."/tank" = {
     device = "100.94.1.94:/"; # nas mesh IP, NFSv4 pseudo-root

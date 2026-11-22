@@ -23,10 +23,13 @@
 # the Granite-Ridge boot-hang caveat.
 #
 # HOST-ONLY: this grants nothing to containers by itself. The opt-in contract (ADR-0039) has a
-# form per lane: a POD needs `devices: [ /dev/dri:/dev/dri ]` + `group_add` of the render gid in
-# its own compose; a LANE-1 CONTAINER needs `allowedDevices` + a `/dev/dri` bind on the container,
-# `hardware.graphics.enable` INSIDE (the Mesa/VAAPI userspace), and render-group membership for
-# its service user — app/jellyfin/container.nix is the exemplar.
+# form per lane: a POD names this node by PCI address in compose's long syntax (`source:` the
+# by-path name, `target: /dev/dri/renderD128`) + `group_add` of the render gid, and brings its own
+# VA userspace in its image — app/jellyfin/compose.yaml is the exemplar since 2026-11-22; never
+# `/dev/dri:/dev/dri`, which hands a pod both GPUs. A LANE-1 CONTAINER needs `allowedDevices` + a
+# `/dev/dri` bind on the container, `hardware.graphics.enable` INSIDE (the Mesa/VAAPI userspace),
+# and render-group membership for its service user (app/jellyfin/container.nix was the exemplar
+# until 2026-11-22; ADR-0039's 2026-08-31 amendment keeps the form).
 #
 # NAME THE DEVICE BY PCI ADDRESS, never by number: `/dev/dri/by-path/pci-0000:01:00.0-render` is
 # this iGPU, `pci-0000:06:00.0-render` the R9700. renderD<n>/card<n> are probe order, and the

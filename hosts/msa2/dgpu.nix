@@ -9,7 +9,7 @@
 # /dev/kfd, a render node with AV1 encode, ROCm agents visible (measured 2026-09-05, twice:
 # first boot and a cold start from the rack). Every ROCm/HIP/PyTorch userspace lives INSIDE the
 # consumer that needs it (ADR-0080's lane rule, the same way the iGPU's VAAPI userspace is inside
-# jellyfin's container); the host carries only what a kernel needs.
+# jellyfin's image); the host carries only what a kernel needs.
 #
 # The one thing the host adds here is OverDrive: RDNA4 exposes no manual fan duty through hwmon
 # (no pwm1_enable on this generation — measured), fan control lives behind amdgpu's OverDrive

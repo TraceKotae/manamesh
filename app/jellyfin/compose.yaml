@@ -1,0 +1,114 @@
+# app/jellyfin/ — Jellyfin, the media server (movies, TV, the YouTube downloads), mesh-only, in-house TLS.
+#
+# H2S pod (ADR-0003/0006/0012) on the image Jellyfin's makers publish (image.nix): sidecar + app + nginx
+# share the sidecar's ONE network namespace and reach each other on 127.0.0.1 — jellyfin :8096, nginx
+# :443. Only nginx is reachable inbound (wt0:443 over the mesh, the three grants in netbird/policies.tf);
+# a netns guest can't publish a host port. Lifecycle is whole-stack (ADR-0003).
+#
+# Lane 2 again since 2026-11-22 ([[jellyfin-docker]], ADR-0080's 2026-11-14 amendment): it ran as a pod
+# until 2026-08-31 and as a lane-1 container in between. What the container held comes over unchanged:
+#   * the SAME mesh peer `jellyfin` (100.94.209.4): its identity was carried into nb-state by
+#     jellyfin-identity-carry (hosts/msa2/services.nix), so this pod has no setup key;
+#   * the SAME tree at the SAME paths: /var/lib/jellyfin bound at /var/lib/jellyfin, the JELLYFIN_*_DIR
+#     variables set to the container's layout. jellyfin.db stores absolute paths under
+#     /var/lib/jellyfin/config (14, measured 2026-11-22) — at the image's /config they would point
+#     nowhere — and a revert to the container reads what this pod writes;
+#   * uid 1200 with the render group, the iGPU alone by PCI address, the library read-only;
+#   * the transcode config declared, not clicked: config/encoding.xml, installed before each start.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `jellyfin`). Kernel-mode WireGuard is MANDATORY
+  # to serve netns-sharing siblings (ADR-0003). Block mirrors app/manyfold. NB_SETUP_KEY is the unit's
+  # placeholder, a value no key ever had: the sidecar runs on the carried identity and never enrols.
+  sidecar:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: jellyfin-sidecar
+    hostname: jellyfin                   # mesh peer name -> the netbird_peer "jellyfin" data source (DNS record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?the placeholder in hosts/msa2/services.nix — the identity is carried, never enrolled}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: jellyfin
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # the peer's identity, carried in once and kept across down and up
+    restart: unless-stopped
+
+  # Jellyfin — the official image, its entrypoint as it is. NON-root as the estate's uid 1200 (ADR-0040
+  # amended 2026-07-23; the image's default is root), in LOCKSTEP with the tmpfiles owner of
+  # /var/lib/jellyfin (hosts/msa2/services.nix). It listens on :8096 in the shared netns; nginx is the door.
+  app:
+    image: ${JELLYFIN_IMAGE:?store-loaded image (app/jellyfin/image.nix -> services.nix images)}
+    container_name: jellyfin-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    user: "1200:1200"
+    # The render group (gid 303, the NixOS static id) is the device grant (ADR-0039's opt-in contract):
+    # membership, not the node's 0666, which udev could tighten.
+    group_add:
+      - "303"
+    # The container's layout, not the image's /config and /cache (header). XDG_CACHE_HOME routes mesa's
+    # shader cache, dotnet's and fontconfig's there too.
+    environment:
+      JELLYFIN_DATA_DIR: /var/lib/jellyfin/config
+      JELLYFIN_CONFIG_DIR: /var/lib/jellyfin/config/config
+      JELLYFIN_LOG_DIR: /var/lib/jellyfin/config/log
+      JELLYFIN_CACHE_DIR: /var/lib/jellyfin/cache
+      XDG_CACHE_HOME: /var/lib/jellyfin/cache
+    # ⭐ THE iGPU, BY PCI ADDRESS, AND NOTHING ELSE (ADR-0039's 2026-09-05 amendment, ADR-0082 decision 4):
+    # a media server has no business waking the R9700, and a number is not a name — the card's arrival
+    # once moved `renderD128` onto it ([[jellyfin-gpu-device-pin]]). Long syntax, because the short form
+    # reads the BDF's own colons as its separators (ADR-0083 decision 1). The image brings its own VA
+    # driver. ONE node, under TWO names inside, both entries from the same by-path source:
+    #   * its by-path name — what config/encoding.xml hands ffmpeg, the same string as the source;
+    #   * its kernel name (renderD129 while the R9700 is up, renderD128 without it — probe order), which
+    #     the unit resolves from the by-path link at each start (hosts/msa2/services.nix). libdrm, under
+    #     libva, takes a node for a render node only when /dev/dri/<its kernel name> exists: the iGPU
+    #     mapped in as renderD128 alone gave "Failed to a DRM display" and no encode at all, and under
+    #     its own name it decoded and encoded (both measured on msa2 2026-11-22, [[jellyfin-docker]]).
+    devices:
+      - source: /dev/dri/by-path/pci-0000:01:00.0-render
+        target: /dev/dri/by-path/pci-0000:01:00.0-render
+        permissions: rwm
+      - source: /dev/dri/by-path/pci-0000:01:00.0-render
+        target: ${JELLYFIN_RENDER_NODE:?the iGPU's kernel name, resolved from its by-path link at each start in hosts/msa2/services.nix}
+        permissions: rwm
+    volumes:
+      - /var/lib/jellyfin:/var/lib/jellyfin   # NVMe — library DB, metadata, settings, cache (ADR-0014)
+      - /tank/media:/media:ro            # NAS library, READ-ONLY (Jellyfin writes metadata to the tree, never here)
+    # The image declares /config and /cache as volumes; nothing here uses them, and without a mount
+    # docker would leave two empty anonymous volumes behind at every start.
+    tmpfs:
+      - /config
+      - /cache
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies jellyfin on loopback
+  # with WebSocket upgrade for the client live channel (/socket) — ADR-0006/0012; config/nginx.conf.
+  # Gated on app *started* (NOT healthy) so a slow first start can't block `up -d`.
+  nginx:
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
+    container_name: jellyfin-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+      - ${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:

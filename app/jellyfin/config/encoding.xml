@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- app/jellyfin/config/encoding.xml — Jellyfin's transcode settings, DECLARED (ADR-0040's amendments
+     of 2026-08-31 and 2026-11-22): the pod's unit installs this file before every start
+     (hosts/msa2/services.nix), so a change made in the dashboard lasts until the next restart.
+     Change this file instead. It is what the NixOS module forced while Jellyfin was lane 1, field
+     for field: the device is the iGPU's by-path name, which compose creates inside the container as
+     well (app/jellyfin/compose.yaml). Jellyfin writes the file back at start with every field it
+     does not set filled in; nothing keeps a copy of the file it replaces (Daniel, 2026-11-22). -->
+<EncodingOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <HardwareAccelerationType>vaapi</HardwareAccelerationType>
+  <VaapiDevice>/dev/dri/by-path/pci-0000:01:00.0-render</VaapiDevice>
+  <EncodingThreadCount>-1</EncodingThreadCount>
+  <EnableThrottling>false</EnableThrottling>
+  <EnableTonemapping>false</EnableTonemapping>
+  <EnableSubtitleExtraction>true</EnableSubtitleExtraction>
+  <H264Crf>23</H264Crf>
+  <H265Crf>28</H265Crf>
+  <EnableHardwareEncoding>true</EnableHardwareEncoding>
+  <AllowHevcEncoding>true</AllowHevcEncoding>
+  <AllowAv1Encoding>false</AllowAv1Encoding>
+  <EnableIntelLowPowerH264HwEncoder>false</EnableIntelLowPowerH264HwEncoder>
+  <EnableIntelLowPowerHevcHwEncoder>false</EnableIntelLowPowerHevcHwEncoder>
+  <EnableDecodingColorDepth10HevcRext>false</EnableDecodingColorDepth10HevcRext>
+  <EnableDecodingColorDepth12HevcRext>false</EnableDecodingColorDepth12HevcRext>
+  <HardwareDecodingCodecs>
+    <string>av1</string>
+    <string>h264</string>
+    <string>hevc</string>
+    <string>hevc10bit</string>
+    <string>vp9</string>
+  </HardwareDecodingCodecs>
+</EncodingOptions>

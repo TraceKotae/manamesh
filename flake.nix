@@ -3100,97 +3100,222 @@
             touch $out
           '';
 
-        # jellyfin's lane-1 invariants, by pure evaluation (the status/hub shape —
-        # ADR-0080's "assert the configuration exists" rule). The three mechanisms this
-        # migration added are pinned where they are DECLARED: the tank bind that carries
-        # the unit-level mount relationship, the two-halves device door, and the forced
-        # transcode config — plus the mold floor every container asserts. One sad path
-        # was forced once before landing (tone-mapping flipped true → the check redded).
+        # jellyfin's pod invariants, by pure evaluation and the pod's own text (ADR-0080's "assert
+        # the configuration exists" rule; [[jellyfin-docker]]). What the move must not lose is pinned
+        # where it is DECLARED: the one peer (no container beside the pod, no key, the placeholder,
+        # the carry ordered first), the tree at its own paths, uid 1200 with the render group, the
+        # iGPU by PCI address — under its by-path name and under its kernel name resolved at each
+        # start, which libdrm needs (measured 2026-11-22) — the declared transcode config and its
+        # install, the tank tie, the recipe held inside 10.11, the proxy contract and the cert
+        # reload. One sad path was forced once before landing (the app's uid changed → the check
+        # redded).
         jellyfin-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             lib = nixpkgs.lib;
             host = self.nixosConfigurations.msa2.config;
-            c = host.containers.jellyfin;
-            ctr = c.config;
-            jf = ctr.services.jellyfin;
-            vhost = ctr.services.nginx.virtualHosts."jellyfin.manamesh.org";
-            wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
-            media = c.bindMounts."/media" or { };
-            state = c.bindMounts."/var/lib/jellyfin" or { };
-            tls = c.bindMounts."/etc/tls" or { };
-            dri = c.bindMounts."/dev/dri" or { };
-            devices = map (d: d.node) c.allowedDevices;
+            pod = host.manamesh.pods.jellyfin or { enable = false; };
+            unit = host.systemd.services.manamesh-pod-jellyfin or { };
+            carry = host.systemd.services.jellyfin-identity-carry or { };
+            # The pod's own files, read as text the way gpu-device-by-path reads compose:
+            # path concatenation, never interpolation.
+            compose = builtins.readFile ./app/jellyfin/compose.yaml;
+            nginx = builtins.readFile ./app/jellyfin/config/nginx.conf;
+            encoding = builtins.readFile ./app/jellyfin/config/encoding.xml;
+            recipe = builtins.readFile ./app/jellyfin/image.nix;
+            inCompose = s: lib.hasInfix s compose;
+            inEncoding = s: lib.hasInfix s encoding;
+            inNginx = s: lib.hasInfix s nginx;
             # The transcoder, chosen: msa2's iGPU by PCI address ([[jellyfin-gpu-device-pin]],
-            # ADR-0039 + ADR-0082). Spelled ONCE here because the same string has to be both
-            # halves of the grant — the container's allowedDevices and the module's own
-            # DeviceAllow/<VaapiDevice> — and a check that let them differ would be checking
-            # nothing. The generic "never a renderD<n>" rule is gpu-device-by-path below;
-            # this pins WHICH GPU, which is the decision the generic check cannot see.
+            # ADR-0039 + ADR-0082). The generic "never a renderD<n> as a source" rule is
+            # gpu-device-by-path below; this pins WHICH GPU, the decision it cannot see.
             gpuNode = "/dev/dri/by-path/pci-0000:01:00.0-render";
-            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            mounts = lib.toList (unit.unitConfig.RequiresMountsFor or [ ]);
             problems =
-              lib.optional (host.manamesh.pods ? jellyfin)
-                "the jellyfin POD is still declared — pod and container would share one peer"
-              ++ lib.optional (host.sops.secrets ? jellyfin_nb_setup_key)
-                "the pod's setup key is still declared on the host — the identity is seeded and the key is spent"
-              ++ lib.optional (ctr.networking.hostName != "jellyfin" || ctr.services.netbird.clients.jellyfin.interface != "wt0")
-                "the peer name or the mesh interface moved — the A-record, the Gatus row and all three grants key on the old ones"
-              ++ lib.optional ((media.hostPath or "") != "/tank/media" || !(media.isReadOnly or false))
-                "the library is not the tank's media dataset read-only — jellyfin could write the library, or read nothing"
-              ++ lib.optional ((state.hostPath or "") != "/var/lib/jellyfin" || (state.isReadOnly or true))
-                "the state tree is not the host's /var/lib/jellyfin read-write — the pod's DB would be orphaned"
-              ++ lib.optional (jf.dataDir != "/var/lib/jellyfin/config" || jf.cacheDir != "/var/lib/jellyfin/cache")
-                "the data/cache dirs moved off the pod's byte-identical layout — the migration becomes a copy"
-              ++ lib.optional (ctr.users.users.jellyfin.uid or null != 1200 || ctr.users.groups.jellyfin.gid or null != 1200)
-                "the uid is not pinned 1200 — a dynamic allocation lands foreign numbers on the host tree (the vaultwarden trap)"
-              ++ lib.optional (!(builtins.elem "render" (ctr.users.users.jellyfin.extraGroups or [ ])))
-                "jellyfin is not in render — the declared device grant is gone (0666 luck is not a contract)"
-              ++ lib.optional (!(builtins.elem gpuNode devices) || (dri.hostPath or "") != "/dev/dri")
-                "the device door lost a half — DeviceAllow and the /dev/dri bind must both hold (DevicePolicy=closed)"
-              ++ lib.optional (!(ctr.hardware.graphics.enable or false))
-                "no Mesa inside — a device node without the VAAPI userspace gives 'no VA display' (measured on the spike)"
-              ++ lib.optional (!jf.hardwareAcceleration.enable
-                  || jf.hardwareAcceleration.type != "vaapi"
-                  || jf.hardwareAcceleration.device != gpuNode
-                  || !jf.forceEncodingConfig)
-                "the transcode config is not declared-and-forced VAAPI on the iGPU's by-path node — the pod era's never-clicked UI step returns, or the transcoder moved off the GPU that was chosen"
-              ++ lib.optional (!jf.transcoding.enableHardwareEncoding || !jf.transcoding.hardwareEncodingCodecs.hevc)
+              lib.optional (host.containers ? jellyfin)
+                "the lane-1 container is still declared — container and pod would run one peer twice"
+              ++ lib.optional (!(pod.enable or false))
+                "the jellyfin pod is not enabled"
+              ++ lib.optional ((pod.netbird.keyFile or null) != null || host.sops.secrets ? jellyfin_nb_setup_key)
+                "a setup key is declared — the identity is carried, and a key could enrol a second peer"
+              ++ lib.optional ((unit.environment.NB_SETUP_KEY or "") != "none-the-identity-is-carried")
+                "the placeholder setup key is gone — a sidecar on an empty volume could enrol a peer"
+              ++ lib.optional (!(builtins.elem "manamesh-pod-jellyfin.service" (carry.requiredBy or [ ]))
+                  || !(builtins.elem "manamesh-pod-jellyfin.service" (carry.before or [ ])))
+                "the identity carry is not required before the pod — its sidecar could start on an empty volume"
+              ++ lib.optional (!(lib.hasInfix "manamesh-jellyfin_nb-state manamesh-jellyfin nb-state" (carry.serviceConfig.ExecStart or "")))
+                "the carry does not fill the volume compose names (project manamesh-jellyfin, key nb-state)"
+              ++ lib.optional (!(inCompose "hostname: jellyfin") || !(inCompose "NB_HOSTNAME: jellyfin")
+                  || !(inCompose "- nb-state:/var/lib/netbird"))
+                "the peer name or its state moved — the A-record, the Gatus row and all three grants key on `jellyfin`"
+              ++ lib.optional (!(lib.hasInfix ''trackedTag = "10.11.*";'' recipe))
+                "the recipe may move past 10.11 — 12 changes the database for good and moves by hand, behind a backup ([[jellyfin-12]])"
+              ++ lib.optional (!(inCompose ''user: "1200:1200"''))
+                "the app does not run as uid 1200 — the tree is 1200's, and the image's default is root"
+              ++ lib.optional (!(builtins.elem "d /var/lib/jellyfin 0700 1200 1200 -" host.systemd.tmpfiles.rules))
+                "the tree's tmpfiles owner is not 1200 — the uid lockstep with compose is broken"
+              ++ lib.optional (!(inCompose ''- "303"''))
+                "the render group is not added — the device grant is the group, not the node's 0666"
+              ++ lib.optional (!(inCompose "source: ${gpuNode}") || !(inCompose "target: ${gpuNode}"))
+                "the device is not the iGPU by PCI address — the transcoder chosen on 2026-09-05 (ADR-0039)"
+              ++ lib.optional (!(inCompose "target: \${JELLYFIN_RENDER_NODE:?")
+                  || !(lib.hasInfix "readlink -e ${gpuNode}" (unit.preStart or ""))
+                  || !(lib.hasInfix "JELLYFIN_RENDER_NODE=" (unit.preStart or ""))
+                  || !(builtins.elem "-/run/jellyfin-pod/render-node.env" (pod.environmentFiles or [ ])))
+                "the iGPU is not also inside under its kernel name, resolved at each start — libdrm takes it for no render node, and VAAPI opens nothing (measured 2026-11-22)"
+              ++ lib.optional (!(inCompose "- /var/lib/jellyfin:/var/lib/jellyfin"))
+                "the tree is not at its own path — jellyfin.db's absolute paths would point nowhere"
+              ++ lib.optional (!(inCompose "- /tank/media:/media:ro"))
+                "the library is not the tank's media dataset read-only"
+              ++ lib.optional (!(inCompose "JELLYFIN_DATA_DIR: /var/lib/jellyfin/config")
+                  || !(inCompose "JELLYFIN_CONFIG_DIR: /var/lib/jellyfin/config/config")
+                  || !(inCompose "JELLYFIN_LOG_DIR: /var/lib/jellyfin/config/log")
+                  || !(inCompose "JELLYFIN_CACHE_DIR: /var/lib/jellyfin/cache")
+                  || !(inCompose "XDG_CACHE_HOME: /var/lib/jellyfin/cache"))
+                "the paths left the container's layout — at the image's /config and /cache the database's paths point nowhere"
+              ++ lib.optional (!(lib.hasInfix "/var/lib/jellyfin/config/config/encoding.xml" (unit.preStart or "")))
+                "the declared encoding.xml is not installed before each start — the dashboard's encoding settings would rule again"
+              ++ lib.optional (!(inEncoding "<HardwareAccelerationType>vaapi</HardwareAccelerationType>")
+                  || !(inEncoding "<VaapiDevice>${gpuNode}</VaapiDevice>"))
+                "the transcode config is not VAAPI on the iGPU's by-path name — the same string as compose's source and target"
+              ++ lib.optional (!(inEncoding "<EnableHardwareEncoding>true</EnableHardwareEncoding>")
+                  || !(inEncoding "<AllowHevcEncoding>true</AllowHevcEncoding>"))
                 "hardware encoding (H.264 + HEVC) is off — the capability ADR-0039 bought"
-              ++ lib.optional (jf.transcoding.hardwareEncodingCodecs.av1 or false)
-                "AV1 encode is declared — VCN 3.1.2 has none; jellyfin would hand ffmpeg an impossible job"
-              ++ lib.optional (jf.transcoding.enableToneMapping)
-                "tone-mapping is on — that needs the unproven OpenCL stack proven first (its own task, never a rider)"
-              ++ lib.optional ((ctr.systemd.services.jellyfin.environment.XDG_CACHE_HOME or "") != "/var/lib/jellyfin/cache")
-                "XDG_CACHE_HOME is off the cache tree — mesa's shader cache dies against HOME=/var/empty (measured)"
-              ++ lib.optional (!(lib.hasInfix "proxy_set_header Upgrade" vhost.extraConfig)
-                  || !(lib.hasInfix "proxy_read_timeout      3600s" vhost.extraConfig)
-                  || !(lib.hasInfix "client_max_body_size 100M" vhost.extraConfig))
+              ++ lib.optional (!(inEncoding "<AllowAv1Encoding>false</AllowAv1Encoding>"))
+                "AV1 encode is not off — VCN 3.1.2 has none; jellyfin would hand ffmpeg an impossible job"
+              ++ lib.optional (!(inEncoding "<EnableTonemapping>false</EnableTonemapping>"))
+                "tone-mapping is not off — that needs the unproven OpenCL stack proven first (its own task, never a rider)"
+              ++ lib.optional (!(builtins.elem "/tank/media" mounts))
+                "the pod is not tied to the tank's mount — a NAS stop would leave it serving a dead mount"
+              ++ lib.optional (!(inNginx "proxy_set_header Upgrade") || !(inNginx "proxy_read_timeout      3600s")
+                  || !(inNginx "client_max_body_size 100M"))
                 "the proxy contract thinned — websocket upgrade, hour-long streams and dashboard uploads are declared verbatim or not at all"
-              ++ lib.optional (!(lib.hasInfix ''X-Manamesh-Pod                    "jellyfin"'' vhost.extraConfig))
+              ++ lib.optional (!(inNginx ''X-Manamesh-Pod                     "jellyfin"''))
                 "the estate headers thinned — X-Manamesh-Pod names the terminator"
-              ++ lib.optional (vhost.sslCertificate != "/etc/tls/fullchain.pem"
-                  || (tls.hostPath or "") != "/var/lib/acme/manamesh.org" || !(tls.isReadOnly or false))
-                "the wildcard is not the host's ACME store, bind-mounted read-only"
-              ++ lib.optional (!(builtins.elem 443 wt0Ports && builtins.elem 80 wt0Ports))
-                "the door is not open on wt0 — nothing on the mesh could reach the server"
-              ++ lib.optional (ctr.networking.firewall.allowedTCPPorts != [ ])
-                "ports are open on EVERY interface — the cable would answer too (ADR-0080's cable rule)"
-              ++ lib.optional (!(builtins.elem "jellyfin" natNames))
-                "jellyfin is not a manamesh.containerNat member — no egress to the control plane"
-              ++ lib.optional (!(lib.hasInfix "-M jellyfin reload nginx" (host.systemd.services.jellyfin-cert-reload.script or "")))
-                "the wildcard renewal reload does not reach the container's nginx";
+              ++ lib.optional (!(lib.hasInfix "docker exec jellyfin-nginx nginx -s reload" (host.systemd.services.jellyfin-cert-reload.script or "")))
+                "the wildcard renewal reload does not reach the pod's nginx";
           in
           pkgs.runCommand "jellyfin-invariants"
             { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
             if [ -n "$PROBLEMS" ]; then
-              echo "jellyfin lane-1 invariants VIOLATED:" >&2
+              echo "jellyfin pod invariants VIOLATED:" >&2
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod and setup key retired, same peer on wt0, library RO off the tank, state RW byte-identical, uid 1200 + render pinned, device door whole (DeviceAllow + bind + Mesa inside), VAAPI declared-and-forced on the iGPU by PCI address with honest codec set (no AV1 encode, tone-mapping off), cache home routed, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: no container beside the pod, no key, the placeholder set and the carry first; same peer and state volume; recipe held inside 10.11; uid 1200 in lockstep with tmpfiles, render group, the iGPU by PCI address under its by-path name and its kernel name resolved at each start; the tree at its own paths, the library read-only; encoding.xml declared (VAAPI on the by-path name, H.264 + HEVC encode, no AV1 encode, tone-mapping off) and installed before each start; tied to the tank; proxy contract verbatim; the cert reload reaches the pod's nginx"
             touch $out
           '';
+
+        # jellyfin's identity carry, every way out fired once ([[jellyfin-docker]]): the script
+        # hosts/msa2/services.nix runs before every start of the pod (app/jellyfin/identity-carry.sh),
+        # against a stand-in docker and systemctl. Carried and read back, with compose's two labels;
+        # an empty file in an existing volume carried over; an identity already there left alone,
+        # whatever the source says; and refused — leaving no volume behind — while the container runs,
+        # when its state cannot be read, when there is nothing to carry, when docker cannot answer,
+        # and when the arguments are not five.
+        jellyfin-identity-carry =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in
+          pkgs.runCommand "jellyfin-identity-carry"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.gnugrep ]; }
+            ''
+              set -euo pipefail
+              script=${./app/jellyfin/identity-carry.sh}
+              mkdir bin
+              cat > bin/docker <<'EOF'
+              #!${pkgs.bash}/bin/bash
+              set -eu
+              if [ -n "''${DOCKER_DEAD:-}" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
+              case "$1 $2" in
+                "volume ls") ls "$VOLS" ;;
+                "volume inspect")
+                  v=''${*: -1}
+                  if [ ! -d "$VOLS/$v" ]; then echo "Error: No such volume: $v" >&2; exit 1; fi
+                  echo "$VOLS/$v/_data" ;;
+                "volume create")
+                  shift 2; labels=""
+                  while [ "$1" = --label ]; do labels="$labels$2"$'\n'; shift 2; done
+                  mkdir -p "$VOLS/$1/_data"; printf '%s' "$labels" > "$VOLS/$1/labels"; echo "$1" ;;
+                *) echo "stand-in docker: unexpected $*" >&2; exit 9 ;;
+              esac
+              EOF
+              cat > bin/systemctl <<'EOF'
+              #!${pkgs.bash}/bin/bash
+              if [ "$1" != is-active ]; then echo "stand-in systemctl: unexpected $*" >&2; exit 9; fi
+              case "$UNIT_STATE" in
+                active) echo active; exit 0 ;;
+                silent) exit 1 ;;
+                *) echo "$UNIT_STATE"; exit 3 ;;
+              esac
+              EOF
+              chmod +x bin/docker bin/systemctl
+              export PATH="$PWD/bin:$PATH"
+              mkdir src; echo '{"PrivateKey":"the-carried-one"}' > src/config.json
+              src=$PWD/src/config.json
+
+              # carry ARGS... — run the script, keep its output and its exit code
+              carry() { rc=0; bash "$script" "$@" > out 2>&1 || rc=$?; }
+              fail() { cat out >&2; echo "jellyfin-identity-carry: $1" >&2; exit 1; }
+              novol() { if [ -e "$VOLS/vol" ]; then fail "$1 — and left a volume behind"; fi; }
+
+              echo "1. carried, with compose's labels, mode 0600, read back"
+              export VOLS=$PWD/v1 UNIT_STATE=inactive; mkdir "$VOLS"
+              carry "$src" vol proj nb-state ctr.service
+              [ "$rc" = 0 ] || fail "a stopped container's identity was not carried (rc $rc)"
+              cmp -s "$src" "$VOLS/vol/_data/default.json" || fail "the carried file differs"
+              [ "$(stat -c %a "$VOLS/vol/_data/default.json")" = 600 ] || fail "the carried file is not 0600"
+              grep -qx com.docker.compose.project=proj "$VOLS/vol/labels" || fail "no project label"
+              grep -qx com.docker.compose.volume=nb-state "$VOLS/vol/labels" || fail "no volume label"
+              grep -q "read back equal" out || fail "the carry did not say so"
+
+              echo "2. an identity already there is left alone, whatever the source says"
+              echo '{"PrivateKey":"another"}' > src/other.json
+              carry "$PWD/src/other.json" vol proj nb-state ctr.service
+              [ "$rc" = 0 ] || fail "an identity already in place was refused (rc $rc)"
+              cmp -s "$src" "$VOLS/vol/_data/default.json" || fail "an identity already in place was overwritten"
+              grep -q "already holds an identity" out || fail "it did not say the identity was there"
+
+              echo "3. an empty file in an existing volume is carried over"
+              : > "$VOLS/vol/_data/default.json"
+              carry "$src" vol proj nb-state ctr.service
+              [ "$rc" = 0 ] && cmp -s "$src" "$VOLS/vol/_data/default.json" || fail "an empty identity was not replaced"
+
+              echo "4. a failed container counts as stopped"
+              export VOLS=$PWD/v4 UNIT_STATE=failed; mkdir "$VOLS"
+              carry "$src" vol proj nb-state ctr.service
+              [ "$rc" = 0 ] || fail "a failed container's identity was not carried (rc $rc)"
+
+              for case in "5 active running" "6 silent unread" "7 activating starting" "8 deactivating stopping"; do
+                set -- $case
+                echo "$1. refused while the container is $3"
+                export VOLS=$PWD/v$1 UNIT_STATE=$2; mkdir "$VOLS"
+                carry "$src" vol proj nb-state ctr.service
+                [ "$rc" = 1 ] || fail "carried (or crashed, rc $rc) while the container is $3"
+                novol "refused while $3"
+              done
+
+              echo "9. refused when there is nothing to carry"
+              export VOLS=$PWD/v9 UNIT_STATE=inactive; mkdir "$VOLS"
+              carry "$PWD/src/absent.json" vol proj nb-state ctr.service
+              [ "$rc" = 1 ] || fail "no source, yet not refused (rc $rc)"
+              grep -q "nothing to carry" out || fail "it did not say there was nothing to carry"
+              novol "no source"
+
+              echo "10. refused when docker cannot answer"
+              export VOLS=$PWD/v10 DOCKER_DEAD=1; mkdir "$VOLS"
+              carry "$src" vol proj nb-state ctr.service
+              [ "$rc" != 0 ] || fail "a docker that cannot answer read as no volume"
+              novol "docker dead"
+              unset DOCKER_DEAD
+
+              echo "11. refused without exactly five arguments"
+              carry "$src" vol proj nb-state
+              [ "$rc" = 2 ] || fail "four arguments were taken (rc $rc)"
+
+              echo "ok: carried with compose's labels and read back; an empty one replaced; one in place left alone; refused while the container runs, starts or stops, when its state is unread, with nothing to carry, with docker silent, and with the wrong arguments — no volume left behind"
+              touch $out
+            '';
 
         # ADR-0082 decision 4 — "consumers bind a GPU by its by-path name, never by
         # renderD<n>" — as machinery instead of prose. The R9700's arrival on 2026-09-05
@@ -3213,7 +3338,7 @@
         # because a container's grant has more than one author: `allowedDevices` writes the
         # outer container@ unit, and a service module can write a second DeviceAllow onto
         # its own unit INSIDE from an option of its own (services.jellyfin's
-        # hardwareAcceleration.device does exactly that). A check reading only
+        # hardwareAcceleration.device did exactly that while Jellyfin was lane 1). A check reading only
         # `allowedDevices` would pass a config whose inner half still names a number.
         #
         # ⚠ And because "found nothing" is the failure mode a moved attribute path would
@@ -3328,7 +3453,7 @@
             ''
               if [ "$SCANNED" -eq 0 ]; then
                 echo "gpu-device-by-path scanned ZERO /dev/dri grants — it looked at nothing." >&2
-                echo "jellyfin holds one by construction, so this is a broken check, not a clean" >&2
+                echo "jellyfin's pod holds one by construction, so this is a broken check, not a clean" >&2
                 echo "estate: the DeviceAllow attribute path moved under it. Fix the check." >&2
                 exit 1
               fi
@@ -3341,7 +3466,7 @@
                 echo "2026-09-05 on its own. Name the device by PCI address instead —" >&2
                 echo "  /dev/dri/by-path/pci-<BDF>-render   (iGPU 0000:01:00.0, R9700 0000:06:00.0)" >&2
                 echo "systemd stat()s a DeviceAllow path, so it follows that symlink; measured, with" >&2
-                echo "its negative control, in app/jellyfin/container.nix's STAR 2. Rules and the" >&2
+                echo "its negative control, on 2026-09-05 (ADR-0039's amendment of that day). Rules and the" >&2
                 echo "per-boot lookup: hosts/msa2/dgpu.md." >&2
                 exit 1
               fi

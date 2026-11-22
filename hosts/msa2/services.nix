@@ -284,17 +284,17 @@
     # wrote.
     "d /var/lib/vaultwarden 0700 1300 1300 -"
     "Z /var/lib/vaultwarden - 1300 1300 -"
-    # jellyfin (the media server): SQLite library DB + metadata + cache, bind-mounted into the
-    # lane-1 container at the SAME path (app/jellyfin/container.nix), so this tree is both the
-    # host's and the container's. uid 1200 is PINNED and pre-dates the container — the pod already
-    # ran as estate-assigned 1200 (ADR-0040 amended 2026-07-23), so the lane-1 cutover moved no
-    # ownership at all; keep these lines in lockstep with `users.users.jellyfin.uid` in the
-    # container (the kestra rule above). The Z line was the one-time root->1200 migration of the
-    # live tree and STAYS (the kestra precedent): it self-heals a restore of a pre-hardening
-    # (root-owned) snapshot, mode `-` so it re-owns without rewriting modes. Config is backed up
-    # nightly (modules/backup-jobs.nix — backups.nix speaks the container@ dialect); cache is
-    # exempt. The media library is the NAS tank/media (READ-ONLY mount, world-read bits), never
-    # here. NVMe (ADR-0014).
+    # jellyfin (the media server): SQLite library DB + metadata + cache, bound into the pod's app
+    # at the SAME path (app/jellyfin/compose.yaml), as it was into the lane-1 container from
+    # 2026-08-31 to 2026-11-22, so this tree is both the host's and the app's. uid 1200 is PINNED
+    # and pre-dates both moves — the pod ran as estate-assigned 1200 (ADR-0040 amended 2026-07-23)
+    # and so did the container, so neither move changed an owner; keep these lines in lockstep with
+    # the app's `user: "1200:1200"` in compose (the kestra rule above). The Z line was the one-time
+    # root->1200 migration of the live tree and STAYS (the kestra precedent): it self-heals a
+    # restore of a pre-hardening (root-owned) snapshot, mode `-` so it re-owns without rewriting
+    # modes. Config is backed up nightly (modules/backup-jobs.nix — backups.nix stops and starts the
+    # pod); cache is exempt. The media library is the NAS tank/media (READ-ONLY mount, world-read
+    # bits), never here. NVMe (ADR-0014).
     "d /var/lib/jellyfin 0700 1200 1200 -"
     "d /var/lib/jellyfin/config 0700 1200 1200 -"
     "d /var/lib/jellyfin/cache 0700 1200 1200 -"
@@ -1048,10 +1048,97 @@
   # configuration.nix); the tmpfiles pair above moved to the pinned 1400 with it.
 
 
-  # jellyfin — the media server, LANE 1 since 2026-08-31 (ADR-0080): the pod, its sidecar,
-  # its nginx seat, its setup-key secret and its cert-reload pair all retired together —
-  # app/jellyfin/container.nix is the service now (imported from configuration.nix); the
-  # tmpfiles ownership above stays, shared with the container.
+  # jellyfin — the media server (app/jellyfin/, ADR-0040), mesh-only. H2S pod (sidecar + app + nginx) on
+  # the image Jellyfin's makers publish — lane 2 again since 2026-11-22, after a lane-1 container from
+  # 2026-08-31 ([[jellyfin-docker]], ADR-0080's 2026-11-14 amendment): a NixOS release no longer moves
+  # it, and 12 arrives as a hand move of its recipe behind a backup ([[jellyfin-12]]). The container's
+  # peer, tree, paths, uid and device came over unchanged (app/jellyfin/compose.yaml's header). SQLite,
+  # so no db container and no db secret, and no setup key either: the identity is carried (below).
+  # Images store-loaded (ADR-0075): jellyfin from app/jellyfin/image.nix, plus the shared nginx/sidecar
+  # recipes. Config backed up nightly (modules/backup-jobs.nix; backups.nix stops and starts this pod).
+  manamesh.pods.jellyfin = {
+    enable = true;
+    dir = ../../app/jellyfin;
+    # No key file: the sidecar runs on the identity carried from the container, never a new enrolment.
+    netbird.keyFile = null;
+    # The iGPU's kernel name for compose's second device entry, written by the unit's start step
+    # below. `-`: absent until that step has run once since boot; systemd reads the file again for
+    # ExecStart, after the step (measured on msa2 2026-11-22), and compose refuses to start without it.
+    environmentFiles = [ "-/run/jellyfin-pod/render-node.env" ];
+    images = [
+      (import ../../app/jellyfin/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+  };
+
+  systemd.services.manamesh-pod-jellyfin = {
+    # compose insists the variable is set (the mold's `${NB_SETUP_KEY:?}`); the sidecar runs on the
+    # identity it carries and never asks for a key. A value no key ever had, so a sidecar that found
+    # its volume empty could enrol nobody — wallbee's guard for the watch-tower's carried identity.
+    environment.NB_SETUP_KEY = "none-the-identity-is-carried";
+    # The library is the tank's, so the pod is tied to the mount as the container was (its /media
+    # bind generated the same edge): starting the pod mounts the tank, and a deliberate tank.mount
+    # stop (nas maintenance) stops the pod with it, which nothing restarts — start it again after the
+    # maintenance (`services_jellyfin` reds until then). hosts/msa2/storage.nix is tuned for this.
+    unitConfig.RequiresMountsFor = "/tank/media";
+    # Before every start, two things:
+    #   * the iGPU's kernel name, resolved from its by-path link — probe order (renderD129 while the
+    #     R9700 is up, renderD128 without it), so it is read here and never written in compose, which
+    #     maps the node in under it as well as under its by-path name (compose.yaml says why). A link
+    #     that resolves to nothing, or to no render node, stops the start here;
+    #   * the transcode config, DECLARED (ADR-0040): installed, so a dashboard edit lasts until the
+    #     next restart. Jellyfin writes the file back at start with its defaults filled in, so a copy
+    #     of the file it replaces would be a new identical copy at every start; none is kept (Daniel,
+    #     2026-11-22: "lets skip it"). The uid is the tree's, 1200 (tmpfiles above).
+    preStart = ''
+      node=$(readlink -e /dev/dri/by-path/pci-0000:01:00.0-render) \
+        || { echo "jellyfin: the iGPU's by-path link (pci-0000:01:00.0) resolves to nothing" >&2; exit 1; }
+      case "$node" in
+        /dev/dri/renderD[0-9]*) ;;
+        *) echo "jellyfin: the iGPU's by-path link resolves to $node, not a render node" >&2; exit 1 ;;
+      esac
+      mkdir -p /run/jellyfin-pod
+      printf 'JELLYFIN_RENDER_NODE=%s\n' "$node" > /run/jellyfin-pod/render-node.env
+      echo "jellyfin: the iGPU is $node"
+      install -o 1200 -g 1200 -m 0600 ${../../app/jellyfin/config/encoding.xml} \
+        /var/lib/jellyfin/config/config/encoding.xml
+    '';
+  };
+
+  # The container's NetBird identity into the pod's state volume, before the pod's first start — the
+  # reverse of the 2026-08-31 seed. Runs before every start of the pod and does nothing once the
+  # volume holds an identity; refuses (and the pod, which requires it, does not start) while the
+  # container is not certainly stopped or when there is nothing to carry. The source is copied, never
+  # moved, so a revert to the container finds it. app/jellyfin/identity-carry.sh says the rest; its
+  # every way out is fired in `checks.jellyfin-identity-carry`. It goes, with the container's tree,
+  # in [[jellyfin-container-retire]].
+  systemd.services.jellyfin-identity-carry = {
+    description = "Carry jellyfin's NetBird identity from its lane-1 container into the pod's volume";
+    requiredBy = [ "manamesh-pod-jellyfin.service" ];
+    before = [ "manamesh-pod-jellyfin.service" ];
+    requires = [ "docker.service" ];
+    after = [ "docker.service" "container@jellyfin.service" ];
+    path = [ pkgs.docker pkgs.coreutils pkgs.diffutils pkgs.gnugrep pkgs.systemd ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.bash}/bin/bash ${../../app/jellyfin/identity-carry.sh} "
+        + "/var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json "
+        + "manamesh-jellyfin_nb-state manamesh-jellyfin nb-state container@jellyfin.service";
+    };
+  };
+
+  # Reload jellyfin's nginx when the wildcard renews in place — the nextcloud-cert-reload pattern.
+  systemd.paths.jellyfin-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.jellyfin-cert-reload = {
+    description = "Reload jellyfin's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec jellyfin-nginx nginx -s reload || true
+    '';
+  };
 
   # ytqueue — the YouTube download-job portal (app/ytqueue/, ADR-0042), mesh-only. H2S pod (the jellyfin/
   # ntfy shape: sidecar + app + nginx) PLUS a 4th internal container, the bgutil POT provider. SQLite

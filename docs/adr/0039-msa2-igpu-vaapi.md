@@ -36,6 +36,18 @@
      lane 1. It matters first for [[nextcloud-previews]].
   Retiring the 610M in BIOS — which ADR-0082 had left waiting on this choice — is therefore
   **not happening**: it is the transcoder. See that ADR for what that costs.
+- **Amended 2026-11-22** ([[jellyfin-docker]]): jellyfin, the lane-1 form's first consumer, is a
+  pod again, and its grant is the pod form at its narrowest — the iGPU's by-path node alone, in
+  compose's long syntax (ADR-0083 decision 1), plus `group_add: 303`; the VAAPI userspace is the
+  image's own (jellyfin-ffmpeg's libva and Mesa's radeonsi driver), not the host's. One fact the
+  pod form needs that neither earlier form showed, measured on msa2 that day: **inside, the node
+  must also exist under its kernel name.** libdrm, under libva, takes a node for a render node
+  only when `/dev/dri/<the name sysfs gives it>` exists, so the iGPU mapped in as `renderD128`
+  while the host calls it `renderD129` opened no VA display at all, and under its own name it
+  decoded and encoded. That name is probe order, so it is resolved from the by-path link at each
+  start and never written down; the by-path name goes in beside it for the consumer's own config
+  (`app/jellyfin/compose.yaml`). The lane-1 form keeps no consumer and stays as written for the
+  next one.
 
 ## Context
 

@@ -19,6 +19,23 @@
   pending an OpenCL proof). The `/media` bind is now a unit-level relationship
   (`Requires=tank.mount`, both directions measured): nas maintenance stops jellyfin with
   the mount, and starting jellyfin mounts the tank.
+- Amended: 2026-11-22 ([[jellyfin-docker]], ADR-0080's 2026-11-14 amendment) — **lane 2 again,
+  on the official image**: a pod (`app/jellyfin/compose.yaml`) running Docker Hub's
+  `jellyfin/jellyfin` at the version the container ran, 10.11.11 — the digest the pod ran until
+  2026-08-31 — pinned by recipe (`app/jellyfin/image.nix`, ADR-0075) and moved by the press
+  inside 10.11 only. 12, whose database change only a full restore undoes, is a move by hand
+  behind its backup ([[jellyfin-12]]). What the container held came over unchanged: the same
+  peer (its identity carried into the sidecar's volume, so the pod has no setup key), the same
+  tree **at the same paths** (`jellyfin.db` stores absolute paths under
+  `/var/lib/jellyfin/config`, so the image's `/config` and `/cache` are not used), uid 1200 with
+  the render group, the iGPU alone by PCI address, and the unit's tie to the tank
+  (`RequiresMountsFor=/tank/media`). The transcode config stays **declared and forced** — the
+  module's file, field for field, now in the repo and installed by the pod's unit before each
+  start, without a copy of the file it replaces: Jellyfin's rewrite at every start made that an
+  identical new copy every time (Daniel, 2026-11-22: *"lets skip it"*). VAAPI runs in the image's
+  own stack (Mesa 25.0.7 radeonsi), measured on the iGPU before the move; the node goes into the
+  pod under its by-path name and under its kernel name, because libdrm takes a node for a render
+  node only by the latter (ADR-0039's amendment of this date).
 
 ## Context
 
