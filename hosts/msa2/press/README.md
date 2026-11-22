@@ -3467,3 +3467,22 @@ the hub's feed that night.
   no `live` ([[press-refuses-live-update]]; refused since 2026-11-22, «What a start is refused
   for»). The landing that set `through` back to `gates`,
   merged at 23:39:12Z, took the row off. Not seen that night: a hold on the real wall.
+
+## Proven on msa2 (2026-11-22): the update that went live is refused
+
+[[press-refuses-live-update]], [[pi-consolidation]] #49, read on msa2 after !1803 (`df7ebb8f`,
+applied 00:45:16Z) and before part 1's morning run. `live` named the update of run
+`20261121T223714Z`, which was also the newest prepared one, and msa2's roster said `gates`:
+
+| What was asked | What it said |
+|---|---|
+| the hub's row 2, at 00:20:19Z, before the landing | `the roster stops part 2 at its gates, so the wall does not start it`, and the wall's start of that run a 409 in those words |
+| `press-feed --answer 2`, and with the run named, 00:45:31Z | `the update run 20261121T223714Z prepared went live at 2026-11-21T23:34:59Z — part 1 prepares the next`, exit 0 |
+| `systemctl start manamesh-press-stage@20261121T223714Z`, then `@newest` | each `refused:` in those words, `this start did nothing`; each unit `Result=success`, exit 0; `runs-2` twelve runs before and after, `status-2.json` untouched |
+| the reporter by hand, then the hub's feed | row 2 in the same words, `live` false and no update named |
+| the wall's start of that run through the hub, 00:45:41Z | a 409 in the same words; update-control's journal: `part 2 not started — …`, and no unit started |
+
+No unit failed and no row of Gatus's 81 turned red; part 1's row was pushed green after the
+refused starts. Not seen: the real wall's panel itself, which draws the row the feed carries,
+and the row once part 1's next run has prepared a newer update, when it says the roster's
+word again.

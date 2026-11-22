@@ -464,8 +464,12 @@ ADR-0102's amendments of those days.)
   start only where the press's roster lets a run walk the part whole (`through = "stage"`,
   [`hosts/msa2/press/roster.nix`](../../hosts/msa2/press/roster.nix)); between the part's
   real runs msa2's says `gates` until part 3 is built, and the row says `the roster stops
-  part 2 at its gates, so the wall does not start it`. A run by hand on msa2 is not held to
-  that ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «A run of part 2»). The
+  part 2 at its gates, so the wall does not start it` — save while the newest prepared
+  update is the one the estate last went live on, when the part's own refusal comes first,
+  `the update run … prepared went live at … — part 1 prepares the next`, until part 1
+  prepares the next ([[press-refuses-live-update]]). A run by hand on msa2 is held to the
+  part's own refusals and not to the roster's word
+  ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «A run of part 2»). The
   band draws a run of part 2 at once — at `take`, then at `gates`, where it can stand for an
   hour while manamesh's gate runs, at `take` again when a `main` moved under it, then at
   the merge and at every box's stage — and holds it red for its three minutes when it ends
