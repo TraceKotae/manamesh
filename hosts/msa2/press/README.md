@@ -1799,7 +1799,7 @@ is handed the same roster and reads none.
   under, writes no hold, so its `main` stays closed with nothing paged by name; after a boot
   no failed unit is left for `hosts_msa2` either. Part 2's next start says `main is closed by
   the press and no update is staged`, and the wall draws the run as one that died. Read in the
-  code on 2026-11-22, not fired.
+  code on 2026-11-22, not fired; [[press-died-after-merge]].
 - **A landing that asks nobody.** While part 2 runs, `tools/merge-watch.sh` holds every
   landing in manamesh behind it. A merge by hand, a landing with `--anyway` and a landing
   in a box repo ask nobody: that is the `main` that moves under a gate.
@@ -3565,3 +3565,31 @@ No unit failed and no row of Gatus's 81 turned red; part 1's row was pushed gree
 refused starts. Not seen: the real wall's panel itself, which draws the row the feed carries,
 and the row once part 1's next run has prepared a newer update, when it says the roster's
 word again.
+
+## Proven on msa2 (2026-11-22): a hold's page
+
+[[press-hold-page]], [[pi-consolidation]] #51, read on msa2 after !1814 (`35f25dca`, merged
+22:37:08Z, main's gate green 22:39:02Z, applied by 22:44:45Z). The reporter's unit then ran on
+`press-report/v3`, its `pages_url` the roster's `https://ntfy.manamesh.org/manamesh-update`; a
+pass by hand said `green — pushed`, with no hold where the press stands, no `hold-page.json`
+and no failed unit. The drill was «A hold's page, fired for real», as written there, at
+22:45:09Z, its hold at `nas`, of run `drill`, saying it is a drill:
+
+| The pass | What it said | What it kept |
+|---|---|---|
+| 1, to `https://ntfy.manamesh.org/press-drill`, a door that takes no page | `the hold at nas was not paged: ntfy answered 413`, then `RED: the hold at nas was not paged — ntfy answered 413; the next pass sends it`; exit 0 | no `hold-page.json` |
+| 2, to the roster's address | `paged the hold at nas — ntfy took it as B6b7TtO0KX1N`, then `green` | `hold-page.json`: the hold's `at`, `box` and run, `sent` 22:45:09Z |
+| 3, the same hold | `the hold at nas stands — paged at 2026-11-22T22:45:09Z`; nothing sent | the same |
+
+Each push went to an address nothing listens on, so the real row took none. Read back from
+NixMain on the topic, 15 minutes wide: one message, `B6b7TtO0KX1N` at 22:45:09Z, priority 4,
+title `press held at nas`, and the three lines in Daniel's words, ending `part 2, run drill,
+since 22:45 UTC`; the `press-drill` topic holds nothing — nginx answered 413 and ntfy never
+saw it. It arrived on Daniel's phone: *"yes the page arrived on my phone"*. The real state folder was left as
+it was, and the drill's folders were removed.
+
+In msa2's build, on NixMain: all six suites green — the reporter's 30 tests, eight of them new,
+each of sixteen rules of the page broken once on purpose and turning it red — and msa2's
+evaluation refused part 2's unit without `reporterPoke` as its ExecStopPost, by the
+assertion's message. Not seen: a hold written by a real run and paged by the pass its unit
+starts; a page ntfy did not take, sent by the timer's next pass on msa2.

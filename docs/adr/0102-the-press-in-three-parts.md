@@ -2475,4 +2475,12 @@ six together, as his go, as on 2026-11-21.
 
 Not decided here: a run that is killed outright after its merge, or that msa2 goes down under,
 writes no hold, so its closed `main` is paged by nobody by name. Read in the code during the
-session, not fired, and offered to him as a task of its own without an answer yet.
+session, not fired, and a task of its own on his word, *"also yes "what it cannot see" should become a task"*
+([[press-died-after-merge]]).
+
+Read back that night, in the press's README, «Proven on msa2 (2026-11-22): a hold's page»: after
+the landing (!1814, `35f25dca`) the reporter ran on its new config and found no hold; the drill's
+three passes said a door that takes no page refused with 413, paged once — ntfy took it as
+`B6b7TtO0KX1N` — and paged nothing for the same hold; and the topic, read from NixMain, held that
+one message in his words at priority 4, which reached his phone — *"yes the page arrived on my phone"*. msa2's evaluation
+refused part 2's unit without the reporter's poke, by the assertion's message.
