@@ -393,6 +393,62 @@ class Suite(unittest.TestCase):
         got = feed.answer(2, False, self.state, "newest", "stage")
         self.assertEqual((got["live"], got["why"], got["update"]), (False, feed.CLOSED, None))
 
+    def test_part_2_does_not_take_again_the_update_the_estate_went_live_on(self):
+        # Daniel, 2026-11-15: "2 should go disabled once the press completed". After part 2's
+        # first real run went live, the row offered that very update again (2026-11-21,
+        # [[press-refuses-live-update]]): refused by name, whether it is named or the newest.
+        self.leave(MORNING, prepared=MORNING)
+        older = self.prepared("20261114T064500Z")
+        newest = self.prepared()
+        at = "2026-11-15T21:04:10Z"
+        self.stand(live={"at": at, "run": "20261115T064500Z", "by": "the lift, by hand"})
+        live = ("the update run 20261115T064500Z prepared went live at 2026-11-15T21:04:10Z — "
+                "part 1 prepares the next")
+        self.assertEqual(feed.WENT_LIVE % ("20261115T064500Z", at), live)
+        for update in ("newest", "20261115T064500Z"):
+            with self.subTest(update=update):
+                self.assertEqual(feed.stage_check(self.state, update), (live, None))
+        # `newest` does not fall back to an older update; one named by hand is taken, since
+        # how old an update is is no rule: what msa2 keeps is what can be taken.
+        self.assertEqual(feed.stage_check(self.state, "20261114T064500Z"), (None, older))
+        # The row says it whatever the roster's word, as for a stage or a closed main.
+        for through in ("stage", "gates", None):
+            with self.subTest(through=through):
+                got = feed.answer(2, False, self.state, "newest", through)
+                self.assertEqual((got["live"], got["why"], got["acts_on"], got["update"]),
+                                 (False, live, None, None))
+        with mock.patch.dict(os.environ, {feed.THROUGH_ENV: "gates"}):
+            self.assertEqual(feed.compose(self.state)["parts"][1]["why"], live)
+        # What the wall's start asks, by the run its row showed: the same words, exit 0.
+        env = dict(os.environ, **{feed.THROUGH_ENV: "stage"})
+        p = subprocess.run([sys.executable, FEED, "--state", self.state, "--answer", "2",
+                            "20261115T064500Z"], capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual((json.loads(p.stdout)["live"], json.loads(p.stdout)["why"]), (False, live))
+        # A hold and a stage still say theirs first.
+        self.stand(live={"at": at, "run": "20261115T064500Z"},
+                   staged={"run": "20261115T064500Z", "at": at}, main="closed")
+        self.assertIn("an update is staged already", feed.stage_check(self.state)[0])
+        # When the estate last went live as msa2's module seeds it — the old press's last
+        # ending, which names no update — refuses nothing; nor does a live one of another run,
+        # which is refused only by its own name.
+        self.stand(live={"at": "2026-11-09T00:27:50Z", "run": None, "by": "the old press"})
+        self.assertEqual(feed.stage_check(self.state), (None, newest))
+        self.stand(live={"at": at, "run": "20261114T064500Z", "by": "the lift, by hand"})
+        self.assertEqual(feed.stage_check(self.state), (None, newest))
+        self.assertEqual(feed.stage_check(self.state, "20261114T064500Z"),
+                         (feed.WENT_LIVE % ("20261114T064500Z", at), None))
+        # One that names no time is refused all the same, and says it does not name one; an
+        # update that went live is refused even once its record is no longer kept.
+        for live_at in (None, "", 7):
+            with self.subTest(at=live_at):
+                self.stand(live={"run": "20261115T064500Z", "at": live_at})
+                self.assertEqual(feed.stage_check(self.state)[0],
+                                 feed.WENT_LIVE % ("20261115T064500Z", "a time it does not name"))
+        shutil.rmtree(os.path.join(self.state, "runs", "20261115T064500Z"))
+        self.stand(live={"at": at, "run": "20261115T064500Z"})
+        self.assertEqual(feed.stage_check(self.state), (live, None))
+
     def test_part_2_is_asked_of_an_update_by_hand_as_the_wall_asks_it(self):
         self.leave(MORNING, prepared=MORNING)
         self.prepared()

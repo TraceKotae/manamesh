@@ -16,7 +16,8 @@ What is pinned is every way the one verb could do the wrong thing or hide that i
   * nothing is asked and nothing is started for a caller with no bearer
   * the retired /v1/press and every other path reach nothing
   * part 2 is started on the update the start names, or not at all — a live answer for
-    another update is no answer, and its unit is the template's instance for that update
+    another update is no answer, and its unit is the template's instance for that update;
+    the update the estate last went live on is refused in the press's words
   * a start systemd turned down is said, not swallowed
 """
 
@@ -185,6 +186,20 @@ class Suite(unittest.TestCase):
             code, body = self.ask("/v1/parts/2/start/%s" % RUN)
         self.assertEqual(code, 500)
         self.assertIn("another update", body["error"])
+        self.assertEqual(self.started(), [])
+
+    def test_part_2_is_not_started_on_the_update_the_estate_went_live_on(self):
+        # [[press-refuses-live-update]]: after a lift marked the update live, the row offered
+        # that very update again. The press's own check refuses it, so the wall's start is a
+        # 409 in its words, whatever the roster's word.
+        self.prepare()
+        with open(os.path.join(self.state, "stands.json"), "w") as f:
+            json.dump({"schema": "press-stands/v1", "main": "open", "hold": None, "staged": None,
+                       "live": {"at": "2026-11-21T23:34:59Z", "run": RUN,
+                                "by": "the lift, by hand"}}, f)
+        self.assertEqual(self.ask("/v1/parts/2/start/%s" % RUN),
+                         (409, {"error": "the update run %s prepared went live at "
+                                         "2026-11-21T23:34:59Z — part 1 prepares the next" % RUN}))
         self.assertEqual(self.started(), [])
 
     def test_a_start_of_part_2_names_its_update_and_only_part_2_names_one(self):

@@ -128,11 +128,15 @@ what is staged: the start is of the update the row showed, or it is refused.
 PART 2'S CHECK — would it start now, and on which update. Asked with the update's name: a
 run's, as part 1 named it, or `newest`. It would not start while a part is running, while
 the press is held, while an update is staged or `main` is closed, when no update is
-prepared, and when the one that is named is not kept on this box or did not end prepared.
+prepared, when the update it would take is the one the estate last went live on, and when
+the one that is named is not kept on this box or did not end prepared. The live one is
+`live` in WHERE THE PRESS STANDS, and it is refused whether it is named or is the newest:
+`newest` does not fall back to an older update, so the row says it until part 1 prepares
+the next (Daniel, 2026-11-15: *"2 should go disabled once the press completed"*; ADR-0102).
 What it would take is the record of the run that prepared the update, read here as far as
 part 2 reads it. How old an update may be is no rule of its own: what msa2 keeps is what
 can be taken (prepare.py, `prune` — seven days of runs, and the newest prepared one
-whatever its age).
+whatever its age), so an update prepared before the live one, named by hand, is taken.
 
 HOW IT ENDS. `--answer`: exit 0 with the answer on stdout; exit 1 when the lock could not be
 read, and nothing on stdout — whoever asked must not take silence for "would start".
@@ -194,6 +198,7 @@ NO_SUCH_UPDATE = ("%s names no update: an update is named by the run that prepar
                   "20261117T064500Z, or `newest`")
 HELD = "the press is held at %s — %s"
 STAGED = "an update is staged already%s — part 3 takes it live"
+WENT_LIVE = "the update run %s prepared went live at %s — part 1 prepares the next"
 CLOSED = ("main is closed by the press and no update is staged — a run of part 2 ended after "
           "its merge, and a hand has to look before another starts")
 NONE_PREPARED = "no prepared update is kept on msa2 — part 1 prepares one"
@@ -428,6 +433,14 @@ def stage_check(state, update=NEWEST, running=False):
         if status.get("prepared") is None:
             return NONE_PREPARED, None
         update = status["prepared"]["id"]
+    # The update the estate last went live on is not taken again, whether it is named or is
+    # the newest — `newest` does not fall back to an older update — and an older one named by
+    # hand is taken as before (PART 2'S CHECK in the header).
+    live = stands.get("live")
+    if live is not None and live.get("run") == update:
+        at = live.get("at")
+        return WENT_LIVE % (update, clip(at, 40) if isinstance(at, str) and at.strip()
+                            else "a time it does not name"), None
     return prepared_record(state, update)
 
 

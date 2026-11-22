@@ -3529,8 +3529,23 @@ class Suite(unittest.TestCase):
         entry = rig.entry()
         self.assertEqual((entry["stands"]["staged"], entry["stands"]["live"]["run"],
                           entry["stands"]["main"]), (None, rec["update"]["run"], "open"))
-        # Open again, and nothing staged: the next update can be taken.
-        self.assertEqual(feed.stage_check(rig.state)[0], None)
+        # Open again and nothing staged — and the update that went live is not taken again,
+        # whether a start names it or says `newest` ([[press-refuses-live-update]]): refused
+        # in the check's words, with no run started and nothing read or built.
+        live = feed.WENT_LIVE % (rec["update"]["run"], stands["live"]["at"])
+        self.assertEqual(feed.stage_check(rig.state), (live, None))
+        runs, mark = rig.runs2(), len(rig.calls_of())
+        for update in ("newest", rec["update"]["run"]):
+            with self.subTest(update=update):
+                p = rig.stage(update, roster=rig.staging())
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertIn("[press-stage] refused: %s — this start did nothing" % live, p.stdout)
+        self.assertEqual((rig.runs2(), rig.calls_of()[mark:]), (runs, []))
+        # The next update part 1 prepares is the one a start takes.
+        time.sleep(1.1)
+        after = rig.prepared(moving=False)
+        self.assertNotEqual(after["id"], rec["update"]["run"])
+        self.assertEqual(feed.stage_check(rig.state), (None, after))
 
     def test_the_lift_opens_nothing_while_a_box_has_not_booted_the_update_unless_told_anyway(self):
         rig = self.rig

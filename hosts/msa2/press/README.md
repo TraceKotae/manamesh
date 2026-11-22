@@ -625,6 +625,7 @@ roster's `through` is not `stage` («How far a run walks»):
 | `… names no update` | the instance is neither a run's name nor `newest` |
 | `the press is held at <box> — <why>` | a hold stands, with what lifts it |
 | `an update is staged already` | part 2 has landed one, and part 3 takes it live |
+| `the update run <run> prepared went live at <when> — part 1 prepares the next` | the update a start would take — named, or the newest — is the one `live` names («Where the press stands»). `newest` does not fall back to an older update |
 | `main is closed by the press and no update is staged` | a run of part 2 ended after its merge, or died under it. The start names the lift |
 | `no prepared update is kept on msa2` | part 1 has left none |
 | `run <run> is not kept on msa2` | it never ran, or it was older than the days kept |
@@ -633,10 +634,14 @@ roster's `through` is not `stage` («How far a run walks»):
 
 - **What can be taken is what msa2 keeps:** seven days of runs, and the newest prepared
   one whatever its age («What is kept»). Part 2 has no rule of its own for an update's age.
-- **Not refused yet: an update that is live already.** After the first real run's lift the
-  wall's row offered the same update again; one that moves nothing would be made again as
-  another empty commit, merged and staged ([[press-refuses-live-update]]). Until that is
-  built, msa2's roster keeps the wall's row off between the part's real runs.
+- **An update that is live already is refused** (Daniel, 2026-11-15: *"2 should go disabled
+  once the press completed"*; [[press-refuses-live-update]]). After part 2's first real run
+  went live, the wall's row offered the same update again, and one that moves nothing would
+  have been made again as another empty commit, merged and staged. Only the update `live`
+  names is refused: one prepared before it, named by hand, is taken, and its moves that are
+  on `main` already are refused at `take` («The same moves on today's `main`»). An update a
+  `lift --anyway` took out of the stage without marking it live is not live, and can be
+  taken again.
 - **The hosts' quiet hours are not refused**, at a start or at the merge (Daniel,
   2026-11-18: they go — [[quiet-hours-removed]]; «The merge, and how `main` is closed»
   says what that costs until they have).
@@ -982,14 +987,18 @@ run that prepared it; `at`; and `by`, the run of part 2 that staged it — and l
 `open`, takes a hold away and, with an update staged, takes `staged` away and names the
 update `live` once every box has booted it («The merge, and how `main` is closed», «Every
 box's stage», «The lift»). A write changes the keys it names and leaves the others, and a
-file that could not be read is never written over. On msa2 no run has written it yet: a
-run there stops at its gates («How far a run walks»).
+file that could not be read is never written over. On msa2 part 2's first real run wrote
+it on 2026-11-21 and the lift took that update live («Proven on msa2 (2026-11-21): part
+2's first real run»); between the part's real runs a run there stops at its gates («How
+far a run walks»).
 
-Its one value on msa2 today is **when the estate last went live**: the old
-press's last run ended green on 2026-11-09 at 00:27:50 UTC, and msa2's module seeds the
-file with that once ([`../press.nix`](../press.nix), `standsSeed`) — tmpfiles copies the
-seed only where no file is, so a later part's write is never touched. `run` is `null` in
-it: no update of the rebuilt press has gone live. The line goes when part 3 writes its own.
+**When the estate last went live** was seeded once by msa2's module with the old press's
+last run, which ended green on 2026-11-09 at 00:27:50 UTC ([`../press.nix`](../press.nix),
+`standsSeed`) — tmpfiles copies the seed only where no file is, so a later part's write is
+never touched — with `run` `null`, since no update of the rebuilt press had gone live. The
+first one went live on 2026-11-21, and `live` names the newest since
+(`jq .live /var/lib/manamesh-press/stands.json`). Part 2 does not take the update `live`
+names again («What a start is refused for»).
 
 ## The schedule
 
@@ -1993,8 +2002,9 @@ repo, named in the roster as that repo's `url`, with a landing committed into it
   not have. (One more box, as part 1's drill adds, is refused here before anything is
   read: the update was prepared for the boxes the press had.)
 - for **a start that is refused**, the drill folder's `stands.json` given a hold with
-  `jq '.hold = {box: "kopia", why: "a drill"}'`, or the update named by a run that is not
-  kept, or by one that did not end prepared.
+  `jq '.hold = {box: "kopia", why: "a drill"}'`, or `live` naming the update a start would
+  take, `jq --arg run <its run> '.live = {at: "2026-11-22T00:00:00Z", run: $run, by: "a drill"}'`,
+  or the update named by a run that is not kept, or by one that did not end prepared.
 
 Then, as root:
 
@@ -3453,6 +3463,7 @@ the hub's feed that night.
 - **The lift**, 23:34:58Z: each box `booted`, the update marked live (`live` in the entry,
   `by: the lift, by hand`), and `main` opened on the four GitLabs to the rules the roster
   declares.
-- **Found after it**: the wall's row offered the same update again, since part 2's check reads
-  no `live` ([[press-refuses-live-update]]). The landing that set `through` back to `gates`,
+- **Found after it**: the wall's row offered the same update again, since part 2's check read
+  no `live` ([[press-refuses-live-update]]; refused since 2026-11-22, «What a start is refused
+  for»). The landing that set `through` back to `gates`,
   merged at 23:39:12Z, took the row off. Not seen that night: a hold on the real wall.
