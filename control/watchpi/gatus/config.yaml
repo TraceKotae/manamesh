@@ -854,7 +854,7 @@ external-endpoints:
   #   - `POST /api/v4/runners/verify` against the FORGE with the runner's own auth token — 200
   #     means reachable, token valid, record alive. No new credential, and no count: a count would
   #     flap, which at this cadence would hold a false estate-green veto.
-  # Deliberately NOT asserted, so a green tile is not over-read: forgepi-gate (msa2's instance is
+  # Deliberately NOT asserted, so a green tile is not over-read: forgebee-gate (msa2's instance is
   # not in the estate's deploy path, and an estate-green veto must fire only for what blocks the
   # estate), token expiry in advance, and a runner that is alive and authenticated but wedged
   # mid-poll.

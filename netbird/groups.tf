@@ -365,9 +365,10 @@ resource "netbird_group" "srv_acc_gitlab" {
     # that sentence's mesh half; ADR-0096; [[forgebee-updates-itself]]). Post-enrollment append:
     # the setup key can't seed a peers-managed group.
     data.netbird_peer.forgebee.id,
-    # nixci's runner for the box repos hosted HERE — forgebee's and nixci's own; it keeps the
-    # name `forgepi-gate` from the first of them — long-polls msa2's GitLab for their gate jobs
-    # (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci). Peers-managed append.
+    # nixci: its runner's `forgebee-gate` lane — instance runner `nixci-runner`, tag `nix` —
+    # long-polls msa2's GitLab for forgebee's gate jobs (ADR-0070 §4/§5 as revised 2026-08-08:
+    # architecture gates on nixci), and its self-update pulls manamesh/nixci from there; nixci's
+    # own gate runs on msa2's `nixci-gate` lane since 2026-11-14. Peers-managed append.
     data.netbird_peer.nixci.id,
     # the silverbullet-sync worker — fetches and pushes a vault repo and its SilverBullet twin,
     # git and Git LFS over HTTPS (ADR-0092). Post-enrollment append, the obsidianai lesson above:

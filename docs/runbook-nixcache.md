@@ -44,7 +44,7 @@ serves every box. The mesh lets a box in as a member of `srv_acc_nixcache` (`net
 
 Which gates, the same day — every lane a gate of the estate runs on:
 
-- **nixci's two lanes** (`forge-gate`, every repo on the forge; `forgepi-gate`, forgebee's): the
+- **nixci's two lanes** (`forge-gate`, every repo on the forge; `forgebee-gate`, forgebee's): the
   gate image is built with the address nixci's host holds, so a job's `nix.conf` asks the cache as
   the box does. A job container leaves nixci as its host, so nixci's membership covers both lanes.
   Both mount one `/nix` volume (nixci's README, «The estate's cache»).

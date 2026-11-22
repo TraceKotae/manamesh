@@ -132,7 +132,8 @@ A grep finds these too, and they are not the box:
 
 - a secret that kept the old box's name when its job moved (msa2's `forgepi_backup_ssh_key` is
   forgebee's snapshot trigger);
-- a runner or a user named after it (nixci's `forgepi-gate`; the router's SNMP user `wallpi`);
+- a runner or a user named after it (nixci's lane for forgebee was `forgepi-gate` until 2026-11-22;
+  the router's SNMP user `wallpi`);
 - forgepi's `update-press` key in `secrets/hosts/msa2-gitlab-update.yaml`, a revoked value beside
   nixci's live one until that file is next edited under a YubiKey ([[pi-round-retired]]);
 - its snapshots in kopia, when they were kept.
