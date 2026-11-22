@@ -918,11 +918,15 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       (`app/imagegen/README.md`). **Its cold `docker load` IS timed: 1 m 53 s** for the 29.5 GB
       store tar against the pod's 300 s start — no pre-load owed at this size. The pod's nginx
       and sidecar are the shared recipes and move with every press.
-- [x] **jellyfin** — **SETTLED 2026-08-31 by the lane-1 migration**
-      ([[service-shape-migrate-jellyfin]]): the vendor image and its digest are gone —
-      jellyfin is `pkgs.jellyfin` in an nspawn container and **moves with the press**
-      (the flake bump), like every lane-1 service. The migration itself was a zero-delta
-      cutover (the pin's 10.11.11 = the pod's exact tag, re-verified that day).
+- [x] **jellyfin** — **a recipe again since 2026-11-22** ([[jellyfin-docker]], ADR-0040's
+      amendment of that day): `app/jellyfin/image.nix`, Docker Hub's `jellyfin/jellyfin` by
+      digest, shape `10.11.*` — the walker takes a 10.11 patch and never 12, whose tags are
+      two-part (`12.4`), another arity, so no receipt warns of them either. 12's first start
+      changes the database in a way only a full restore undoes, so it is a move by hand behind a
+      backup taken for it ([[jellyfin-12]]), which rewrites the shape. Nothing has shipped on
+      10.11 since 10.11.11 (2026-06-06, measured 2026-11-22): the line stands still in practice.
+      From 2026-08-31 to 2026-11-22 it was `pkgs.jellyfin` in an nspawn container that moved with
+      the press ([[service-shape-migrate-jellyfin]]).
 - [x] **ntfy** — **SETTLED 2026-09-05 by the lane-1 migration** (session 12,
       [[service-shape-migrate-ntfy]]): `services.ntfy-sh` in an nspawn NixOS container whose
       `pkgs.ntfy-sh` rides the ADR-0019 unstable overlay (stable froze at 2.26.0 while the pod

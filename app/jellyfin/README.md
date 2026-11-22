@@ -93,7 +93,10 @@ and HEVC/HEVC10 decode and encode, VP9 and AV1 decode and no AV1 encode — the 
 H.264 and an HEVC encode of a synthetic 1080p picture and the library's 1080p AV1 file decoded,
 scaled and encoded on the GPU all succeeded. Mesa prints a warning that it cannot tell whether two
 DRM fds share a file description (docker's seccomp refuses the call it uses); everything ran
-regardless.
+regardless. **And in the pod, after the move:** Jellyfin's start check reads `VAAPI device
+"/dev/dri/by-path/pci-0000:01:00.0-render" is AMD GPU`, and its own transcode of a 1080p H.264
+video to 720p ran decode, `scale_vaapi` and `h264_vaapi` on the iGPU, with the R9700 `suspended`
+before and after.
 
 **Health.** The image carries a healthcheck (`/health` on :8096), and msa2's health publisher
 turns `hosts_msa2` red for a container docker calls `unhealthy` — a Jellyfin hung inside a running
