@@ -13,11 +13,36 @@ listens on `:8096` inside the pod, reached by nginx on loopback.
 
 ## Version — and how it moves
 
-`image.nix` pins Docker Hub's `jellyfin/jellyfin` by digest, without a login (Daniel,
-2026-11-22). The press moves it **inside 10.11 only** (`trackedTag = "10.11.*"`); nothing has
-shipped on 10.11 since 10.11.11 (2026-06-06), so in practice it stays. **12 is a move by hand**,
-its own session behind a backup taken for it ([[jellyfin-12]]): its first start changes the
-database in a way only a full restore undoes, so the previous generation is no way back from it.
+**12** since 2026-11-22, moved by hand from 10.11.11 behind a backup taken for it
+([[jellyfin-12]]). `image.nix` pins Docker Hub's `jellyfin/jellyfin` by digest, without a login
+(Daniel, 2026-11-22), and tracks the tag `12`, which Jellyfin's makers keep on the newest 12.x,
+reading the version from the image's label: **the press moves it inside 12** and never past it,
+and the day a `13` tag exists its receipt says so. **A major is a move by hand**, its own
+session behind a backup taken for it (update-guide.md's hand-moved list): a major's first start
+changes the database in a way only a full restore undoes, so the previous generation is no way
+back from it. 12's point releases have changed the database too (12.2's indexes), so a press
+move lands behind the press's own snapshot, never behind a rollback.
+
+### The way back
+
+The deploy loop's rollback cannot undo a migration — the older image would come back to a newer
+database. The way back is the snapshot taken before the move (12's: by hand at the move, its id
+in [[jellyfin-12]]'s Log — kept at least while it is among the source's ten latest,
+`docs/runbook-backups.md` «Retention»), restored under a stopped pod, then the revert of the move:
+
+```sh
+# on msa2
+systemctl stop manamesh-pod-jellyfin
+mv /var/lib/jellyfin/config /var/lib/jellyfin/config.after-move
+mv /var/lib/jellyfin/cache /var/lib/jellyfin/cache.after-move     # regenerable, never backed up
+kopia-mesh restore <snapshot id> /var/lib/jellyfin/config
+chown -R 1200:1200 /var/lib/jellyfin/config
+# land the revert of the move's recipe; start the pod if its switch left it stopped
+```
+
+The restore comes first: started on the newer image, the pod would migrate the restored tree
+again. At 12's move both halves were proven: its snapshot restored into a scratch folder and
+read back whole, and 10.11.11 had served this same tree as a pod ([[jellyfin-docker]]).
 
 ## Storage
 

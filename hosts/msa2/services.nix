@@ -1051,7 +1051,8 @@
   # jellyfin — the media server (app/jellyfin/, ADR-0040), mesh-only. H2S pod (sidecar + app + nginx) on
   # the image Jellyfin's makers publish — lane 2 again since 2026-11-22, after a lane-1 container from
   # 2026-08-31 ([[jellyfin-docker]], ADR-0080's 2026-11-14 amendment): a NixOS release no longer moves
-  # it, and 12 arrives as a hand move of its recipe behind a backup ([[jellyfin-12]]). The container's
+  # it. 12 since 2026-11-22, a hand move of its recipe behind a backup ([[jellyfin-12]]); the press
+  # moves it inside 12, and a major is a hand move again (app/jellyfin/README.md). The container's
   # peer, tree, paths, uid and device came over unchanged (app/jellyfin/compose.yaml's header). SQLite,
   # so no db container and no db secret, and no setup key either: the identity is carried (below).
   # Images store-loaded (ADR-0075): jellyfin from app/jellyfin/image.nix, plus the shared nginx/sidecar

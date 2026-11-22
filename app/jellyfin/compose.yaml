@@ -12,7 +12,8 @@
 #   * the SAME tree at the SAME paths: /var/lib/jellyfin bound at /var/lib/jellyfin, the JELLYFIN_*_DIR
 #     variables set to the container's layout. jellyfin.db stores absolute paths under
 #     /var/lib/jellyfin/config (14, measured 2026-11-22) — at the image's /config they would point
-#     nowhere — and a revert to the container reads what this pod writes;
+#     nowhere. Since 12 ([[jellyfin-12]]) a revert to the container's 10.11 would meet a database 12
+#     has changed, so it starts with the restore (README.md, «The way back»);
 #   * uid 1200 with the render group, the iGPU alone by PCI address, the library read-only;
 #   * the transcode config declared, not clicked: config/encoding.xml, installed before each start.
 

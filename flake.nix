@@ -3106,9 +3106,10 @@
         # the carry ordered first), the tree at its own paths, uid 1200 with the render group, the
         # iGPU by PCI address — under its by-path name and under its kernel name resolved at each
         # start, which libdrm needs (measured 2026-11-22) — the declared transcode config and its
-        # install, the tank tie, the recipe held inside 10.11, the proxy contract and the cert
-        # reload. One sad path was forced once before landing (the app's uid changed → the check
-        # redded).
+        # install, the tank tie, the recipe held inside 12 (since [[jellyfin-12]]; inside 10.11 until
+        # then), the proxy contract and the cert reload. Sad paths forced once before landing: the
+        # app's uid changed, and at 12's move the recipe as the shape `12.*` and with its version
+        # read from the tag — each redded the check.
         jellyfin-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -3148,8 +3149,9 @@
               ++ lib.optional (!(inCompose "hostname: jellyfin") || !(inCompose "NB_HOSTNAME: jellyfin")
                   || !(inCompose "- nb-state:/var/lib/netbird"))
                 "the peer name or its state moved — the A-record, the Gatus row and all three grants key on `jellyfin`"
-              ++ lib.optional (!(lib.hasInfix ''trackedTag = "10.11.*";'' recipe))
-                "the recipe may move past 10.11 — 12 changes the database for good and moves by hand, behind a backup ([[jellyfin-12]])"
+              ++ lib.optional (!(lib.hasInfix ''trackedTag = "12";'' recipe)
+                  || !(lib.hasInfix ''versionFrom = "label:org.opencontainers.image.version";'' recipe))
+                "the recipe may move past 12, or is read by a shape — a major changes the database for good and moves by hand, behind a backup (update-guide.md's hand-moved list; [[jellyfin-12]]), and a shape with fixed numbers is labelled by its last one ([[press-shape-literal-runs]])"
               ++ lib.optional (!(inCompose ''user: "1200:1200"''))
                 "the app does not run as uid 1200 — the tree is 1200's, and the image's default is root"
               ++ lib.optional (!(builtins.elem "d /var/lib/jellyfin 0700 1200 1200 -" host.systemd.tmpfiles.rules))
@@ -3202,7 +3204,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: no container beside the pod, no key, the placeholder set and the carry first; same peer and state volume; recipe held inside 10.11; uid 1200 in lockstep with tmpfiles, render group, the iGPU by PCI address under its by-path name and its kernel name resolved at each start; the tree at its own paths, the library read-only; encoding.xml declared (VAAPI on the by-path name, H.264 + HEVC encode, no AV1 encode, tone-mapping off) and installed before each start; tied to the tank; proxy contract verbatim; the cert reload reaches the pod's nginx"
+            echo "ok: no container beside the pod, no key, the placeholder set and the carry first; same peer and state volume; recipe held inside 12, its version from the label; uid 1200 in lockstep with tmpfiles, render group, the iGPU by PCI address under its by-path name and its kernel name resolved at each start; the tree at its own paths, the library read-only; encoding.xml declared (VAAPI on the by-path name, H.264 + HEVC encode, no AV1 encode, tone-mapping off) and installed before each start; tied to the tank; proxy contract verbatim; the cert reload reaches the pod's nginx"
             touch $out
           '';
 

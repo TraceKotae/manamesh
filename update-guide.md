@@ -110,6 +110,13 @@ and its run, which no longer exists.
   read against what upstream changed first (Daniel, 2026-11-21: *"D5 a)"*; ADR-0075's amendment
   of that day; [[craig-image-updates]]). How a move is made: the recipe's TO BUMP BY HAND block
   and [`app/craig/README.md`](app/craig/README.md), «How the image moves».
+- **Jellyfin's major** (`app/jellyfin/image.nix`): the press moves its image inside 12 (the tag
+  `12`) and never past it, and its receipt says when a `13` tag exists; 13, and every major after
+  it, is a move by hand behind a backup taken for it, because a major's first start changes the
+  database in a way only a full restore undoes (Daniel, 2026-11-14: *"We move on its own; its own
+  session."*; 2026-11-22: *"this means a version jump to 13 is still manual - we should therefore
+  add it to the list of manually updated images"*; [[jellyfin-12]]). How a move is made and undone:
+  [`app/jellyfin/README.md`](app/jellyfin/README.md), «Version — and how it moves».
 - **The published sites' libraries and fonts** — KaTeX, Mermaid, d3, pixi.js and three web
   fonts, npm files the Quartz v5 image serves from the sites instead of a CDN
   ([`app/quartz/site-libs.nix`](app/quartz/site-libs.nix)); the press has no route for an npm
@@ -257,7 +264,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   (mainline, minors cross — Daniel 2026-08-29); postgres `18-alpine` / `18` (bounded by
   MECHANISM — a major is a dump-and-restore — so the walker refreshes inside 18 and REPORTS
   `postgres:19… exists` in the receipt the day it does; never a hold, which would freeze
-  patches — Daniel 2026-09-03); redis `alpine` / `latest` (majors too: both instances are
+  patches — Daniel 2026-09-03); jellyfin `12` (bounded the same way since 2026-11-22 — a major
+  is a one-way database migration — so the walker refreshes inside 12 and REPORTS
+  `jellyfin/jellyfin:13 exists` the day it does; the major is a hand move, the list at the top —
+  [[jellyfin-12]]); redis `alpine` / `latest` (majors too: both instances are
   ephemeral); the kestra sandbox quay `latest`; factorio `stable` (the channel tag IS the pin
   rule, ADR-0045); foundryvtt felddy's `release` (majors too — kopia is the net, Daniel
   2026-09-02, superseding the 14.x hold); nextcloud `<major>-fpm` (bounded like postgres
@@ -921,13 +931,16 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       and sidecar are the shared recipes and move with every press.
 - [x] **jellyfin** — **a recipe again since 2026-11-22** ([[jellyfin-docker]], ADR-0040's
       amendment of that day): `app/jellyfin/image.nix`, Docker Hub's `jellyfin/jellyfin` by
-      digest, shape `10.11.*` — the walker takes a 10.11 patch and never 12, whose tags are
-      two-part (`12.4`), another arity, so no receipt warns of them either. 12's first start
-      changes the database in a way only a full restore undoes, so it is a move by hand behind a
-      backup taken for it ([[jellyfin-12]]), which rewrites the shape. Nothing has shipped on
-      10.11 since 10.11.11 (2026-06-06, measured 2026-11-22): the line stands still in practice.
-      From 2026-08-31 to 2026-11-22 it was `pkgs.jellyfin` in an nspawn container that moved with
-      the press ([[service-shape-migrate-jellyfin]]).
+      digest, **on 12 since the same day** — moved by hand from 10.11.11 behind a backup taken
+      for it ([[jellyfin-12]]). Tracked tag `12`, its version from the image's label: the walker
+      refreshes inside 12 and reports a `13` tag the day it exists; a major is a hand move (the
+      list at the top), since its first start changes the database in a way only a full restore
+      undoes. 12's point releases have changed the database too (12.2's indexes), so a press move
+      lands behind part 3's snapshot. Until 12 it was the shape `10.11.*`, which never moved —
+      nothing shipped on 10.11 after 10.11.11 (2026-06-06) — and a shape with fixed numbers is
+      labelled by its last one ([[press-shape-literal-runs]]). From 2026-08-31 to 2026-11-22 it
+      was `pkgs.jellyfin` in an nspawn container that moved with the press
+      ([[service-shape-migrate-jellyfin]]).
 - [x] **ntfy** — **SETTLED 2026-09-05 by the lane-1 migration** (session 12,
       [[service-shape-migrate-ntfy]]): `services.ntfy-sh` in an nspawn NixOS container whose
       `pkgs.ntfy-sh` rides the ADR-0019 unstable overlay (stable froze at 2.26.0 while the pod
