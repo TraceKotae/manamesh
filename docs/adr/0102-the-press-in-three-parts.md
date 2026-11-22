@@ -2360,3 +2360,68 @@ and refused to keep one its store did not hold (pipeline 5285, 2026-11-21,
   ([[gates-build-every-check]]).
 - **No trust changes.** Every gate still trusts cache.nixos.org's key alone; what changes is what
   nix builds, not what it accepts. `docs/runbook-nixcache.md` says how a gate takes from the cache.
+
+## Amendment (2026-11-22): part 3 is built along its walk — Daniel's calls on its proof and on a hold while an update is staged, and nothing that boot counting brings is built ([[pi-consolidation]] #52)
+
+Part 3 was one session in the build's plan, #17. A sitting that built nothing laid it out, as part
+2's was laid out on 2026-11-17. Daniel was shown seven build sessions along the part's walk with
+five calls and a recommendation each, and answered: *"D0 52."*, *"D1 7"*, *"D3 B"*, *"D4 split"*, and,
+once told that D2 had come through empty, *"D2 as recommended"*. With them he gave an input of his
+own — *"26.11 comes out in 8 days and has bootcounting. lets not build something ourselves that will
+come from upstream anyhow."* — which the agent read back to him in four points, and he answered
+*"go"*.
+
+- **Part 3 is built along its walk, in seven sessions, and its first real run is an eighth.** The
+  part's start and the services' stop ([[press-stops-the-services]], #53); its snapshots
+  ([[press-takes-its-snapshots]], #54); nas and kopia rebooted through their safe stop
+  ([[press-reboots-nas-and-kopia]], with [[reboot-trigger-safe-stop]], #55); msa2's own reboot, the
+  part carrying on after msa2's boot and waiting for the estate to turn green
+  ([[press-carries-on-after-msa2]], #56); a box that does not boot what it staged holding the part
+  ([[press-holds-at-a-box]], #57); forgebee's own unit, which stops the forge and takes its snapshot
+  before the box goes down ([[forgebee-in-the-press]], #58); then nixci, wallbee and forgebee in
+  their turn, and `main`'s opening ([[press-boxes-after-msa2]], #59). The part's first real run, from
+  the wall, is [[press-backup-and-reboot]] (#17). Put beside it and not taken: three larger sessions.
+  The stations stay provisional in `hosts/msa2/press/walk.py`.
+- **Each build session proves its stations on the live estate** — D2. A run started by hand that
+  needs no staged update — a box is rebooted onto what it runs — stops right after the session's own
+  station: a staged update closes `main`, which each session's own landing needs. Said to him with
+  it: about a minute of services down for the first, up to a quarter of an hour for a whole walk;
+  each run pages as a press does, since Gatus mutes only 03:00–07:00, and quieting that stays
+  [[press-intended-downtime-quiet]], which he set at later; each session says its cost before
+  anything goes down, clear of 03:00–06:00 UTC and of 06:45. Put beside it and not taken: the
+  press's suites and VM tests alone, the first live walk at #17.
+- **A hold in part 3 is lifted as any hold is, and part 3 then walks again from its start** — D3,
+  B. The lift opens `main`, takes the hold away and leaves the stage; the third row offers the same
+  update again while every box still names it, and part 3 runs whole once more — the services'
+  stop, the snapshots and every box. A landing after the lift stages again on top of the update, and
+  part 3 then refuses. The consequence above, that a held press keeps `main` closed and lifting the
+  hold opens it, holds for part 3 as written. Put beside it and not taken: a hold that pauses the
+  part, the stage and `main` held through the lift and the part going on from the box that held,
+  `--anyway` giving the update up — the agent's recommendation; and a hold that ends the update, the
+  next press starting at part 1.
+- **What boot counting brings is not built here** — his input. 26.11 adds it to systemd-boot
+  (`boot.loader.systemd-boot.bootCounting`: a new entry gets three tries, a boot that reaches
+  `boot-complete.target` is marked good, an entry with none left is skipped for an older
+  generation), due 2026-11-30. It reaches a box only once the press has taken 26.11 live there, so
+  part 3's first runs go without it. The agent's reading, answered with his go:
+  - no fall-back of the estate's own, built or simulated. Part 3 holds by name at a box that does not
+    come back or comes back on another system than it was to boot — the press's own reaction, which no
+    upstream gives — and that path is fired by pointing the box's loader at its older generation by
+    hand, with no code of the estate's;
+  - the fall-back fired on purpose leaves part 3's first real run for [[boot-counting]], after 26.11:
+    a deliberately bad generation on nas, taken through part 3, falls back by itself while the press
+    holds;
+  - nixci's own one try at a new kernel, which its lane's `reboot` runs, retires with 26.11, as its
+    header says, and part 3 builds nothing around it;
+  - part 3 judges no boot's health of its own beyond the system it booted, a new boot id and its pool;
+    once boot counting is on, the box's own blessing of its boot is the verdict to read.
+- **[[forgebee-in-the-press]] is split** — D4. It keeps forgebee's own reboot (decisions 5 and 6),
+  #58, built in forgebee's repo. Reading and moving the forge's GitLab where forgebee's repo keeps it,
+  for x86_64, is a task of its own ([[press-reads-forge-pin]], #60), after the rules' own file (#33),
+  since the old press's file is not edited until then, and before the first run (#13), whose last
+  step is GitLab's hop.
+- **Not decided here:** each session's route; the part's unit, the names of its commands and how a
+  run by hand is told where to stop; how near the hosts' quiet hours is too near for part 3; and what
+  the wall says across wallbee's own reboot, which #59 designs with a still for him.
+
+Nothing is built, and no box and no repo but this one was touched.
