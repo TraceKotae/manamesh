@@ -200,9 +200,23 @@ variables:
 # own reading: a climb back toward the cap is the regression signal.
 # ⚠ ONE BUILD AT A TIME, ON PURPOSE (Daniel, 2026-11-21: "parallel builds -> more RAM"). The image
 # sets no max-jobs, so nix's default of one applies, and it stays: a press update's flake-check
-# (pipeline 5163, 2026-11-20 — 376 builds, 876 s of them) peaked at 11.4 GiB of the 12 GiB cap
+# (pipeline 5163, 2026-11-18 — 376 builds, 876 s of them) peaked at 11.4 GiB of the 12 GiB cap
 # building one at a time, page cache included, and builds side by side would stack the test
 # suites' memory on that. Faster builds are [[gate-builds-on-msa2]]'s question, not a max-jobs here.
+# ⚠ EVERY CHECK IS BUILT HERE, EVEN ONE A CACHE SAYS IT HOLDS (2026-11-22,
+# [[gate-skips-check-msa2-holds]]). Since nix 2.32 (NixOS/nix#13574) `nix flake check` builds only
+# the checks it finds missing, and a check whose output any cache offers is not missing to it: nix
+# takes the cache's word without checking a signature, fetches nothing and counts the check passed
+# (nix's src/nix/flake.cc, libstore/misc.cc). msa2's cache offers whatever msa2 has built, so a check
+# built there first — a session running the suites on msa2 is enough — passed here without running,
+# and gate-roots refused to root what this store did not hold: red with every check passed
+# (pipeline 5285, 2026-11-21). `--print-out-paths` makes nix 2.35 build every check: what msa2 built
+# is refused for its key (`ignoring substitute … not signed`) and built here, so the verdict is this
+# box's. Two things to read right: `running N flake checks` still counts only what nix found
+# missing, not what it then builds; and the paths it prints come after `all checks passed!`, bare,
+# taken by neither reader below. No release note says the flag builds every check — the code does —
+# so a later nix that drops it shows as gate-roots' refusal again. The gate image's own nix, 2.34,
+# has no such flag; the other repos' gates are [[gates-build-every-check]].
 # ⚠ THIS JOB'S LOG HAS TWO READERS. `nix flake check` prints, for each check, `checking derivation
 # checks.x86_64-linux.<name>...` and then `derivation evaluated to <path>`. tools/merge-watch.sh
 # compares the hosts' paths between two pipelines to tell which boxes a commit changes, so that no
@@ -238,7 +252,7 @@ flake-check:
               (builtins.attrValues (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes);
         in "git inputs fetched into an empty store: ${toString (builtins.length git)}\n"
            + builtins.concatStringsSep "" (map (n: "  ${n.locked.url} ${n.locked.rev} ${(builtins.fetchTree (removeAttrs n.locked [ "dir" ])).narHash}\n") git)'
-      "$nix_latest/bin/nix" flake check --print-build-logs 2>&1 | tee /tmp/flake-check.log
+      "$nix_latest/bin/nix" flake check --print-build-logs --print-out-paths 2>&1 | tee /tmp/flake-check.log
       echo "flake-check memory.peak: $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unread) bytes"
     # A root per pipeline for every check this one built, the three hosts' systems among them, so
     # nixci's weekly collection of the /nix volume keeps recent landings warm and runs nothing

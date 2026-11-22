@@ -28,3 +28,10 @@ running 2 flake checks...
 silverbullet-code> checking derivation checks.x86_64-linux.not-a-check...
 silverbullet-code> derivation evaluated to /nix/store/5bv72nzkpvamm3q50aniq5aah0l871zk-ntfy-invariants.drv
 all checks passed!
+/nix/store/zmx5b9krbsm2fyldrh13s4bby2qwyc9w-nixos-system-msa2-26.05.20261105.c56a87d
+/nix/store/1p7dqpgqs1mh8sh6jfrdrrjjc04vlgwz-nixos-system-nas-26.05.20261105.c56a87d
+/nix/store/0av1i48gmaciva872zry2395k3pbxpk3-nixos-system-kopia-26.05.20261105.c56a87d
+/nix/store/pd8kqxiydr7bw8cryyiaizp3xfklc6d0-errexit-lint
+/nix/store/zyx4jxmnn49fhy8zxwwla8s35i1vpghv-silverbullet-code
+/nix/store/1c8ws2m0j4rk6q9zbv3nf5x7hgd2a1lp-docs-site
+/nix/store/7k2d9qv0x3w5s1n8m4c6b0f2a9zhgr3j-docs-site-doc

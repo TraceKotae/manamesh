@@ -190,17 +190,20 @@ ts() { # the runner's stamp in front of every line of a log: a time, the stream,
 # flake-check's log for a green pipeline, as the forge serves it (read off pipeline 3261,
 # 2026-10-02): nix's own lines are on stderr (`01E`), and for each check it prints `checking
 # derivation checks.x86_64-linux.<name>...` and then `derivation evaluated to <path>`. An
-# evaluation warning sits between nas's two lines: nix prints one where it meets it.
+# evaluation warning sits between nas's two lines: nix prints one where it meets it. Since
+# 2026-11-22 the job asks for `--print-out-paths` too, and after `all checks passed!` nix prints
+# each check's output on stdout (`01O`), a bare path the reader must not take for a system.
 # knobs/gate-log = reworded:<sha> — nix words its second line differently in that commit's
 # pipelines; other:<sha> — the three checks are no longer the boxes' systems there.
 flake_check_log() {
-    local sha=$1 h tree said="derivation evaluated to" what=nixos-system
+    local sha=$1 h tree said="derivation evaluated to" what=nixos-system out
+    local -a outs=()
     case $(knob gate-log) in
         "reworded:$sha") said="evaluated the derivation" ;;
         "other:$sha") what=some-check-of ;;
     esac
     ts 00O && printf 'section_start:1:step_script\r\033[0K\n'
-    ts 01O && printf '\033[32;1m$ nix flake check --print-build-logs\033[0;m\n'
+    ts 01O && printf '\033[32;1m$ nix flake check --print-build-logs --print-out-paths\033[0;m\n'
     ts 01E && printf "checking flake output 'checks'...\n"
     for h in msa2 nas kopia; do
         tree=$("${G[@]}" rev-parse --verify --quiet "$sha:hosts/$h") || tree=absent
@@ -209,10 +212,15 @@ flake_check_log() {
             ts 01E && printf "evaluation warning: 'system' has been renamed to/replaced by 'stdenv.hostPlatform.system'\n"
         fi
         ts 01E && printf '%s /nix/store/%s-%s-%s-26.05.fixture.drv\n' "$said" "$tree" "$what" "$h"
+        outs+=("/nix/store/$tree-$what-$h-26.05.fixture")
     done
     ts 01E && printf 'checking derivation checks.x86_64-linux.merge-watch-selftest...\n'
     ts 01E && printf '%s /nix/store/%s-merge-watch-selftest.drv\n' "$said" "$sha"
+    outs+=("/nix/store/$sha-merge-watch-selftest")
     ts 01E && printf 'all checks passed!\n'
+    for out in "${outs[@]}"; do
+        ts 01O && printf '%s\n' "$out"
+    done
     ts 00O && printf 'section_end:2:step_script\r\033[0K\n'
     ts 00O && printf '\033[32;1mJob succeeded\033[0;m\n'
 }

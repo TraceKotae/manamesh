@@ -2339,3 +2339,24 @@ the run and opened as a task: the boxes in repos of their own stage while maname
 still run on nixci — his direction, *"wait for the main gate, then have the 3 boxes stage their
 own closures"* ([[own-repo-boxes-stage-after-main-gate]]); and the press's own page for a hold,
 his D7 ([[press-hold-page]]).
+
+## Amendment (2026-11-22): a gate builds every check itself — `nix flake check` counted a check passed when a cache offered its result ([[nixci-improvements]] #4)
+
+Decision 2 says a gate's verdict never rests on a build of msa2's, because a job trusts
+cache.nixos.org's key alone. That did not hold for `nix flake check`, which every gate runs: since
+nix 2.32 (NixOS/nix#13574) it builds only the checks it finds missing, and it asks the caches
+without checking a signature — the same planning the amendment of 2026-11-15 met in a dry run.
+msa2's cache offers whatever msa2 has built, so a check built there first counted as passed in a
+gate that never ran it. manamesh's gate turned red over it: its last step keeps each check's result
+and refused to keep one its store did not hold (pipeline 5285, 2026-11-21,
+[[gate-skips-check-msa2-holds]]). The other gates keep nothing, and passed.
+
+- **manamesh's gate builds every check.** Its `flake-check` runs with `--print-out-paths`, which
+  makes nix 2.35 build every check: a result msa2 built is refused for its key and built on nixci
+  (`ci/forge-gate.yml`). Deleting such a result from msa2's store by hand, the way through on
+  2026-11-21 (that day's amendment, D5), is no longer needed there.
+- **The other gates do not, yet.** estate-lib's, forgebee's, wallbee's and probepi's on nixci, and
+  nixci's own on msa2, run the gate image's nix 2.34, which has no such flag
+  ([[gates-build-every-check]]).
+- **No trust changes.** Every gate still trusts cache.nixos.org's key alone; what changes is what
+  nix builds, not what it accepts. `docs/runbook-nixcache.md` says how a gate takes from the cache.

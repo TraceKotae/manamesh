@@ -57,7 +57,13 @@ Which gates, the same day — every lane a gate of the estate runs on:
   cache in 25 s (2026-11-14).
 
 A gate's verdict never rests on a build of msa2's: a job trusts cache.nixos.org's key alone, the
-only key the gate image is written with.
+only key the gate image is written with. **`nix flake check` is the exception nix makes:** since
+2.32 it builds only the checks it finds missing, and a check whose output a cache offers is not
+missing to it — nix takes the cache's word without checking a signature and counts the check
+passed without running it. manamesh's `flake-check` runs with `--print-out-paths`, which makes it
+build every check (`ci/forge-gate.yml`, since 2026-11-22; ADR-0102's amendment of that day). The
+other repos' gates run the gate image's nix 2.34, which has no such flag, and still count a check
+msa2 holds as passed ([[gates-build-every-check]]).
 
 - **What the module sets** (estate-lib's `nix-cache-settings.nix` says why): the cache as one more
   substituter, `connect-timeout = 5`, `fallback = true`, `narinfo-cache-negative-ttl = 60`. No key.

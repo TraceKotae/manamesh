@@ -8,7 +8,8 @@
 # and then `derivation evaluated to <drv>` — the pair tools/merge-watch.sh also reads off the job's
 # trace. nix may put a warning between the two; the next `checking` line ends the wait. A devShell
 # prints the same pair under its own prefix and the check never builds it, so only checks count; a
-# build log's lines carry their builder's `<name>> ` in front and never match.
+# build log's lines carry their builder's `<name>> ` in front and never match, and neither do the
+# bare output paths `--print-out-paths` prints after `all checks passed!`.
 #
 # THE ROOTS. A check's outputs come from `nix-store --query --outputs`, which reads the derivation
 # and evaluates nothing (1.0 s for 80 checks on nixci, against 44 s for evaluating the three systems
