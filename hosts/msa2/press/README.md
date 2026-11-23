@@ -3695,3 +3695,45 @@ before it did.
 Daniel's call on these numbers: Monday and Friday is the cadence of part 1 and of the whole
 press, and part 1 stays daily while the press is built («The schedule»; ADR-0102's amendment of
 2026-11-23).
+
+## Proven on msa2 (2026-11-23): the box repos after the estate's own gate
+
+[[own-repo-boxes-stage-after-main-gate]], [[pi-consolidation]] #50; ADR-0102's amendment of that
+day. Every number below was read on the GitLabs, the hub's feed and the boxes' own journals.
+
+- **The drill** («Part 2's wait for the estate's own gate»), after !1820: with the forge's gate
+  at 90 s the twin stayed a draft, its `main` unmoved, from the forge's merge (11:53:01Z) until
+  that merge's pipeline on `main` (5421) passed, and merged one second after the press read it
+  green (11:54:39Z).
+- **What the drill found.** A red `main.txt` showed no red gate: GitLab made no pipeline at all
+  for the merged commit on `main`. Its CreatePipelineWorker said *"You do not have sufficient
+  permission to run a pipeline on 'main'"* 1.4 s after the merge, the press having closed `main`
+  in between; in the case before, the pipeline had come 0.4 s after the merge. wallbee's `main`
+  had lost its pipeline for #16's merge the same way. Since !1821 each closing waits for that
+  pipeline, a minute at most («The merge, and how `main` is closed», 5).
+- **The drill again**, after !1821: the forge's pipeline 5427 was made before the closing and
+  went red on `main`, and the run held at `forge's gate on main` 45 s into its merge station,
+  the twin never merged — its merge request closed, its `main` and its rule untouched — and the
+  lift opened the forge alone. With a 60 s clock and a 150 s gate, it held at that gate 60 s
+  after the merge.
+- **The real run**, run `20261123T143350Z`, on the update that moves nothing (part 1 by hand
+  under the `update` hold, run `20261123T124629Z`), started by Daniel's two taps at 14:33:50Z and
+  `staged` at 14:44:47Z. manamesh merged at 14:36:23Z; GitLab made pipeline 5437 for it at
+  14:36:24.775Z, before the closing; it passed at 14:38:12Z, the press read it green at
+  14:38:33Z, and only then merged nixci (14:38:35Z), wallbee (14:38:36Z) and forgebee
+  (14:38:39Z), each of which then got a pipeline of its own on `main` (2898, 5438, 2899). The
+  feed said `waiting for manamesh's gate`, the merge station at `1 of 4`, from 14:36:49Z. By the
+  boxes' own journals wallbee built from 14:38:45Z and staged at 14:39:14Z, forgebee from
+  14:38:47Z to 14:39:12Z, and nixci at its tick, from 14:44:09Z to 14:44:26Z: nixci's own build
+  no longer meets manamesh's gate. nas and kopia ran the update already; msa2 staged at 14:38:41Z.
+- **The round by hand**, in `docs/runbook-reboot-round.md`'s order, 14:46:21Z to 15:05:03Z:
+  msa2's services stopped (29 of 29, none forced, 40.1 s); kopia, nas and msa2 by their safe
+  stop, dark 72, 51 and 52 s, msa2's GitLab answering 78 s after its boot; nixci and wallbee
+  through the lane, dark 32 and 37 s; forgebee's word at 15:01:17Z, after wallbee's 15:00 tick,
+  and the forge serving again at 15:05:03Z. Each box booted the system it had staged.
+- **The lift**, 15:05:13Z: every box booted, the update marked live, `main` open on the four
+  GitLabs, and the wall's second row refusing the live update by name. The landing that set
+  `through` back to `gates` followed.
+- **Not seen**: whether the update tile shows `part 2 · waiting for manamesh's gate` whole at
+  the wall's width; a red gate or a clock out on the real repos (fired on the drill projects);
+  a real repo whose GitLab makes no pipeline within the minute.

@@ -2571,3 +2571,10 @@ What the build settled, the agent's, each said to him at #50's layout and not as
   `modules/self-update.nix`), so a real part 2 grows by up to fifteen minutes. The box repos' own
   gates on `main`, which still run on nixci right after their merges beside nixci's own stage, are
   out of scope by his direction.
+
+Proven the same day (the press README, «Proven on msa2 (2026-11-23): the box repos after the
+estate's own gate»): on the two drill projects a slow green gate, a red one and a clock that ran
+out, and the real run that Daniel started from the wall on an update that moves nothing —
+manamesh's gate on `main` passed at 14:38:12Z, nixci, wallbee and forgebee merged 23 to 27 s later,
+and by their own journals staged between 14:39:12Z and 14:44:26Z; the round by hand and the lift
+took the update live at 15:05:13Z, and `through` is `gates` again until part 3 is built.
