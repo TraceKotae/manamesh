@@ -2502,6 +2502,8 @@ part 1 stay daily: it costs little, and a morning that does not build names one 
   so we always have up to date data from the press while building it."* `schedule.prepare` in
   `hosts/msa2/press/roster.nix` stays `*-*-* 06:45:00 UTC` until then.
 
-The switch is a task of its own, [[press-on-mondays-and-fridays]], opened by the agent. Where it goes
-in the order is Daniel's, and so is what the whole press on those two days means — its parts started
-by themselves, or by him at the wall on those days. Nothing on msa2 changed.
+The switch is a task of its own, [[press-on-mondays-and-fridays]], opened by the agent, and the
+goal's very last session, after its first run — *"It can be the very last session of the pi
+consolidation goal."* (Daniel, the same day). What the whole press on those two days means — its
+parts started by themselves, or by him at the wall on those days — is his, in that session.
+Nothing on msa2 changed.
