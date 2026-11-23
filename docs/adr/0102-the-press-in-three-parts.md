@@ -2557,6 +2557,16 @@ What the build settled, the agent's, each said to him at #50's layout and not as
   says `waiting for manamesh's gate` in place of the station's name, as it counts the boxes later.
   The record is a `press-stage/v5`, with the clock's start (`clock`) and when the run read the
   gate green (`main_gate_at`). A hold at the gate pages by name, as every hold.
+- **Each `main` is closed only once GitLab has made the merged commit's pipeline there** —
+  found by the session's drill, not foreseen. GitLab makes that pipeline a moment after the
+  merge and only for a pusher who may still update the branch, and the press closed `main` about
+  a second after each merge (decision 4, as amended on 2026-11-18): on the forge's drill project
+  the pipeline came 0.4 s after one merge and was refused 1.4 s after the next, the closing
+  between (*"You do not have sufficient permission to run a pipeline on 'main'"*, its
+  CreatePipelineWorker), and wallbee's `main` has no pipeline for #16's merge of 2026-11-21. With
+  no pipeline the estate's own gate never runs and `deploy` never moves. The press now waits up
+  to a minute for it before each closing; where the boxes wait for that gate, none is a hold at
+  once, by name, and for a box repo it is said and the run goes on.
 - **nixci gets no poke**: it takes `main` at its quarter hour (read 2026-11-23 in its
   `modules/self-update.nix`), so a real part 2 grows by up to fifteen minutes. The box repos' own
   gates on `main`, which still run on nixci right after their merges beside nixci's own stage, are

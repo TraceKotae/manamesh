@@ -315,8 +315,15 @@ box stages whatever its repo's `main` holds, so nothing else may land.
    own repo first (Daniel, 2026-11-18). Its `main` moves most, and a merge its GitLab
    refuses there is refused while nothing is merged anywhere. Each merge is pinned to the
    commit the run pushed, unsquashed.
-5. **Each repo's `main` is closed on its GitLab right after its own merge**, and then its
-   tip is read at the repo's home. In a project that merges fast-forward the tip is the
+5. **Each repo's `main` is closed on its GitLab right after its own merge — once GitLab has
+   made the merged commit's pipeline there**, and then its tip is read at the repo's home.
+   GitLab makes that pipeline a moment after the merge, and only for a pusher who may still
+   update the branch: a closing that came first left the commit with no pipeline on `main`,
+   ever (wallbee's merge of 2026-11-21; the drill of 2026-11-23, its forge's log: *"You do
+   not have sufficient permission to run a pipeline on 'main'"*). So the press waits for it,
+   a minute at most. Where the repo's boxes wait for that gate, a commit GitLab made none
+   for holds the press at once, at `manamesh's gate on main`; for a box repo it is said,
+   and the run goes on. In a project that merges fast-forward the tip is the
    commit the run pushed, under its own hash — the commit msa2 built every system from.
 6. **The other repos wait for the estate's own gate on `main`** (Daniel, 2026-11-23,
    [[pi-consolidation]] #50; ADR-0102's amendment of that day). That gate runs on nixci,
@@ -594,7 +601,7 @@ long as the run is kept.
 | `repos.<repo>`, its merge | `ready`, whether its merge request is out of its draft; `may_merge`, GitLab's word on whether the token that merges may merge it — `null` where it was not asked or did not say; `merged` and its `merged_reason`, with `merged_at`; `tip`, its `main` at its home as read back after its closing; `door` and its `door_reason`, how its `main` stands on its GitLab as the run last read it |
 | `repos.<repo>.merged` | `pending`: not reached. `asked`: the merge was sent, or was about to be, and nothing says how it ended. `merged`. `refused`: its GitLab would not, and nothing was merged there |
 | `repos.<repo>.door` | `open`: the rule named `main`, with the roster's levels. `closed`: the press's covering rule alone. `between`: both, so it is open. `other`: rules the press did not make. `unread`: its GitLab did not say |
-| `repos.<repo>`, its own gate on `main` | where its boxes wait for it (`gated_main`): `main_gate` — `pending`, `wait`, `green`, `red`, `unread` — with `main_gate_reason`; `main_pipeline`, the pipeline GitLab made for the merged commit on `main`: `id`, `url`, `status`; and `main_gate_at`, when the run read it green, before it merged any other repo. `null` for a repo whose boxes take `main` itself |
+| `repos.<repo>`, its own gate on `main` | where its boxes wait for it (`gated_main`): `main_gate` — `pending`, `wait`, `green`, `red`, `unread` — with `main_gate_reason`, and `main_gate_at`, when the run read it green, before it merged any other repo; `null` for a repo whose boxes take `main` itself. And for every repo `main_pipeline`, the pipeline GitLab made for the merged commit on `main` — `id`, `url`, `status` — which its closing waited for; `null` where GitLab made none |
 | `boxes.<box>`, its stage | `stage` — `pending`: not asked. `waiting`: it has not got that far. `staged`. `running`: it runs the update already. `failed`: by name. `unread`: its lane did not answer, or a state file could not be read on the box — with `stage_brief`, the wall's few words, and `stage_reason`; `said`, the lane's lines as the box last answered them, and `read_at`; `staged_at`, when it first counted as staged |
 | `through` | the station the roster had the run stop after: `gates`, `merge`, or `stage` |
 | `taken` | whether `take` made what the next station takes: every repo's commit, and every box's system built from it. A run that was stopped or crashed says it too |

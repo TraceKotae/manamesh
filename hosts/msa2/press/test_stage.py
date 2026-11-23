@@ -2063,9 +2063,19 @@ class Suite(unittest.TestCase):
             self.assertIn("%s: merged !1 — its main is %s, the commit this run pushed, and is "
                           "closed on its GitLab" % (name, repo["commit"][:12]), p.stdout)
         # …and one's `main` was closed there before two's merge was sent, and its own gate on
-        # main read green for the merged commit in between (Daniel, 2026-11-23).
-        gate = calls.index(("GET", "group/one", "/pipelines?sha=%s&ref=main&per_page=20"
-                            % rec["repos"]["one"]["commit"]))
+        # main read green for the merged commit in between (Daniel, 2026-11-23). Each `main`
+        # is closed only once GitLab has made the merged commit's pipeline there: it makes
+        # none for a pusher who may no longer update the branch (the forge's log, 2026-11-23).
+        for name in ("one", "two"):
+            project = "group/" + name
+            reads = [n for n, call in enumerate(calls) if call == (
+                "GET", project, "/pipelines?sha=%s&ref=main&per_page=20" % rec["repos"][name]["commit"])]
+            self.assertTrue(reads, name)
+            self.assertLess(calls.index(("PUT", project, "/merge_requests/1/merge")), reads[0])
+            self.assertLess(reads[0], calls.index(("POST", project, "/protected_branches")))
+            self.assertEqual(rec["repos"][name]["main_pipeline"]["status"], "success", name)
+        gate = [n for n, call in enumerate(calls)
+                if call[:2] == ("GET", "group/one") and call[2].startswith("/pipelines?")][-1]
         self.assertLess(calls.index(("DELETE", "group/one", "/protected_branches/main")), gate)
         self.assertLess(gate, calls.index(("PUT", "group/two", "/merge_requests/1/merge")))
         self.assertEqual(rec["repos"]["one"]["main_gate"], "green")
@@ -2122,7 +2132,10 @@ class Suite(unittest.TestCase):
         repos = rig.default()["repos"]
         repos["one"]["gated_main"] = False
         rec = self.merged(rig.merge(repos=repos))
-        self.assertEqual(rig.gitlab.asked("GET", None, r"^/pipelines\?"), [])
+        # No gate is waited for — but each `main` is closed only once its pipeline is there.
+        self.assertEqual(sorted(rig.gitlab.asked("GET", None, r"^/pipelines\?")),
+                         sorted("/pipelines?sha=%s&ref=main&per_page=20" % rec["repos"][name]["commit"]
+                                for name in ("one", "two")))
         self.assertEqual([body for method, proj, rest, body in rig.gitlab.sent
                           if (method, proj, rest) == ("PUT", "group/two", "/merge_requests/1")],
                          [{"title": rec["repos"]["two"]["request"]["title"]}])
@@ -3362,13 +3375,15 @@ class Suite(unittest.TestCase):
         # Each box is asked through its own lane, and one that has staged is not asked again.
         self.assertEqual(rig.asks(), {"a": 1, "b": 1, "c": 1})
         # The repo whose boxes wait for its own gate on main had that gate read, for the
-        # merged commit and on that branch; the other repo's was never asked for.
+        # merged commit and on that branch; the other repo's gate was never waited for. Each
+        # repo's pipeline on main was there before its main was closed.
         one, two = rec["repos"]["one"], rec["repos"]["two"]
-        self.assertEqual((one["main_gate"], one["main_pipeline"]["status"], two["main_gate"]),
-                         ("green", "success", None))
+        self.assertEqual((one["main_gate"], one["main_pipeline"]["status"], two["main_gate"],
+                          two["main_pipeline"]["status"]), ("green", "success", None, "success"))
         self.assertEqual(rig.gitlab.asked("GET", "group/one", r"^/pipelines\?"),
-                         ["/pipelines?sha=%s&ref=main&per_page=20" % one["commit"]])
-        self.assertEqual(rig.gitlab.asked("GET", "group/two", r"^/pipelines\?"), [])
+                         ["/pipelines?sha=%s&ref=main&per_page=20" % one["commit"]] * 2)
+        self.assertEqual(rig.gitlab.asked("GET", "group/two", r"^/pipelines\?"),
+                         ["/pipelines?sha=%s&ref=main&per_page=20" % two["commit"]])
         self.assertRegex(rec["detail"], " — merged in 2 repos and staged on all 3 boxes; main is "
                                         "closed until every box has booted it$")
         # What is staged is the press, and no update is taken beside it.
@@ -3534,12 +3549,16 @@ class Suite(unittest.TestCase):
     def test_a_gate_on_main_that_cannot_be_read_is_asked_again_and_two_waits_for_it(self):
         rig = self.rig
         prep = rig.prepared()
-        away = []
+        seen, away = [], []
 
         def hook(_method, _project, rest, _body):
-            if rest.startswith("/pipelines?") and len(away) < 3:
-                away.append(rest)
-                return 502, "<html>starting</html>"
+            # The read before one's closing finds its pipeline; the gate's next three reads
+            # meet a GitLab that is starting.
+            if rest.startswith("/pipelines?"):
+                seen.append(rest)
+                if 2 <= len(seen) <= 4:
+                    away.append(rest)
+                    return 502, "<html>starting</html>"
         rig.gitlab.hooks.append(hook)
         rig.all_stage(prep)
         p = rig.whole()
@@ -3563,22 +3582,71 @@ class Suite(unittest.TestCase):
                          ("unread", "pending", {}))
         self.assertEqual(rig2.station("merge")["failed"], "one's gate: no verdict")
 
-    def test_a_repo_whose_main_gets_no_pipeline_holds_the_press_at_that_gate_on_the_clock(self):
-        # No pipeline is no verdict: two waits for one, and the clock finds it.
+    def gitlab_makes_pipelines_late(self, after_s=0.5):
+        """GitLab as the forge showed it on 2026-11-23: it makes a merged commit's pipeline on
+        `main` a moment after the merge — and none at all when by then its pusher may no
+        longer update the branch («You do not have sufficient permission to run a pipeline
+        on 'main'», its CreatePipelineWorker). Returns what it did, per project: True made,
+        False refused."""
+        rig, merged, made = self.rig, {}, {}
+
+        def hook(method, project, rest, _body):
+            if method == "PUT" and rest.endswith("/merge"):
+                merged[project] = time.monotonic()
+            elif method == "GET" and rest.startswith("/pipelines?") and project in merged:
+                if project not in made:
+                    if time.monotonic() - merged[project] < after_s:
+                        return 200, []
+                    made[project] = rig.gitlab.lets(project, "main")
+                if not made[project]:
+                    return 200, []
+            return None
+        rig.gitlab.hooks.append(hook)
+        return made
+
+    def test_main_is_closed_only_once_its_gitlab_has_made_the_merged_commits_pipeline(self):
+        # A closing that comes first leaves the merged commit with no pipeline on main, ever:
+        # the estate's own gate never runs, `deploy` never moves, and its boxes never stage.
+        rig = self.rig
+        prep = rig.prepared()
+        rig.all_stage(prep)
+        made = self.gitlab_makes_pipelines_late()
+        rec = self.staged(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)))
+        self.assertEqual(made, {"group/one": True, "group/two": True})
+        self.assertEqual((rec["repos"]["one"]["main_gate"], rec["repos"]["one"]["main_pipeline"]["status"],
+                          rec["repos"]["two"]["main_pipeline"]["status"]), ("green", "success", "success"))
+
+    def test_a_merged_commit_its_gitlab_makes_no_pipeline_for_holds_at_once_at_that_gate(self):
+        # Where the boxes wait for the repo's own gate on main, a merged commit GitLab made no
+        # pipeline for — and makes none for once main is closed — holds the press at once, by
+        # name, and not when the clock runs out.
         rig = self.rig
         prep = rig.prepared()
         rig.gitlab.main_script["group/one"] = None
         rig.all_stage(prep)
         began = time.monotonic()
-        rec = self.held(rig.whole(stage=dict(part1.STAGE, ceiling_s=2)),
-                        "one: its own gate on main did not pass within 2 s of the first merge — no "
-                        "pipeline on the branch for the merged commit yet",
-                        where="one's gate on main")
-        self.assertGreater(time.monotonic() - began, 2)
-        self.assertEqual((rec["repos"]["one"]["main_gate"], rec["repos"]["two"]["merged"], rig.asks()),
-                         ("wait", "pending", {}))
-        self.assertEqual(rec["repos"]["one"]["main_gate_reason"],
-                         "no pipeline on the branch for the merged commit yet")
+        rec = self.held(rig.whole(stage=dict(part1.STAGE, ceiling_s=60)),
+                        "one: its GitLab made no pipeline for the merged commit on main while the "
+                        "press waited to close it", "so no box of that repo is handed the update",
+                        "merged: one; not merged: two", where="one's gate on main")
+        self.assertLess(time.monotonic() - began, 40)
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["door"], one["tip"], one["main_pipeline"], two["merged"], rig.asks()),
+                         ("closed", one["commit"], None, "pending", {}))
+        self.assertEqual(rig.station("merge")["failed"], "one: no pipeline")
+
+    def test_a_box_repo_its_gitlab_makes_no_pipeline_on_main_for_is_said_and_the_run_goes_on(self):
+        # Nothing of the press waits for a box repo's own gate: a commit GitLab made no
+        # pipeline for there is said, and the run goes on.
+        rig = self.rig
+        prep = rig.prepared()
+        rig.gitlab.main_script["group/two"] = None
+        rig.all_stage(prep)
+        p = rig.whole(stage=dict(part1.STAGE, ceiling_s=60))
+        rec = self.staged(p)
+        self.assertIsNone(rec["repos"]["two"]["main_pipeline"])
+        self.assertIn("two: its GitLab made no pipeline for the merged commit on main while the press "
+                      "waited to close it", p.stdout)
 
     def test_a_lane_that_is_away_is_unread_and_asked_again_never_failed_and_never_staged(self):
         rig = self.rig

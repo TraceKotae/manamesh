@@ -146,6 +146,14 @@ that day). With every gate green on a `main` that stood, each repo's commit beco
       the unit, so hosts_msa2 is red for as long as it stands. A run that is stopped or
       crashes while it has `main` closed in the entry leaves a hold too, whatever it had
       merged by then: what it could not say is not taken for "nothing".
+    * Each repo's `main` is closed on its GitLab only once GitLab has made the merged
+      commit's pipeline there (PIPELINE_WAIT_S): GitLab makes it a moment after the merge,
+      and only for a pusher who may still update the branch, so a closing that came first
+      left the commit with no pipeline on `main`, ever — wallbee's merge of 2026-11-21, and
+      the drill of 2026-11-23, whose forge said «You do not have sufficient permission to
+      run a pipeline on 'main'». Where a repo's boxes wait for that gate (`gated_main`), a
+      commit GitLab made none for is a hold at once, by name; for any other repo it is
+      said, and the run goes on.
     * Each repo's `main` is closed on its GitLab before its tip is read back at the repo's
       home, so the tip that is read is the one a box stages. One that is not the commit
       this run merged — a landing got in beside the merge — is a hold, by name.
@@ -261,9 +269,10 @@ THE RECORD, a `press-stage/v5`:
               `closed`, `between`, `other` or `unread`, how its `main` stands on its
               GitLab as this run last read it — with `door_reason`. And where its boxes
               wait for its own gate on `main` (`gated_main`): `main_gate` — `pending`,
-              `wait`, `green`, `red` or `unread` — with `main_gate_reason`;
-              `main_pipeline`, the pipeline GitLab made for the merged commit there; and
-              `main_gate_at`, when the run read it green
+              `wait`, `green`, `red` or `unread` — with `main_gate_reason`, and
+              `main_gate_at`, when the run read it green. And for every repo
+              `main_pipeline`, the pipeline GitLab made for the merged commit on `main`,
+              which the closing waited for — None where it made none
     boxes.<box>: `system`, what this run built; `prepared_system`, what part 1 built; and
               `same`, whether they are one path. From a commit of part 1's own they must
               be: the same commit gives the same system (measured 2026-11-14), and a box
@@ -419,6 +428,11 @@ PUSH_USER = "update-press"
 # or crashed tidies the repos behind it: its unit gives it two minutes (hosts/msa2/press.nix),
 # and four repos take four calls each at most.
 PUSH_TIMEOUT_S = 300
+# How long GitLab is given to make a merged commit's pipeline on `main` before the press
+# closes that `main` (the header, THE MERGE): it made them 0.4 s and 1.4 s after a merge on
+# the forge on 2026-11-23, and makes none at all once its pusher may no longer update the
+# branch. Asked every second.
+PIPELINE_WAIT_S = 60
 LEAVE_TIMEOUT_S = 6
 # How often a merge request's opening is tried: GitLab can answer one that lands a few
 # hundred milliseconds after its branch's push with 400 (the old press, 2026-08-13).
@@ -1504,9 +1518,39 @@ def merge(roster, state, run_id, run_dir, rec, moved, clock):
             return ("not mergeable", "%s: not mergeable" % name,
                     "%s: its GitLab would not merge !%d — it calls it `%s`" % (name, req["iid"], status))
 
+    def pipeline_made(name, until):
+        """The pipeline GitLab makes for the merged commit on a repo's `main`, waited for
+        BEFORE that `main` is closed: GitLab makes it a moment after the merge, and only for
+        a pusher who may still update the branch — after a closing it makes none, ever (the
+        forge's log, 2026-11-23: «You do not have sufficient permission to run a pipeline on
+        'main'»). Returns (`made`, the pipeline), (`none`, None) when GitLab answered with
+        none until PIPELINE_WAIT_S or `until`, or (`unread`, the last words) when it never
+        answered."""
+        entry, repo = rec["repos"][name], repos[name]
+        end = min(until, time.monotonic() + PIPELINE_WAIT_S)
+        answered, last = False, None
+        while True:
+            try:
+                found = gitlab.branch_pipelines(repo, entry["commit"])
+                if found:
+                    pipe = found[0]
+                    return "made", {"id": pipe["id"], "url": pipe.get("web_url"),
+                                    "status": pipe.get("status")}
+                answered = True
+            except (gitlab.Away, gitlab.Refused) as e:
+                words = clip(refusal(e, "would not show it") if isinstance(e, gitlab.Refused) else e, 200)
+                if last is None:
+                    say("%s: its pipeline on %s for the merged commit was not read — %s; asked "
+                        "again before its %s is closed" % (name, repo["branch"], words, repo["branch"]))
+                last = words
+            if time.monotonic() >= end:
+                return ("none", None) if answered else ("unread", last)
+            time.sleep(max(0.05, min(1.0, end - time.monotonic())))
+
     def merge_one(name, until):
-        """One repo's merge, its `main` closed on its GitLab and its tip read back: None when
-        all of it went through — or the station's ending."""
+        """One repo's merge, its `main` closed on its GitLab once GitLab has made the merged
+        commit's pipeline there, and its tip read back: None when all of it went through —
+        or the station's ending."""
         entry, repo = rec["repos"][name], repos[name]
         req, commit, first_merge = entry["request"], entry["commit"], done() == 0
         moved(walk.count(rec["walk"], MERGE, done(), doing="merging %s" % name))
@@ -1545,8 +1589,21 @@ def merge(roster, state, run_id, run_dir, rec, moved, clock):
             clock["until"] = time.monotonic() + roster["stage"]["ceiling_s"]
             rec["clock"] = {"from": merged_at, "ceiling_s": roster["stage"]["ceiling_s"]}
         flush()
-        # Its main is closed on its GitLab at once, and only then is its tip read at the
-        # repo's home: nothing lands after the closing, so a tip read behind it is the tip a
+        # GitLab makes the merged commit's pipeline on `main` only while the pusher may still
+        # update the branch: the closing waits for it, as long as PIPELINE_WAIT_S.
+        made, pipe = pipeline_made(name, until)
+        entry["main_pipeline"] = pipe if made == "made" else None
+        if made != "made":
+            say("%s: %s — %s" % (
+                name, "its GitLab made no pipeline for the merged commit on %s while the press "
+                "waited to close it" % repo["branch"] if made == "none" else
+                "its pipeline on %s for the merged commit was not read before the closing (%s)"
+                % (repo["branch"], pipe),
+                "no box of it is handed the update, and the press holds" if made == "none" and
+                repo["gated_main"] else "its main is closed all the same"))
+        flush()
+        # Its main is closed on its GitLab now, and only then is its tip read at the repo's
+        # home: nothing lands after the closing, so a tip read behind it is the tip a
         # box stages. One that is not the commit this run merged is a landing that got in
         # beside the merge — it stands on top of the press's commit, and a box would stage
         # the two together — or a project that did not merge fast-forward.
@@ -1576,7 +1633,21 @@ def merge(roster, state, run_id, run_dir, rec, moved, clock):
                 "project did not merge fast-forward%s"
                 % (name, req["iid"], entry["tip"][:12], commit[:12], merged_so_far(rec, turn))])
         say("%s: merged !%d — its main is %s, the commit this run pushed, and is closed on "
-            "its GitLab" % (name, req["iid"], commit[:12]))
+            "its GitLab%s" % (name, req["iid"], commit[:12],
+                              " — GitLab made pipeline %d for it there" % pipe["id"]
+                              if made == "made" else ""))
+        if made == "none" and repo["gated_main"]:
+            # Its boxes take a merge only once its own gate on `main` has passed, and no
+            # pipeline will ever be made there for this commit now that `main` is closed.
+            entry.update(main_gate="wait", main_gate_reason="no pipeline: its GitLab made none "
+                                                             "for the merged commit on %s" % repo["branch"])
+            flush()
+            return held("%s: no pipeline" % name, [
+                "%s: its GitLab made no pipeline for the merged commit on %s while the press "
+                "waited to close it, and makes none once it is closed — no gate passes the "
+                "commit there, so no box of that repo is handed the update%s"
+                % (name, repo["branch"], merged_so_far(rec, turn))],
+                where="%s's gate on %s" % (name, repo["branch"]))
         return None
 
     def wait_for_gates():
