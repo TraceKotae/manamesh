@@ -22,7 +22,7 @@ through here: hoststats relays the press's entry to /api/host (`press`).
 
 What the wall is told:
     202  the part said it would start, and systemd took the start — part 2's on the update named
-    409  the part said it would not: {"error": <its why>} — "part 1 is running", "not built yet"
+    409  the part said it would not: {"error": <its why>} — "part 1 is running", "no update is staged — part 2 stages one"
     500  the part's check did not answer (it failed, hung, or said something that is no answer);
          or the part would start and this daemon was handed no unit for it; or systemd turned
          the start down. A check that could not be had is never read as "would start".

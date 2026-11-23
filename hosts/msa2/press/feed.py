@@ -112,7 +112,7 @@ says after it (ADR-0102's amendments of 2026-11-14 and 2026-11-15):
     last     when the part last ran and how that ended, or null (in the entry only: `--answer`
              reads no status of a part's runs)
 Part 1 starts whenever no part is running (Daniel, 2026-11-15), so its answer is the lock.
-Part 3 says `not built yet` to the wall's menu.
+Part 3's is its own check and two things more (PART 3'S ANSWER, below).
 
 PART 2'S ANSWER — what the wall's second row says, and what its start is asked (Daniel,
 2026-11-15 and 2026-11-21; ADR-0102's amendments of those days). It is part 2's own check
@@ -137,6 +137,23 @@ What it would take is the record of the run that prepared the update, read here 
 part 2 reads it. How old an update may be is no rule of its own: what msa2 keeps is what
 can be taken (prepare.py, `prune` — seven days of runs, and the newest prepared one
 whatever its age), so an update prepared before the live one, named by hand, is taken.
+
+PART 3'S CHECK — would a start of part 3 run now (live.py, beside this file). It would not
+while a part is running, while the press is held, or while `main` is closed with no update
+staged — a run of part 2 that ended after its merge, which a hand has to look at first: the
+words part 2's check says them in. That is all a start by hand is held to, so a run by hand
+walks with no update staged too — every box then rebooted onto what it runs, which is how
+each build session of part 3 proves its stations on the live estate (Daniel, 2026-11-22,
+D2 of [[pi-consolidation]] #52). It names no update: part 3 takes the one update that is
+staged, and there is never a second for a start to choose (ADR-0102's amendment of
+2026-11-23). Not near the hosts' quiet hours either: they go for the whole estate once the
+press is built (Daniel, 2026-11-23, [[quiet-hours-removed]]).
+
+PART 3'S ANSWER — what the wall's third row says, and what its start is asked. Its check
+first; then the wall starts part 3 only on an update every box has staged — `no update is
+staged — part 2 stages one` otherwise — and only once the part is built whole: until then
+the row says how far it is built (`LIVE_BUILT`), and takes no tap. A run that walks part of
+the part is a hand's, never a tap's, as for part 2 (Daniel, 2026-11-23, D4 of #53).
 
 HOW IT ENDS. `--answer`: exit 0 with the answer on stdout; exit 1 when the lock could not be
 read, and nothing on stdout — whoever asked must not take silence for "would start".
@@ -175,7 +192,8 @@ DOES = {
     2: "the prepared update is merged and every box stages it",
     3: "every box is backed up and rebooted onto it, in order",
 }
-ACTS_ON = {1: "each repo's main, as it stands", 2: "the update run %s prepared"}
+ACTS_ON = {1: "each repo's main, as it stands", 2: "the update run %s prepared",
+           3: "the update run %s prepared, staged on every box"}
 # The word a part's run ends with when it has made its product (ADR-0102's amendment of
 # 2026-11-14): any other ending left none. The entry says which it was — `run.ok` — so the
 # wall never reads an ending's word to learn whether it was a good one.
@@ -183,7 +201,13 @@ PRODUCT = {1: "prepared", 2: "staged", 3: "live"}
 # The words a start is refused with, and the wall's row shows: one home for both.
 RUNNING_FMT = "part %d is running"
 RUNNING = RUNNING_FMT % 1
-NOT_BUILT = "not built yet"
+# How far part 3 is built: the last station of walk.py's list of part 3 that its program walks
+# — live.py walks the list up to it, and will not load without code for each — or None once
+# it walks them all, when the wall may start it. Here and not in walk.py, since this file is
+# handed out by itself and imports nothing of its folder (update-control's suite).
+LIVE_BUILT = "stop"
+NOTHING_STAGED = "no update is staged — part 2 stages one"
+LIVE_PARTIAL = "part 3 is built as far as its %s, so the wall does not start it"
 # How far part 2 walks on this box: the roster's `through`, handed over by the module as this
 # variable (PART 2'S ANSWER in the header). The wall starts part 2 only where it is `stage`.
 THROUGH_ENV = "PRESS_THROUGH"
@@ -316,15 +340,15 @@ def answer(part, running, state=None, update=NEWEST, through=None):
     """One part's answer. `running` is whether a part is running — False, the number of the
     part that is, or an OSError when the lock could not be asked, in which case the part does
     not say it would start. Part 2's answer reads the press's state folder, `state`, for the
-    update `update` names, and `through` is how far it walks on this box (PART 2'S ANSWER)."""
+    update `update` names, and `through` is how far it walks on this box (PART 2'S ANSWER);
+    part 3's reads where the press stands there (PART 3'S ANSWER)."""
     if part not in PARTS:
         raise Refusal("the press has no part %r: its parts are %s"
                       % (part, ", ".join(str(p) for p in PARTS)))
     if part == 2:
         return stage_answer(state, running, update, through)
-    if part != 1:
-        return {"part": part, "live": False, "why": NOT_BUILT, "does": DOES[part], "acts_on": None,
-                "update": None}
+    if part == 3:
+        return live_answer(state, running)
     if isinstance(running, OSError):
         why = LOCK_UNREAD % clip(running, 160)
     else:
@@ -344,6 +368,31 @@ def stage_answer(state, running, update=NEWEST, through=None):
     return {"part": 2, "live": live, "why": why, "does": DOES[2],
             "acts_on": ACTS_ON[2] % rec["id"] if live else None,
             "update": rec["id"] if live else None}
+
+
+# `live_answer` with no `built` handed: the part as this file says it is built (LIVE_BUILT).
+_AS_BUILT = object()
+
+
+def live_answer(state, running, built=_AS_BUILT):
+    """Part 3's answer to the wall (PART 3'S ANSWER in the header): its own check, then an
+    update every box has staged, then the part built whole — `built` is how far it is,
+    LIVE_BUILT unless a caller says otherwise, None for whole. A live answer names the
+    staged update in `acts_on`, by the run that prepared it."""
+    if built is _AS_BUILT:
+        built = LIVE_BUILT
+    why, stands = live_check(state, running)
+    staged = stands.get("staged") if stands is not None else None
+    if why is None and staged is None:
+        why = NOTHING_STAGED
+    if why is None and built is not None:
+        why = LIVE_PARTIAL % built
+    live = why is None
+    run = staged.get("run") if live else None
+    return {"part": 3, "live": live, "why": why, "does": DOES[3],
+            "acts_on": ACTS_ON[3] % (run if isinstance(run, str) and run else "a run it does not name")
+            if live else None,
+            "update": None}
 
 
 def through_of(environ=None):
@@ -415,11 +464,7 @@ def stage_check(state, update=NEWEST, running=False):
         return str(e), None
     hold, staged = stands.get("hold"), stands.get("staged")
     if hold is not None:
-        why = HELD % (hold.get("box") or "a box it does not name",
-                      clip(hold.get("why") or "it gives no reason", 200))
-        if isinstance(hold.get("lift"), str) and hold["lift"].strip():
-            why += "; lifted by hand on msa2: %s" % clip(hold["lift"], 120)
-        return why, None
+        return held_words(hold), None
     if staged is not None:
         run = staged.get("run")
         return STAGED % (" (run %s)" % run if isinstance(run, str) and run else ""), None
@@ -442,6 +487,38 @@ def stage_check(state, update=NEWEST, running=False):
         return WENT_LIVE % (update, clip(at, 40) if isinstance(at, str) and at.strip()
                             else "a time it does not name"), None
     return prepared_record(state, update)
+
+
+def held_words(hold):
+    """What a start is refused with while a hold stands — by part 2 and by part 3 alike: where,
+    why, and the command that lifts it."""
+    why = HELD % (hold.get("box") or "a box it does not name",
+                  clip(hold.get("why") or "it gives no reason", 200))
+    if isinstance(hold.get("lift"), str) and hold["lift"].strip():
+        why += "; lifted by hand on msa2: %s" % clip(hold["lift"], 120)
+    return why
+
+
+# ---------------------------------------------------------------- part 3's check
+
+def live_check(state, running=False):
+    """Part 3's check (PART 3'S CHECK in the header): (None, where the press stands), or (why
+    a start would not run, None) — in the words its start refuses with. A start by hand is
+    held to this alone; the wall is held to more (`live_answer`). `running` is `answer`'s; a
+    start that holds the press's lock itself says False."""
+    if isinstance(running, OSError):
+        return LOCK_UNREAD % clip(running, 160), None
+    if running:
+        return running_words(running), None
+    try:
+        stands = read_stands(stands_path(state))
+    except Unread as e:
+        return str(e), None
+    if stands.get("hold") is not None:
+        return held_words(stands["hold"]), None
+    if stands.get("main", "open") != "open" and stands.get("staged") is None:
+        return CLOSED, None
+    return None, stands
 
 
 # ---------------------------------------------------------------- part 1's status

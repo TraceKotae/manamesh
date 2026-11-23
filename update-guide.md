@@ -17,7 +17,9 @@ decides what an update would move in every repo — its lock, and since 2026-11-
 stay on msa2. Part 2 is built since 2026-11-21 — it takes a prepared update to the four
 repos' gates, merges it, closes `main` and reads from every box that it staged — and a
 start on msa2 still stops at the gates, with nothing merged, until its first real run
-([[press-stage]]). Part 3, the backups and the reboots, is not built.
+([[press-stage]]). Part 3 is built as far as its first station since 2026-11-23 — a run
+by hand stops msa2's services through the estate's one stop, and its unit's stop step starts
+them again ([[press-stops-the-services]]); its snapshots and its reboots are not built.
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the

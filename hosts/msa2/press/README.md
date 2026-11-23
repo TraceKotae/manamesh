@@ -21,7 +21,9 @@ after it — the merge, which makes each commit its repo's `main` and closes `ma
 read of every box, which ends the run `staged` once each of the six has staged the system
 msa2 built — are built and proven on two drill projects, and stay behind one line of the
 roster, which the wall's second row follows: it starts the part, on the update it shows,
-only where that line lets a run walk the part whole.
+only where that line lets a run walk the part whole. And it holds part 3's start and its
+first station: a run, started by hand, that stops msa2's services through the estate's one
+stop and ends there, its unit's stop step starting them again.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
 not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
@@ -36,7 +38,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
 | 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
-| 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built. Its build is laid out along its walk — [[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[press-holds-at-a-box]], [[forgebee-in-the-press]], [[press-boxes-after-msa2]] — and [[press-backup-and-reboot]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-22). |
+| 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built as far as its first station since 2026-11-23: a run started by hand stops msa2's services through the estate's one stop and ends there, and its unit's stop step starts them again ([[press-stops-the-services]]; «A run of part 3, as far as it is built», below). The wall's third row says whether the part would start and why not, and takes no tap until the part is built whole. The rest is laid out along its walk — [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[press-holds-at-a-box]], [[forgebee-in-the-press]], [[press-boxes-after-msa2]] — and [[press-backup-and-reboot]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-22). |
 
 ## A run of part 1
 
@@ -679,6 +681,134 @@ roster's `through` is not `stage` («How far a run walks»):
 - **While part 2 runs, a start of part 1 is told `part 2 is running`,** the timer's too.
   The press's lock says which part holds it: part 2 begins its line there with `part 2`.
 
+## A run of part 3, as far as it is built
+
+    systemctl start manamesh-press-live          # on msa2, as root; waits for the run and its stop step
+    journalctl -u manamesh-press-live -f         # what it is doing — the run, then its stop step
+    jq . /run/manamesh-stop-pods.json            # the stop's own receipt, as it goes and after
+
+Part 3 takes a staged update live: msa2's services stop, the snapshots are taken, every box
+reboots in the roster's order and `main` opens ([`live.py`](live.py); ADR-0102's amendments
+of 2026-11-22 and 2026-11-23). It is built along its walk, a session a station, and **is built
+as far as its first station, `stop`**, since 2026-11-23 ([[press-stops-the-services]]). No
+timer starts it, and the wall does not until it is built whole («What part 3's start is
+refused for», below); a hand does.
+
+**A run walks every station that is built, and ends there** (Daniel, 2026-11-23: no knob
+says where a run stops). Today that is the stop alone: a run stops msa2's services and ends,
+and its unit's stop step starts them again. `feed.py` holds how far the part is built
+(`LIVE_BUILT`), and the program refuses a start that would walk a station it has no code
+for. Each later build session is proven by the first run after its landing, ending at its
+own station.
+
+**It needs no update staged** (Daniel, 2026-11-22, D2 of [[pi-consolidation]] #52). With
+nothing staged a run by hand walks all the same — each box, once the reboots are built, onto
+what it runs — and its record says it carried nothing. With an update staged it carries that
+one, by the run that prepared it. There is never a second for a start to name, so the unit
+is a plain one, not a template like part 2's.
+
+A run:
+
+1. **is refused at its start, or starts** («What part 3's start is refused for», below);
+2. **stops msa2's services through the estate's one stop**, `manamesh-stop-pods`
+   ([`modules/stop-pods.nix`](../../../modules/stop-pods.nix)), which keeps the hub and the
+   pager up: it starts the stop with `systemctl start --wait`, counts it on the band from the
+   stop's progress file, and judges it from that file — its receipt — once the stop has
+   ended, taking it only where it began after the station did, so an earlier stop's is never
+   this run's. The station is done when every unit the stop set out to stop stopped, none was
+   left running, failed or unread, and each unit it keeps up is active, by the receipt's word
+   and by the run's own read; it then says `<n> stopped`. A unit docker had to force is named
+   beside that and is no fault here: hosts_msa2 reds `container-force-killed` for it. Anything
+   else is bad by name — `1 left running: gitlab`, `receipt unread`, `1 kept up, down: hub` —
+   and so is a stop that has not ended within its bound, the stop unit's own start timeout and
+   thirty seconds (`liveStopWaitS` in [`../press.nix`](../press.nix)): that stop goes on in
+   systemd, and what it did is not known;
+3. **writes its record** after every step, and its walk to the wall as the other parts do;
+4. **ends** `not live`, its unit clean: as far as the part is built.
+
+**Its unit's stop step starts the services again** (Daniel, 2026-11-23, D3 of #53) — not a
+line at the program's end. The unit's ExecStopPost, `press-live --start-back`, runs however
+the unit ends: a run that ended well, was stopped, crashed or was killed. It starts exactly
+the units the receipt says the stop set out to stop — the runbook's `systemctl start` on
+whatever was up — so a game pod or a Foundry world that was down before stays down. It waits
+first for a stop that is still going (a run stopped or killed under it), up to the stop's
+bound; then it starts the units, reads each back, and writes what it did into the run's
+record and sentence: `· started again: <n> of <n> back in <s> s`. Its order with the
+reporter's poke is the point — measured on msa2's systemd 260.5, 2026-11-23, a failing
+ExecStopPost line fails the unit and skips every line after it — so the poke comes first and
+the start-back last, without a `-`:
+
+- **A unit that does not come back, a receipt it cannot read, or a record it cannot read
+  fails the unit**, which reds hosts_msa2 and pages, with the units named in the journal and,
+  where it could write, in the record. It never guesses what was stopped: with no receipt to
+  read it starts nothing, and says that a hand starts what the stop stopped
+  (`journalctl -u manamesh-stop-pods`).
+- **It starts nothing** for a run that never reached its stop, or whose stop did not run; for
+  a run whose services it started already; while a run of part 3 is in flight — a hand that
+  types it then is told so; and while the box goes down, whose boot starts every service
+  anyway.
+- **A run that was killed, with no word of its own,** is recorded `died` there, with how its
+  unit ended (`killed by SIGKILL — signal`). Where no stop step ran — a power cut — the next
+  start writes it, as the other parts' starts do.
+
+**A run starts only inside its own unit.** Its stop step is what brings the services back, so
+the program refuses a run whose process is not in `manamesh-press-live.service`'s cgroup
+(`PRESS_LIVE_UNIT`, which the module hands it): `press-live` typed at a shell, or a
+`systemd-run` of it, stops nothing. Its suite empties that variable, as a drill by hand may.
+
+### Where a run of part 3 is kept, and how to read it
+
+    /var/lib/manamesh-press/
+      runs-3/<run>/record.json        the run's record, a `press-live/v1`
+      status-3.json                   where part 3 stands, in part 1's shape
+
+    cd /var/lib/manamesh-press/runs-3
+    jq '{id, outcome, why, built, update, detail}' "$(ls | tail -1)"/record.json   # the newest run
+    jq '.stop | {began, ended, took_s, exit, ok, reason, keep_up}' <run>/record.json
+    jq '.stop.receipt | {total, stopped, already_down, absent, survivors, failed, unread, forced, keep_up_down, wall_s}' <run>/record.json
+    jq '.start_back' <run>/record.json                                          # what its stop step started again
+
+| In the record | What it holds |
+|---|---|
+| `built` | the last station the run walked: how far the part was built |
+| `update` | the update it carried — `run`, the run that prepared it; `staged`, when; `by`, the run of part 2 that staged it; `prepared`, when part 1 made it — or `null`, for a run by hand with nothing staged |
+| `stop` | the station: `began`, `ended`, `took_s`; `exit`, the stop client's exit — advisory, as the stop's own header says; `said`, its words; `receipt`, the stop's receipt as the run read it at the end; `keep_up`, each kept-up unit's state by the run's own read; `ok`, and `reason` where it is not |
+| `start_back` | what the unit's stop step did: `asked`, the units it started; `back`, how many are active again; `not_back`, by name — `null` where their states were not read; `took_s`; `waited_s`, for a stop still going; `said`, systemctl's words; `how` the unit ended; `reason`, where it started nothing. `null` until the stop step has run |
+| `detail` | the run's sentence, which the band says under the walk: what it carried, how the stop went, and what its stop step started again |
+
+| `outcome` | What happened | The unit |
+|---|---|---|
+| `not live` | it walked every station that is built and ended there, or a station went bad — `why` says which | ends clean |
+| `stopped` | it was told to stop, or its unit's time ran out | fails |
+| `crashed` | it met something it has no name for | fails |
+| `died` | it ended without a word — written by its unit's stop step, with how the unit ended, or, where none ran, by the next start | fails |
+| `live` | the part's product, once the part is built whole | — |
+
+**Part 3 has no Gatus row**, as part 2 has none (Daniel, 2026-08-18; ADR-0102 left it so for
+both). What says how a run ended is its journal, its record and the wall: the band draws any
+ending but `live` red for three minutes — every run, while the part is built as far as its
+stop — and a unit that failed, its stop step included, pages through `hosts_msa2`.
+
+### What part 3's start is refused for
+
+A refusal writes no record, starts no run and ends the unit clean; its stop step then finds
+nothing of its own to start. The check is one function, `live_check` in [`feed.py`](feed.py),
+and a start by hand is held to it alone:
+
+| The start says | When |
+|---|---|
+| `part 1 is running`, `part 2 is running` | a part holds the press's one lock |
+| `the press is held at <box> — <why>; lifted by hand on msa2: manamesh-press lift` | a hold stands |
+| `main is closed by the press and no update is staged — …` | a run of part 2 ended after its merge, and a hand looks first |
+
+- **Not near the hosts' quiet hours** (Daniel, 2026-11-23, D6 of #53: *"no quiet hours. The
+  quiet hours will leave globally once we build the press."* — [[quiet-hours-removed]]).
+- **The wall is held to two things more** (`live_answer`; Daniel's D4 of #53), in this order
+  after those: `no update is staged — part 2 stages one`, and `part 3 is built as far as its
+  stop, so the wall does not start it`. A run that walks part of the part is a hand's, never
+  a tap's, as for part 2; until part 3 is built whole its row says one of the two and takes
+  no tap.
+
 ## From the wall
 
 One tap on the hub's *update everything* chip opens the press's menu, on the wall and on
@@ -698,9 +828,13 @@ page's side).
   built later is one more line there.
 - **A part that would not start is not started,** and the row says the part's own reason:
   `part 1 is running`, `part 2 is running`, part 2's own refusals («What a start is refused
-  for») and the roster's word on it, or `not built yet` for part 3. The daemon keeps no
-  rule of its own, so a tap, the timer and a hand on msa2 are told the same thing by the
-  same check.
+  for») and the roster's word on it, and part 3's — its check, then `no update is staged —
+  part 2 stages one` and `part 3 is built as far as its stop, so the wall does not start it`
+  («What part 3's start is refused for»). The daemon keeps no rule of its own, so a tap,
+  the timer and a hand on msa2 are told the same thing by the same check.
+- **Part 3 is started as a plain unit**, `manamesh-press-live`, once its row would start:
+  part 3 takes the one update that is staged, so a tap names none, and nginx takes a run's
+  name after part 2 alone. Until the part is built whole its row takes no tap.
 - **Part 2 is started on the update its row showed** (Daniel, 2026-11-15; ADR-0102's
   amendment of that day). Its row names the update it would stage, by the run that
   prepared it — `the update run 20261122T001500Z prepared` — and the first tap arms the row
@@ -862,8 +996,9 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
   its part, so a start that is turned away is told `part 2 is running` while part 2 runs.
   Part 2's answer is its own check («What a start is refused for») and, after it, the
   roster's `through` («How far a run walks»): a live answer names the update a start would
-  take, `update`, by its run, and `acts_on` says it in words. Part 3 answers `not built
-  yet`.
+  take, `update`, by its run, and `acts_on` says it in words. Part 3's answer is its own
+  check and, after it, an update every box has staged and the part built whole («What part
+  3's start is refused for»).
 - **Asking keeps nothing.** `press-feed --answer` and every writer of the entry ask the
   lock with a shared hold of an instant, and a start tries for a second before it says a
   part is running, so a question asked in the instant of a start never turns it away.
@@ -920,7 +1055,7 @@ none.
 |---|---|---|
 | 1 | `repos` · `moves` · a station per box, `build-<box>` · `views` | part 1 walks it at every run |
 | 2 | `take` · `gates` · `merge` · a station per box, `stage-<box>`, side by side | `take` and `gates` are walked by a run of part 2 since 2026-11-17, and the run ends there with the others still waiting. Those are provisional: the stations the design's stills drew, until [[press-stage]] builds the part |
-| 3 | `stop` · `backup` · a station per box, `reboot-<box>`, with `green` after the press's own box · `open` | provisional, until [[press-backup-and-reboot]] builds the part |
+| 3 | `stop` · `backup` · a station per box, `reboot-<box>`, with `green` after the press's own box · `open` | `stop` is walked by a run of part 3 since 2026-11-23, and the run ends there with the others still waiting ([[press-stops-the-services]]); the rest is the design's stills, the part's own to change as each station is built |
 
 - **A station is an act of the estate's job contract** and what the band needs beside:
   its state (`wait`, `on`, `done`, `bad`, `skip`), the second it began as a number
@@ -985,7 +1120,10 @@ roster that lets it merge, the two rows on `stands.json`: `main`, and a hold wit
 that stopped. Since 2026-11-21, on a roster that lets it walk to its last station, it
 writes all of them as the part whole: each box's own station, a headline that counts them
 (`3 of 6 staged`), `staged` as its product's word and in `stands.json`, and a hold that
-names the box. What each part leaves there, and what the wall does with it:
+names the box. A run of part 3 writes the first five rows since 2026-11-23 — its status,
+its walk, a sentence, the update it carries (none, for a run by hand with nothing staged)
+and its outcome — and its unit's stop step writes the sentence again once it has started
+the services. What each part leaves there, and what the wall does with it:
 
 | The part writes | Where | What the wall does with it |
 |---|---|---|
@@ -2050,6 +2188,26 @@ Then, as root, with the copy under `/run/press-drill/`:
 `hosts_msa2` counts it. A second such start while the first runs is the refusal. Delete
 the scratch folder and `/run/press-drill` afterwards: the folder's links hold systems in
 the store.
+
+**Part 3's suite** ([`test_live.py`](test_live.py)) runs on part 1's rig — its roster, its
+state folder, its PATH — with a stand-in for systemd whose stop runs apart from the client
+that started it, as systemd runs a unit, so that a run stopped or killed under the stop
+leaves it going, writing its receipt as the stop's own program writes one. It fires a run by
+hand and one carrying a staged update; each refusal of a start; every way the stop can go
+wrong by name — a unit left running, failed or unread, a kept-up unit down by the receipt's
+word and by the run's own read, a verdict that names nothing, a receipt missing, an earlier
+stop's, of another schema or still in flight, a stop systemd would not start, one that did
+not end within its bound, and a stop whose unit failed with a green receipt, judged by the
+receipt; a run stopped and one killed under the stop; a crash; and the stop step on each of
+its paths — exactly the units the receipt names started again, a second pass that starts
+nothing, a unit that does not come back, a start that did not return in its bound, states
+that cannot be read, a receipt and a record it cannot read, a run that never reached its
+stop and a stop that never ran, a run in flight, a box going down, and a killed run recorded
+`died` by it, or by the next start where no stop step ran. Also a run outside its own unit,
+what the module hands over, a start that would walk a station the program has no code for,
+and the prune, which asks no repo. What no stand-in can show — the real stop under the real
+unit, and its stop step on msa2's systemd — is proven on msa2 («Proven on msa2
+(2026-11-23): part 3's start and its stop»).
 
 **Part 2's station** is drilled on a copy of the press's own state folder, so that it
 has a prepared update to take without a run of part 1, which would ask GitHub. Part 2

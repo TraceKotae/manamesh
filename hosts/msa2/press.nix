@@ -1,5 +1,6 @@
-# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, and
-# part 2's four stations — of which a run on this box walks two.
+# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1,
+# part 2's four stations — of which a run on this box walks two — and part 3's start and its
+# first station, the services' stop.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -43,6 +44,13 @@
 # a run walk the part whole: every program here is handed the roster's `through` as
 # PRESS_THROUGH, and the part's answer to the wall says no while it is anything but `stage`
 # (press/feed.py, PART 2'S ANSWER). A hand's start is not held to that.
+#
+# `manamesh-press-live.service` is part 3 as far as it is built (press/live.py; ADR-0102's
+# amendment of 2026-11-23): started by hand, it stops msa2's services through the estate's one
+# stop (modules/stop-pods.nix), judges the stop's own receipt, and ends there; its stop step
+# starts the services again, however the run ended. It walks every station that is built, and
+# the wall starts it only once all are and an update is staged (press/feed.py, PART 3'S
+# ANSWER).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -258,6 +266,32 @@ let
   # the lock keep their order for both parts (press/stage.py, THE BUILDS' BOUND).
   stageUnitCeilingS = buildWaitS + firstBuildsS + gatesCeilingS + mergeAwayS + stageCeilingS;
 
+  # PART 3'S STOP (press/live.py, WHAT IT IS HANDED): the estate's one stop as
+  # modules/stop-pods.nix declares it on this box — its unit, its progress file, the units it
+  # keeps up as eval resolved them — and two waits read off the units themselves, never typed:
+  # the stop module's own rule for two numbers that must agree. A run waits for the stop as
+  # long as the stop's unit may run, and a margin for its receipt; the unit's stop step waits
+  # for the units it starts again as long as the slowest of them may take to start — a pod's
+  # 300 s, a container's three minutes (measured off msa2's evaluation, 2026-11-23) — and a
+  # margin. A unit that declares none rides systemd's compiled-in DefaultTimeoutStartSec, 90 s
+  # (the stop module's `systemdDefaultStopSec` says the same of the stop side). A form this
+  # file cannot read throws, rather than dropping out of the max.
+  liveUnit = "manamesh-press-live.service";
+  stopUnit = "manamesh-stop-pods.service";
+  spanS = what: v:
+    let
+      s = toString v;
+      m = builtins.match "([0-9]+)(s|min)?" s;
+    in
+    if m == null
+    then throw "hosts/msa2/press.nix: ${what} declares TimeoutStartSec=${s}, which part 3's waits cannot read — write it as seconds or whole minutes"
+    else lib.toInt (builtins.elemAt m 0) * (if builtins.elemAt m 1 == "min" then 60 else 1);
+  liveStopWaitS = 30 + spanS stopUnit
+    config.systemd.services.${lib.removeSuffix ".service" stopUnit}.serviceConfig.TimeoutStartSec;
+  liveStartWaitS = 30 + lib.foldl' lib.max 0 (map
+    (u: spanS u (config.systemd.services.${lib.removeSuffix ".service" u}.serviceConfig.TimeoutStartSec or 90))
+    config.manamesh.stopPods.units);
+
   # THE LIFT, by its name on root's PATH (`manamesh-press`, below): what a hold in the
   # press's entry says lifts it, and what the wall prints (the design sitting's stills,
   # 2026-11-15, drew this very line). And the command a hand asks every box with.
@@ -444,7 +478,8 @@ let
   # imports the walk's, the stations it goes through; part 2's imports all three — what the
   # two parts do alike is written once, in part 1's (press/stage.py's header says what) —
   # and gitlab.py, what the press says to a GitLab, and boxes.py, what it asks a box, which
-  # import nothing of the folder and whose suite is part 2's; the feed's imports nothing of the
+  # import nothing of the folder and whose suite is part 2's; part 3's imports the feed's, part
+  # 1's and the walk's, and its suite runs on part 1's rig; the feed's imports nothing of the
   # folder, and is handed out as a file by itself (flake.nix, update-control's suite). Each suite runs
   # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
   # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
@@ -462,6 +497,7 @@ let
       cp ${./press/walk.py} $out/lib/press/walk.py
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/stage.py} $out/lib/press/stage.py
+      cp ${./press/live.py} $out/lib/press/live.py
       cp ${./press/gitlab.py} $out/lib/press/gitlab.py
       cp ${./press/boxes.py} $out/lib/press/boxes.py
       cp ${./press/report.py} $out/lib/press/report.py
@@ -469,13 +505,14 @@ let
       cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
       cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
-        $out/lib/press/stage.py $out/lib/press/gitlab.py $out/lib/press/boxes.py \
+        $out/lib/press/stage.py $out/lib/press/live.py $out/lib/press/gitlab.py $out/lib/press/boxes.py \
         $out/lib/press/report.py $out/lib/press/pins.py \
         $out/lib/press/image-paths.nix $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
       cp ${./press/test_stage.py} suite/test_stage.py
+      cp ${./press/test_live.py} suite/test_live.py
       cp ${./press/test_report.py} suite/test_report.py
       cp ${./press/test_pins.py} suite/test_pins.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${pinsPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -489,6 +526,8 @@ let
         ${pkgs.python3}/bin/python3 suite/test_prepare.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_stage.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
+        ${pkgs.python3}/bin/python3 suite/test_live.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_report.py
       env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}
@@ -503,6 +542,18 @@ let
         --add-flags $out/lib/press/stage.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
         --prefix PATH : ${lib.makeBinPath pressTools}
+      # Part 3 is handed the estate's one stop as this box declares it, and its own unit's name
+      # (`liveStopWaitS`, above, says the rest; press/live.py, WHAT IT IS HANDED).
+      makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-live \
+        --add-flags $out/lib/press/live.py \
+        --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
+        --set PRESS_STOP_UNIT ${stopUnit} \
+        --set PRESS_STOP_PROGRESS ${lib.escapeShellArg config.manamesh.stopPods.progressFile} \
+        --set PRESS_KEEP_UP ${lib.escapeShellArg (lib.concatStringsSep " " config.manamesh.stopPods.keepUpUnits)} \
+        --set PRESS_STOP_BOUND_S ${toString liveStopWaitS} \
+        --set PRESS_START_BOUND_S ${toString liveStartWaitS} \
+        --set PRESS_LIVE_UNIT ${liveUnit} \
+        --prefix PATH : ${lib.makeBinPath [ config.systemd.package ]}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
@@ -633,6 +684,10 @@ in
     default = {
       "1" = "manamesh-press-prepare.service";
       "2" = "manamesh-press-stage@.service";
+      # A plain unit: part 3 takes the one update that is staged, and a start has no update to
+      # name (ADR-0102's amendment of 2026-11-23). The wall starts it only once it is built
+      # whole and an update is staged (press/feed.py, PART 3'S ANSWER).
+      "3" = liveUnit;
     };
     description = "The systemd unit each built part of the press starts, by the part's number; a template (`…@.service`) is started on the update the wall's start names.";
   };
@@ -671,14 +726,18 @@ in
         # A part holds by writing the hold and failing its unit; the reporter pages it when
         # the unit's end starts it (`reporterPoke`). A part whose unit did not would hold
         # with nothing said by name until the timer's next pass, and leave the wall behind.
-        assertion = lib.all (u: lib.elem reporterPoke (lib.toList
-            (config.systemd.services.${lib.removeSuffix ".service" u}.serviceConfig.ExecStopPost or [ ])))
+        # FIRST among its stop step's lines: a line that fails skips every line after it
+        # (systemd 260.5, measured 2026-11-23), and part 3's start-back fails on purpose.
+        assertion = lib.all (u: lib.take 1 (lib.toList
+            (config.systemd.services.${lib.removeSuffix ".service" u}.serviceConfig.ExecStopPost or [ ]))
+            == [ reporterPoke ])
           (lib.attrValues cfg.partUnits);
         message = ''
-          hosts/msa2/press.nix: a part's unit does not start the reporter when it ends — every
-          unit in `partUnits` (${toString (lib.attrValues cfg.partUnits)}) takes `reporterPoke`
-          as its ExecStopPost, so that a hold it leaves is paged at once and the wall is told
-          how it ended (press/report.py, A HOLD'S PAGE).
+          hosts/msa2/press.nix: a part's unit does not start the reporter first when it ends —
+          every unit in `partUnits` (${toString (lib.attrValues cfg.partUnits)}) takes
+          `reporterPoke` as the first line of its ExecStopPost, so that a hold it leaves is
+          paged at once and the wall is told how it ended (press/report.py, A HOLD'S PAGE),
+          even where a later line of its stop step fails.
         '';
       }
       {
@@ -893,6 +952,36 @@ in
         TimeoutStopSec = "120s";
         inherit (config.systemd.services.manamesh-press-prepare.serviceConfig)
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax ExecStopPost;
+      };
+    };
+
+    # Part 3, as far as it is built (press/live.py; `stop` since 2026-11-23, [[pi-consolidation]]
+    # #53). No timer starts it, and the wall does not until it is built whole and an update is
+    # staged (`partUnits` above); a hand does: `systemctl start manamesh-press-live`. A run
+    # stops msa2's services through the estate's one stop and ends there; its STOP STEP starts
+    # them again however the run ended (Daniel, 2026-11-23, D3 of #53). The order of the two
+    # lines is the point — measured on systemd 260.5 the same day: a failing ExecStopPost line
+    # fails the unit and skips every line after it, and a killed run's stop step still runs,
+    # told SERVICE_RESULT=signal. So the reporter's poke comes first, and hears of every
+    # ending; the start-back comes last with no `-`, so that a service that did not come back
+    # fails the unit and reds hosts_msa2. Its waits are the stop's and the units' own
+    # (`liveStopWaitS`, above): the run's start timeout is the stop's wait and a minute for the
+    # writes; its stop timeout bounds the start-back too — which may first wait for a stop the
+    # run left going, then for the starts.
+    systemd.services.manamesh-press-live = {
+      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop; its stop step starts them again (ADR-0102)";
+      # A landing that changes this unit must not end a run under way (part 1's rule).
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${press-prepare}/bin/press-live --roster ${rosterFile}";
+        StateDirectory = stateName;
+        TimeoutStartSec = "${toString (liveStopWaitS + 60)}s";
+        TimeoutStopSec = "${toString (liveStopWaitS + liveStartWaitS + 60)}s";
+        ExecStopPost = [
+          reporterPoke
+          "${press-prepare}/bin/press-live --roster ${rosterFile} --start-back"
+        ];
       };
     };
 

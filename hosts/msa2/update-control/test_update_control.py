@@ -134,8 +134,10 @@ class Suite(unittest.TestCase):
         self.assertEqual(self.ask("/v1/parts/1/start"), (409, {"error": "part 1 is running"}))
         self.assertEqual(self.started(), [])
 
-    def test_a_part_that_is_not_built_says_so_and_starts_nothing(self):
-        self.assertEqual(self.ask("/v1/parts/3/start"), (409, {"error": "not built yet"}))
+    def test_part_3_that_would_not_start_says_why_and_starts_nothing(self):
+        # Part 3's own answer (press/feed.py, PART 3'S ANSWER): with nothing staged, that first.
+        self.assertEqual(self.ask("/v1/parts/3/start"),
+                         (409, {"error": "no update is staged — part 2 stages one"}))
         self.assertEqual(self.started(), [])
 
     # -- part 2, on the update the wall's row showed ---------------------------------------

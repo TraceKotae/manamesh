@@ -49,10 +49,12 @@ box is a station of its own, `stage-<box>`: all of them begin at the merge's end
 each box stages by itself, and each ends when msa2 has read that it staged — or goes bad
 with the few words for why, while a box the press never read to its end waits again. A
 run ends at `gates`, at `merge` or with the last box, the stations after its ending
-still waiting. All of part 3's list is what the design sitting's stills drew (2026-11-15,
+still waiting. Part 3's list is what the design sitting's stills drew (2026-11-15,
 [[press-on-the-wall]]), here so that the band is built and checked against a list the
-part will write, and its own to change when it is built ([[press-backup-and-reboot]]): a
-station added, dropped or renamed here needs no change on the page.
+part will write, and its own to change as each station is built: a station added, dropped
+or renamed here needs no change on the page. live.py walks `stop` since 2026-11-23
+([[press-stops-the-services]]) and ends there, every station after it waiting: it walks
+the list up to the station feed.py says the part is built as far as (`LIVE_BUILT`).
 """
 import statistics
 

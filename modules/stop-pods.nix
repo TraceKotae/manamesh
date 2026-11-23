@@ -23,8 +23,10 @@
 # independent enumerators that must agree is the shape of a bug the estate has already
 # had twice (backups.nix's serviceUnitsFor header tells that story). The old press read
 # `config.manamesh.stopPods.units` until its units went on 2026-11-15 ([[pi-consolidation]]
-# #35); the callers left are the estate's shutdown and a hand, and part 3 of the rebuilt
-# press will be the next ([[press-backup-and-reboot]]).
+# #35). The callers now are the estate's shutdown, a hand, and part 3 of the rebuilt press
+# since 2026-11-23 (hosts/msa2/press/live.py, [[press-stops-the-services]]): it starts this
+# unit, judges its receipt, and its unit's stop step starts again exactly the units the
+# receipt says this one stopped — the half this unit never does.
 #
 # ⚠ NOT A SECOND COPY OF THE LEASH. `systemctl stop` already waits out each unit's own
 # `TimeoutStopSec`, which modules/service-pod.nix derives from the same expression as the

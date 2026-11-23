@@ -1579,9 +1579,12 @@ def assert_menu_opens(steps, r, want):
         r.check("menu: ...and so is the time row 1 last ran", one.get("last") == said,
                 f"{one.get('last')!r}, want {said!r}")
     if "pressmenuabsent" != want.get("_name"):
-        row = _row(opened, 3)
-        r.check("menu: part 3 is not built, in the press's words, and takes no tap",
-                row.get("disabled") is True and row.get("acts") == "not built yet"
+        # Part 3's row says the part's own answer — on msa2 while the part is built in part,
+        # that no update is staged or how far it is built — and takes no tap.
+        three, row = ((entry.get("parts") or [{}, {}, {}])[2] or {}), _row(opened, 3)
+        r.check("menu: part 3 would not start, in the press's own words, and takes no tap",
+                three.get("live") is False and row.get("disabled") is True
+                and row.get("acts") == three.get("why") and bool(three.get("why"))
                 and row.get("state") == "not now" and row.get("last") == "has not run yet",
                 repr(row))
         # Part 2's row says the part's own answer: what it would stage, or why it would not —

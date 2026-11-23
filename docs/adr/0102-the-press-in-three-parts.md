@@ -2578,3 +2578,69 @@ out, and the real run that Daniel started from the wall on an update that moves 
 manamesh's gate on `main` passed at 14:38:12Z, nixci, wallbee and forgebee merged 23 to 27 s later,
 and by their own journals staged between 14:39:12Z and 14:44:26Z; the round by hand and the lift
 took the update live at 15:05:13Z, and `through` is `gates` again until part 3 is built.
+
+## Amendment (2026-11-23): part 3 starts, and stops the services — its unit, where a run stops, and who brings the services back ([[pi-consolidation]] #53)
+
+The amendment of 2026-11-22 left to this session the part's unit, the names of its commands, how
+a run by hand is told where to stop, and how near the hosts' quiet hours is too near for part 3.
+Shown #53 with seven calls and a recommendation each, Daniel answered *"D0 53 alone"*, *"D1 A"*,
+*"D2 A"*, *"D3 A"*, *"D4 ok"*, *"D5 pages and downtime are not an issue. we can go with B."* and
+*"D6 no quiet hours. The quiet hours will leave globally once we build the press. (goal exists,
+blocked by pi consolidation)"* — read by the agent, the seven together, as his go, as at #16 and
+#51.
+
+- **The unit is `manamesh-press-live.service`, a plain one, and its program `press-live`** (D1).
+  The name is the part's product, `live`, and the menu's *go live*. Not a template like part 2's:
+  part 3 takes the one update that is staged, and there is never a second for a start to name.
+  Put beside it: a template naming the staged update.
+- **No knob says where a run stops** (D2). A run walks every station that is built and ends there:
+  `stop` alone today, so each later session is proven by the first run after its landing. The
+  press's entry holds how far the part is built (`LIVE_BUILT` in `hosts/msa2/press/feed.py`), and
+  the program refuses a start that would walk a station it has no code for. The wall starts part
+  3 only once it is built whole and an update is staged. Put beside it: a roster line like part
+  2's `through`, moved by a merge each session; the unit's instance naming the last station.
+- **The unit's stop step brings the services back** (D3): its ExecStopPost starts exactly the
+  units the stop's receipt says it stopped — the runbook's `systemctl start` on whatever was up —
+  at every ending, a run that was stopped, crashed or killed included, and reads each back. A
+  unit that does not come back fails the part's unit, which reds hosts_msa2. Put beside it: the
+  program at its own endings alone; a hand, always.
+- **The third row's words** (D4): its check — a part running, a hold, `main` closed with nothing
+  staged — then `no update is staged — part 2 stages one`, then `part 3 is built as far as its
+  stop, so the wall does not start it`. A start by hand is held to the check alone, so it walks
+  with nothing staged (D2 of the amendment of 2026-11-22).
+- **Its proof is two runs on the live estate** (D5, B): one that ends as built, and one killed
+  under the stop, so that the stop step is seen bringing the services back with no word from the
+  run — each about a minute of msa2's services down, paging as a press does. Put beside it: the
+  first run alone, the killed one fired in the suite only.
+- **Part 3's start is not refused near the hosts' quiet hours** (D6): they leave the whole estate
+  once the press is built ([[quiet-hours-removed]]). Put beside it: the question left to #55, the
+  first station that reboots a box; a refusal from 03:00 to 06:00 UTC now.
+
+What the build settled, the agent's:
+
+- **The order of the stop step's two lines is the point.** On msa2's systemd 260.5, measured with
+  transient units that day: a failing ExecStopPost line fails the unit and skips every line after
+  it, a line with `-` does neither, and a run killed with SIGKILL still has its stop step run,
+  told `SERVICE_RESULT=signal`, `EXIT_CODE=killed`, `EXIT_STATUS=KILL`. So the reporter's poke
+  comes first, and hears of every ending, and the start-back last with no `-`.
+- **The stop is judged from its own receipt**, the progress file `manamesh-stop-pods` writes,
+  taken only where it began after the station did: every unit it set out to stop stopped, none
+  left running, failed or unread, and both units it keeps up active — by its word and by the
+  run's own read. A unit docker had to force is named and no fault here (hosts_msa2 reds
+  `container-force-killed`). A stop that did not end within its bound is not known, never fine.
+- **The stop step never guesses what was stopped.** It takes the run's own copy of the receipt,
+  else the file as fresh as the run's stop, waiting first for a stop the run left going; with
+  neither, it starts nothing and fails by name — unless the stop never ran since the run's stop
+  began, when there is nothing to start. A run killed with no word of its own is recorded `died`
+  by the stop step, with how its unit ended; where none ran, by the next start.
+- **A run starts only inside its own unit**, whose stop step is what brings the services back: the
+  program refuses one whose cgroup is not `manamesh-press-live.service`.
+- **The waits are read off the units, not typed**: a run waits for the stop as long as the stop's
+  unit may run and thirty seconds; the stop step waits for the units it starts as long as the
+  slowest of them may take to start — a pod's 300 s, a container's three minutes, read off msa2's
+  evaluation — and thirty seconds. The part's unit's two timeouts follow from those.
+- **A run that ends as built, `not live`, leaves its unit clean**, as part 2's gated runs do; a
+  stop, a crash, a death and a stop step that fails each fail it. Part 3 has no Gatus row, as part
+  2 has none.
+
+Nothing else of the part is built: its snapshots are #54.

@@ -201,13 +201,61 @@ class Suite(unittest.TestCase):
         with self.assertRaises(ValueError):
             feed.compose(self.state, mine="running", part=4)
 
-    def test_part_3_is_not_built_whatever_the_lock_says(self):
-        for running in (False, True, 2, OSError("no")):
-            with self.subTest(running=running):
-                got = feed.answer(3, running)
-                self.assertEqual((got["live"], got["why"], got["acts_on"], got["update"]),
-                                 (False, "not built yet", None, None))
-                self.assertEqual(got["does"], feed.DOES[3])
+    def test_part_3s_check_is_what_a_start_by_hand_is_held_to(self):
+        hold = {"box": "kopia", "why": "it booted another system", "lift": "manamesh-press lift"}
+        staged = {"run": "20261115T064500Z", "at": "2026-11-15T20:00:00Z", "by": "20261115T193100Z"}
+        cases = [
+            # Nothing staged, main open: a run by hand walks, each box on what it runs.
+            ("nothing staged", {}, False, None),
+            ("an update staged, main closed", dict(staged=staged, main="closed"), False, None),
+            ("an update staged, main open again after a lift", dict(staged=staged), False, None),
+            ("a part running", {}, 2, "part 2 is running"),
+            ("part 3 running", {}, 3, "part 3 is running"),
+            ("a lock that could not be asked", {}, OSError("no"), feed.LOCK_UNREAD % "no"),
+            ("a hold", dict(hold=hold, main="closed"), False,
+             "the press is held at kopia — it booted another system; lifted by hand on msa2: "
+             "manamesh-press lift"),
+            ("main closed and nothing staged", dict(main="closed"), False, feed.CLOSED),
+        ]
+        for what, stands, running, why in cases:
+            with self.subTest(what):
+                self.stand(**stands)
+                got, read = feed.live_check(self.state, running)
+                self.assertEqual(got, why)
+                if why is None:
+                    self.assertEqual(read.get("staged"), stands.get("staged"))
+                else:
+                    self.assertIsNone(read)
+        self.stand(text="{not json")
+        got, read = feed.live_check(self.state)
+        self.assertTrue(got.startswith("where the press stands was not read"), got)
+
+    def test_part_3s_answer_is_its_check_then_an_update_staged_then_the_part_built_whole(self):
+        staged = {"run": "20261115T064500Z", "at": "2026-11-15T20:00:00Z", "by": "20261115T193100Z"}
+        cases = [
+            ("nothing staged", {}, False, feed.LIVE_BUILT, feed.NOTHING_STAGED),
+            ("a part running comes first", {}, 1, feed.LIVE_BUILT, "part 1 is running"),
+            ("main closed and nothing staged comes before nothing staged", dict(main="closed"),
+             False, feed.LIVE_BUILT, feed.CLOSED),
+            ("staged, and the part built as far as its stop", dict(staged=staged, main="closed"),
+             False, "stop", "part 3 is built as far as its stop, so the wall does not start it"),
+            ("staged, and the part built as far as feed.py says", dict(staged=staged, main="closed"),
+             False, feed.LIVE_BUILT, feed.LIVE_PARTIAL % feed.LIVE_BUILT),
+            ("staged, the part built whole", dict(staged=staged, main="closed"), False, None, None),
+        ]
+        for what, stands, running, built, why in cases:
+            with self.subTest(what):
+                self.stand(**stands)
+                got = feed.live_answer(self.state, running, built)
+                self.assertEqual((got["part"], got["live"], got["why"], got["does"], got["update"]),
+                                 (3, why is None, why, feed.DOES[3], None))
+                self.assertEqual(got["acts_on"],
+                                 "the update run 20261115T064500Z prepared, staged on every box"
+                                 if why is None else None)
+        # The entry asks it as the part is built: the third row's answer is the one above.
+        self.stand(staged=staged, main="closed")
+        self.assertEqual(feed.answer(3, False, self.state), feed.live_answer(self.state, False))
+        self.assertEqual(feed.answer(3, False, self.state)["why"], feed.LIVE_PARTIAL % "stop")
 
     def test_a_lock_that_could_not_be_asked_is_never_a_part_that_would_start(self):
         with mock.patch.object(feed, "held", side_effect=PermissionError(13, "Permission denied")):
@@ -512,7 +560,7 @@ class Suite(unittest.TestCase):
         self.assertEqual((got["parts"][1]["live"], got["parts"][1]["why"], got["parts"][1]["last"]),
                          (False, feed.NOT_KEPT % "20261115T064500Z", None))
         self.assertEqual((got["parts"][2]["live"], got["parts"][2]["why"], got["parts"][2]["last"]),
-                         (False, "not built yet", None))
+                         (False, feed.NOTHING_STAGED, None))
 
     def test_a_run_that_did_not_end_prepared_is_the_last_run_and_the_older_update_still_stands(self):
         self.leave(NOON, prepared=MORNING)
@@ -894,7 +942,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout)["why"], "part 1 is running")
         p = self.cli("--state", self.state, "--answer", "3")
-        self.assertEqual(json.loads(p.stdout)["why"], "not built yet")
+        self.assertEqual(json.loads(p.stdout)["why"], "part 1 is running")
         # No status was read for any of them, and nothing was written.
         self.assertEqual(os.listdir(self.state), ["lock"])
 

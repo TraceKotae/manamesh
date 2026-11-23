@@ -475,8 +475,14 @@ ADR-0102's amendments of those days.)
   the merge and at every box's stage — and holds it red for its three minutes when it ends
   any way but `staged`. While it runs, row 1 says `part 2 is running`. `check.py`'s scene
   `pressmenustage` taps row 2 twice and holds the start to the update the entry named.
-- **Part 3 is not built:** its row says `not built yet` and takes no tap, until
-  [[press-backup-and-reboot]] makes it a writer of the same entry.
+- **Part 3's row says the part's own answer** (Daniel, 2026-11-23, [[pi-consolidation]] #53;
+  ADR-0102's amendment of that day): its check — a part running, a hold, `main` closed with
+  nothing staged — then `no update is staged — part 2 stages one`, then `part 3 is built as
+  far as its stop, so the wall does not start it`. The part is built along its walk, a
+  station a session, and the row takes no tap until it is built whole and an update is
+  staged; a run by hand on msa2 walks what is built ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md),
+  «A run of part 3, as far as it is built»). When it would start, its second tap posts
+  `/api/press/3/start` with no update after it: part 3 takes the one that is staged.
   For as long as its merge request in manamesh's repo is open, the forge tile says `1 MR`
   and *waiting on you* counts it, though it is the press's to merge and no decision a
   hand owes (seen on the wall, 2026-11-17); both go back when the run closes it.

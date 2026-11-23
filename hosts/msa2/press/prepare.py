@@ -2214,8 +2214,9 @@ def prune(state, keep_days, current, when, runs="runs", refs="refs/prepared/", p
     that is prepared — so msa2's store never loses the last set that built to the weekly
     collection. A later part takes what is kept: it has no rule of its own for an update's
     age (feed.py, PART 2'S CHECK). The same rule keeps a later part's runs, handed where they
-    are: `runs`, the folder; `refs`, where its commits are kept in the bare copies; `product`,
-    the word its runs end well with (stage.py, for part 2)."""
+    are: `runs`, the folder; `refs`, where its commits are kept in the bare copies — None for
+    a part that keeps none there (live.py, part 3's); `product`, the word its runs end well
+    with (stage.py, for part 2)."""
     runs_dir = os.path.join(state, runs)
     outcomes = {}
     for run_id in sorted(os.listdir(runs_dir)):
@@ -2232,6 +2233,8 @@ def prune(state, keep_days, current, when, runs="runs", refs="refs/prepared/", p
             continue
         shutil.rmtree(os.path.join(runs_dir, run_id))
         say("run %s deleted — older than %d days" % (run_id, keep_days))
+    if refs is None:
+        return
     # A ref whose run is gone keeps nothing anybody will take: every mirror is swept, so one
     # left behind by a delete that died midway goes at the next run.
     repos_dir = os.path.join(state, "repos")
