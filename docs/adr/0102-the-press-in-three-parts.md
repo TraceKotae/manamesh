@@ -2484,3 +2484,24 @@ three passes said a door that takes no page refused with 413, paged once — ntf
 `B6b7TtO0KX1N` — and paged nothing for the same hold; and the topic, read from NixMain, held that
 one message in his words at priority 4, which reached his phone — *"yes the page arrived on my phone"*. msa2's evaluation
 refused part 2's unit without the reporter's poke, by the assertion's message.
+
+## Amendment (2026-11-23): the cadence — Monday and Friday, and daily while the press is built ([[pi-consolidation]] #38)
+
+Decision 9 left the cadence open, and the amendment of 2026-11-16 kept part 1 daily once its runs
+did real work, with the first week's numbers to come back to Daniel. They came back on 2026-11-23:
+the seven mornings from 2026-11-17 each ended prepared, in 3 min 30 s to 8 min 1 s, with 5.42 GB
+downloaded in all, and the press alone keeps 13.4 GiB of msa2's store with 643.6 GiB of its disk
+free (the press README, «Proven on msa2 (2026-11-23): the first week»). The agent recommended that
+part 1 stay daily: it costs little, and a morning that does not build names one day's moves.
+
+- **Monday and Friday is the cadence** of part 1 and, once it is built, of the whole press. Daniel:
+  *"Part one will run every Monday and Friday. This is also the target cadence for the full press.
+  During the week i will have way less time to take care of fallouts. …
+  If something breaks during an update there I have the time to address it."*
+- **Daily while the press is built.** *"Note: During the setup: Lets keep the daily cadence for now
+  so we always have up to date data from the press while building it."* `schedule.prepare` in
+  `hosts/msa2/press/roster.nix` stays `*-*-* 06:45:00 UTC` until then.
+
+The switch is a task of its own, [[press-on-mondays-and-fridays]], opened by the agent. Where it goes
+in the order is Daniel's, and so is what the whole press on those two days means — its parts started
+by themselves, or by him at the wall on those days. Nothing on msa2 changed.

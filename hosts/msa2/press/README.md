@@ -1006,7 +1006,10 @@ names again («What a start is refused for»).
 ## The schedule
 
 Part 1 runs by itself on one line: `schedule.prepare` in [`roster.nix`](roster.nix),
-daily at 06:45 UTC to start. The cadence is not fixed and is meant to be easily changed
+daily at 06:45 UTC while the press is built. After that it runs on Mondays and Fridays, the
+cadence of the whole press: Daniel's days at home, when he has the time to deal with what an
+update breaks (2026-11-23, on the first week's numbers — «Proven on msa2 (2026-11-23): the
+first week»; [[press-on-mondays-and-fridays]]). The cadence is meant to be easily changed
 (Daniel, 2026-11-15). **To change it, change that line in a merge request.** When msa2
 has applied the merge, the timer runs on the new line and the row reads its lateness from
 it; nothing else is edited.
@@ -1544,7 +1547,11 @@ folder like the systems. msa2's own build tools are not kept, nor the sources it
 are evaluated from: msa2 fetches them again when a build of its own needs them.
 
 What the kept runs hold in msa2's store is counted from their links, by Nix's own size of
-each path — on msa2, as root, reading only:
+each path — on msa2, as root. It deletes no store path, but it is not a pure read: Nix's
+search for roots, run as root, also removes the root links whose target is gone — those of
+run folders the press has pruned since the last collection — and the temporary-root files of
+processes that have ended, as every collection does first (2026-11-23: 128 links into the
+twelve run folders of 2026-11-15, and 19 files):
 
     cd /var/lib/manamesh-press/runs && t=$(mktemp -d)
     size() { nix path-info --stdin --json --json-format 1 < "$1" | jq -r '[.[] | .narSize] | "\(length) paths, \(add // 0) bytes"'; }
@@ -3593,3 +3600,46 @@ each of sixteen rules of the page broken once on purpose and turning it red — 
 evaluation refused part 2's unit without `reporterPoke` as its ExecStopPost, by the
 assertion's message. Not seen: a hold written by a real run and paged by the pass its unit
 starts; a page ntfy did not take, sent by the timer's next pass on msa2.
+
+## Proven on msa2 (2026-11-23): the first week
+
+The seven mornings that decided the locks and the pins, read on msa2 at 09:07:50Z with the
+commands of «Where a run is kept, and how to read it» and «What is kept», while no part of the
+press and no build ran and with the weekly cleanup of 01:30Z behind them
+([[press-first-week-read]]). Each ended `prepared`, and none waited for msa2's build lock. CPU,
+peak, received and written are systemd's own count; *new* is what a run reached that no kept run
+before it did.
+
+| Morning, 06:45 UTC | Run | Took | Walk | msa2's system | Downloaded — images fetched, known | CPU | Peak | Received | Written | New |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Tue 2026-11-17 | `20261117T064500Z` | 5 min 43 s | 229 s | 91 s | 1,855,202,812 B — all 13, no memory yet | 2 min 34 s | 4.3 G | 1.7 G | 2.5 G | 0.67 GB |
+| Wed 2026-11-18 | `20261118T064501Z` | 5 min 34 s | 69 s | 198 s | 282,306,753 B — 1, 9 | 4 min 7 s | 13.2 G | 512.6 M | 6.5 G | 4.54 GB |
+| Thu 2026-11-19 | `20261119T064501Z` | 6 min 59 s | 151 s | 245 s | 1,014,940,170 B — 5, 6 | 3 min 49 s | 6.3 G | 978.4 M | 4.6 G | 2.74 GB |
+| Fri 2026-11-20 | `20261120T064501Z` | 8 min 1 s | 225 s | 155 s | 1,854,917,253 B — 6, 6 | 6 min 1 s | 16.1 G | 2.4 G | 14.9 G | 10.90 GB |
+| Sat 2026-11-21 | `20261121T064501Z` | 3 min 30 s | 60 s | 68 s | 140,635,587 B — 1, 12 | 3 min 7 s | 14.6 G | 568.8 M | 6.4 G | 5.37 GB |
+| Sun 2026-11-22 | `20261122T064500Z` | 7 min 3 s | 32 s | 321 s | 2,329,256 B — 0, 12 | 4 min 31 s | 5.5 G | 120.8 M | 2.5 G | 0.28 GB |
+| Mon 2026-11-23 | `20261123T064500Z` | 7 min 38 s | 60 s | 330 s | 267,735,045 B — 1, 11 | 4 min 42 s | 4.8 G | 265 M | 2.1 G | 2.43 GB |
+
+- **The week:** 44 min 25 s of runs and 28 min 50 s of CPU. 5.42 GB downloaded, 1.86 GB of it on
+  the first morning, before a run remembered its images (since that day's landing, «Proven on
+  msa2 (2026-11-17): a run fetches an image once») — about 590 MB a morning since. Podman's image,
+  about 265 MB, moved on four of the six mornings that remembered. 21 to 24 subjects moved each
+  morning, two of them held, since nothing was merged all week. GitHub was asked 13 to 22 times
+  a walk, of its 60 an hour.
+- **msa2's own system** took 68 to 330 s, the largest part of a morning from Wednesday on:
+  manamesh's `main` moved under every morning, and on the three mornings whose build logs were
+  read — 2026-11-19, 22 and 23 — its build made 51 to 62 derivations again, `press-prepare` among
+  them, whose build runs this folder's suites. That those are most of its seconds is not measured.
+- **What a week keeps:** the 20 kept runs — the five of 2026-11-16, the seven mornings and eight
+  runs by hand — reach 8,393 paths, 198,349,344,208 bytes (184.7 GiB). 1,114 of them,
+  14,423,264,528 bytes (13.4 GiB), are reached by no other root on msa2: what a cleanup would free
+  if the press kept nothing — 29.2 GiB on 2026-11-16, while the first update that moved anything
+  was new. msa2's store held 130,377 paths, 421.3 GiB, and its disk had 691,010,347,008 bytes free
+  of 1,967,317,549,056 (63 % used): 16.1 GB less than at 06:58Z on 2026-11-17, across everything
+  msa2 writes, after the cleanup of 01:30Z had freed 41,267.2 MiB of the store and 14.9 GB of
+  docker's.
+- **The memory peak**, 16.1 G at most, is a run's largest draw on msa2, which has 91 GiB.
+
+Daniel's call on these numbers: Monday and Friday is the cadence of part 1 and of the whole
+press, and part 1 stays daily while the press is built («The schedule»; ADR-0102's amendment of
+2026-11-23).

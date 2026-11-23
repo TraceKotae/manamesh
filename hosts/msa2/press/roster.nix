@@ -12,15 +12,18 @@
 # three into paths, so a token nobody declared fails the evaluation and not the run.
 {
   # WHEN PART 1 RUNS BY ITSELF — the one line to change (Daniel, 2026-11-15: the cadence is not
-  # fixed, daily to start). The timer runs on it and the Gatus row reads its lateness from it,
-  # so nothing else is edited; a merge of this line is the whole change. systemd's calendar
-  # words (`man systemd.time`, «Calendar Events»), always ending in UTC — the module refuses
-  # any other line. To see what a line means before merging it:
-  #   systemd-analyze calendar --iterations=3 'Mon *-*-* 06:45:00 UTC'
+  # fixed, daily to start). Daily while the press is built, and Monday and Friday after: the
+  # cadence of the whole press, his days at home to deal with what an update breaks (Daniel,
+  # 2026-11-23; ADR-0102's amendment of that day, [[press-on-mondays-and-fridays]]). The timer
+  # runs on it and the Gatus row reads its lateness from it, so nothing else is edited; a merge
+  # of this line is the whole change. systemd's calendar words (`man systemd.time`, «Calendar
+  # Events»), always ending in UTC — the module refuses any other line. To see what a line
+  # means before merging it:
+  #   systemd-analyze calendar --iterations=3 'Mon,Fri *-*-* 06:45:00 UTC'
   #
-  #   daily        "*-*-* 06:45:00 UTC"
-  #   weekly       "Mon *-*-* 06:45:00 UTC"
-  #   twice a week "Mon,Thu *-*-* 06:45:00 UTC"
+  #   daily            "*-*-* 06:45:00 UTC"
+  #   Monday, Friday   "Mon,Fri *-*-* 06:45:00 UTC"
+  #   weekly           "Mon *-*-* 06:45:00 UTC"
   #
   # 06:45 UTC is after the hosts' quiet hours (03:00–06:00) and the backups (03:05–03:55), and
   # inside Gatus's mute (03:00–07:00): a morning that is not prepared is red at once and pages

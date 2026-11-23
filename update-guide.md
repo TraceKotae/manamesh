@@ -9,7 +9,9 @@ run and read it). **The old press can no longer run:** its two units,
 ([[pi-consolidation]] #35), and the wall's update chip opens the rebuilt press's menu
 instead of starting it. So nothing moves the estate's inputs until parts 2 and 3 of the
 rebuilt press have run — Daniel's rule for the meantime is two paragraphs down. What runs
-today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu, it
+today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu. It runs
+daily while the press is built, and on Mondays and Fridays after — the cadence of the whole
+press (Daniel, 2026-11-23; ADR-0102's amendment of that day). It
 decides what an update would move in every repo — its lock, and since 2026-11-16 its pins
 — builds every box's system from that on msa2, and changes no repo and no box: its commits
 stay on msa2. Part 2 is built since 2026-11-21 — it takes a prepared update to the four
