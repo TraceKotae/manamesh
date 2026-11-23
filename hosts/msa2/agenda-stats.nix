@@ -97,9 +97,12 @@ in
       };
     };
 
-    # ⭐ Tap the agenda tile and the page populates in about a second, rather than
-    # waiting out a timer: nginx writes the demand file on the page's very first
-    # /api/agenda request, and this fires on that write.
+    # ⭐ Tap the agenda tile and this fetches the day at once, rather than waiting out a
+    # timer: nginx writes the demand file on the page's very first /api/agenda request,
+    # and this fires on that write. That request is answered with the snapshot from
+    # before the run, so the page shows the run by looking again 2, 4 and 8 s later
+    # (app/hub/site/agenda.js, viewAgenda) — until it did, a tapped agenda showed the day
+    # a minute late ([[agenda-fresh-on-open]]).
     #
     # ⭐⭐ PathModified, NOT PathChanged. PathChanged waits for IN_CLOSE_WRITE and nginx
     # NEVER closes its log file — the unit would simply never fire, and the agenda page

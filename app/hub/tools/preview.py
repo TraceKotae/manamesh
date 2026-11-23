@@ -2070,9 +2070,10 @@ def scenario_agenda(fx):
     /api/agenda answers a SEQUENCE here, because the two things worth proving only exist
     across polls: a struck row is let go after two newer snapshots (and not after one, and
     not after the same one fetched again), and a project that empties takes its button
-    and its list with it. Poll 1 and 2 are one snapshot; 3 is newer and still shows the
-    recurring task on its old date; 4 has it on its next date; 5 has the second project
-    empty.
+    and its list with it. The opening fetch and the page's three looks after it
+    ([[agenda-fresh-on-open]]) find one snapshot, which never moves for them; the walk's
+    poll 2 finds it again; 3 is newer and still shows the recurring task on its old date;
+    4 has it on its next date; 5 has the second project empty.
     """
     a = _agenda_feed(fx)
     b = copy.deepcopy(a)
@@ -2085,7 +2086,20 @@ def scenario_agenda(fx):
     d["collected_at"] = _iso(_now() - 10)
     d["projects"][2].update(open=0, tasks=[])
     fx["agenda"] = a
-    fx["_agenda_seq"] = [a, a, b, c, d]
+    fx["_agenda_seq"] = [a, a, a, a, a, b, c, d]
+    return fx
+
+
+def scenario_agendafollow(fx):
+    """The fetch that opens the agenda is answered before the run it wakes on msa2 — with the
+    snapshot from the last time anyone looked, two hours old — and the page looks again 2, 4
+    and 8 s later ([[agenda-fresh-on-open]]). Here the run lands between the first look and the
+    second: the page shows it, and looks no more."""
+    fresh = _agenda_feed(fx)
+    old = copy.deepcopy(fresh)
+    old["collected_at"] = _iso(_now() - 2 * 3600)
+    fx["agenda"] = fresh
+    fx["_agenda_seq"] = [old, old, fresh]
     return fx
 
 
@@ -2945,7 +2959,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "boardunread": scenario_boardunread,
              "boardstale": scenario_boardstale,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
-             "agendav1": scenario_agendav1}
+             "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow}
 
 
 # ---------------------------------------------------------------- server

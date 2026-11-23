@@ -988,6 +988,11 @@ async function until(test, what) {
   try {
     await until(() => el("agenda-age").textContent.trim() !== "", "the first poll");
     out.rest = read();
+    // The looks after the fetch that opened the page (agenda.js, viewAgenda): wait them out,
+    // then count what reached the feed — the opening fetch and every look after it.
+    await sleep(FOLLOW_MS.reduce((a, b) => a + b, 0) + 1500);
+    out.gets = await (await fetch("/_agenda_gets", { cache: "no-store" })).json();
+    out.followed = read();
     if (!new URLSearchParams(location.search).get("walk")) { emit(out); return; }
 
     chip("pInbox").click();
@@ -1142,6 +1147,7 @@ def build_handler(fixtures, csp):
     closes = []        # every task id a page asked to close, in the order it asked
     asked = []         # every camera a page asked to watch, in the order it asked
     starts = []        # every part of the press a page asked to start, in the order it asked
+    gets = {"agenda": 0}  # every fetch of /api/agenda, the page's own and the probe's
 
     class Handler(base):
         def _send(self, code, ctype, body):
@@ -1165,6 +1171,11 @@ def build_handler(fixtures, csp):
             if route == "/_asked":
                 self._send(200, "application/json", json.dumps(asked).encode())
                 return
+            if route == "/_agenda_gets":
+                self._send(200, "application/json", json.dumps(gets["agenda"]).encode())
+                return
+            if route == "/api/agenda":
+                gets["agenda"] += 1
             # bambu-cams stood in for, finitely: one picture drawn by hand, then the line ends — a
             # stream that stayed open would hold the browser's virtual clock still — and the page asks
             # again two seconds later, as for a camera it is still watching.
@@ -3907,7 +3918,7 @@ def run_board(fixtures_dir, chromium) -> int:
 # the Berlin one, a closed task that stays struck for good, a button for a list that
 # could not be read.
 
-AGENDA_SCENARIOS = ("agenda", "agendaunread", "agendav1")
+AGENDA_SCENARIOS = ("agenda", "agendaunread", "agendav1", "agendafollow")
 INBOX_ORDER = ["o1", "o2", "t1", "m1", "l0", "l1", "l2", "l3", "r1", "l4", "y1", "u1", "u2"]
 DUE_TAIL = "+4 more"                     # 16 due in the fixture, 12 drawn
 
@@ -3942,8 +3953,31 @@ def assert_agenda_rest(v, r, chips):
     r.check("nothing overflows the page", not v["docOverflow"], "")
 
 
+def assert_agenda_follow(m, r, scenario):
+    """The looks after the fetch that opens the page ([[agenda-fresh-on-open]]). That fetch is
+    answered before the run it wakes on msa2, so the page looks again 2, 4 and 8 s later and
+    stops at the first snapshot that is not the one it opened on — both ways out fired: a run
+    that lands between two looks, and a feed that never moves."""
+    gets, first, then = m.get("gets"), m["rest"], m["followed"]
+    if scenario == "agendafollow":
+        r.check("the opening fetch shows the snapshot from the last look, grey",
+                first["age"] == "120m old" and first["ageBad"],
+                f"age={first['age']!r} bad={first['ageBad']}")
+        r.check("a look after it shows the run the opening woke",
+                bool(re.fullmatch(r"\d+s", then["age"])) and not then["ageBad"],
+                f"age={then['age']!r} bad={then['ageBad']}")
+        r.check("…and the page looks no more once it has it", gets == 3,
+                f"{gets} fetches of /api/agenda, want the opening one and two looks")
+        return
+    r.check("a feed that never moves is looked at three times, then left to the minute's poll",
+            gets == 4, f"{gets} fetches of /api/agenda, want the opening one and three looks")
+
+
 def assert_agenda(m, r, scenario):
     rest = m["rest"]
+    assert_agenda_follow(m, r, scenario)
+    if scenario == "agendafollow":
+        return
     if scenario == "agendaunread":
         # ⚠ "Could not look" is not "no projects": no button is offered for a list
         # that was not read, and the page names which half of the feed is down.
@@ -4046,7 +4080,9 @@ def run_agenda(fixtures_dir, chromium) -> int:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{port}/_agenda.html"
-            m = render(chromium, url + ("?walk=1" if scenario == "agenda" else ""))
+            # The probe waits out the looks after the opening fetch (8 s) before its walk.
+            m = render(chromium, url + ("?walk=1" if scenario == "agenda" else ""),
+                       budget_ms=20000)
         finally:
             srv.shutdown()
         print(f"  agenda   {scenario}")

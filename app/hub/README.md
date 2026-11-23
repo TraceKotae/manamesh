@@ -1890,6 +1890,15 @@ this was written: **Reclaim writes to the PRIMARY calendar as the user** — 63 
 468 `reclaim` matches over a 7-day window, and `calendarList` holds no separate Reclaim
 calendar — so the collector safely inherits `calendar-agenda.yaml`'s `calendars/primary`.
 
+**Opening the page fetches the day.** Its first fetch is the demand signal (§demand), and
+msa2's collector runs on it in under two seconds — but that fetch is answered with the
+snapshot from before the run, so the page looks again 2, 4 and 8 s later and stops at the
+first other one (the wall waking and a tab coming back do the same). A snapshot younger
+than the gate's 280 s wakes no run: a page opened again within five minutes shows the last
+look's day, its age in the corner, by Daniel's call (*"speed isnt an issue here"*,
+2026-11-23). Until then a tapped agenda showed the day a minute late
+([[agenda-fresh-on-open]]).
+
 It adds a **fifth device**: the strip, a day laid out flat. Deliberately not a ring — a
 ring closes at "fully booked", which is right, but the same ring at 0 % would have to
 mean something too, and an empty day is the *good* case. Task counts are numerals for
@@ -1945,8 +1954,9 @@ shown.
   has no `projects` at all and reads the same way, without the fault.
 
 `check.py --scenario agenda` fires all of it in a browser — the taps, a close Todoist
-takes and one it refuses, the feed moving on poll by poll — and needs no captured
-fixture, because it builds its feed from today's date.
+takes and one it refuses, the feed moving on poll by poll, the looks after the opening
+fetch both ways (a run that lands between two looks, a feed that never moves) — and needs
+no captured fixture, because it builds its feed from today's date.
 
 The kiosk's resting page is the home screen, so any other page **returns home after 60
 minutes idle** — the agenda, the board, the cams, and since 2026-11-13 games and status

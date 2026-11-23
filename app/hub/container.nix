@@ -312,7 +312,8 @@ in
 
           # The agenda page's feed — /var/lib/agenda-stats/latest.json. Its access_log
           # also fires a .path unit on the host, so opening the agenda page fetches the
-          # day in about a second rather than waiting out a timer.
+          # day at once rather than waiting out a timer — and the page, answered with the
+          # snapshot from before that run, looks again 2, 4 and 8 s later (agenda.js).
           locations."= /api/agenda".extraConfig = ''
             access_log /srv/demand/agenda.log demand;
             alias /srv/data/agenda/latest.json;

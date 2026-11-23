@@ -1,7 +1,8 @@
 // app/hub/site/agenda.js — the agenda page's whole runtime (ADR-0058 mold: vanilla).
 //
-// One poller, /api/agenda every 60 s, plus a 1 s clock and a 30 s re-layout of the strip
-// (the window is rolling, so blocks slide leftwards even when the data has not changed).
+// One poller, /api/agenda every 60 s — and 2, 4 and 8 s after the fetch that starts a view
+// (`viewAgenda`, below) — plus a 1 s clock and a 30 s re-layout of the strip (the window is
+// rolling, so blocks slide leftwards even when the data has not changed).
 //
 // ALL time reasoning lives here, on purpose. The collector ships epochs and Todoist's
 // `due` string verbatim and does no timezone work at all, because only the page knows
@@ -485,6 +486,31 @@ async function pollAgenda() {
   }
 }
 
+// The fetch that starts a view — the page opening, the wall waking, the tab coming back — is
+// the one that wakes the collector on msa2 (its demand byte fires agenda-stats.path), and it is
+// answered with the snapshot from the last time anyone looked, before that run has begun. The
+// run takes under two seconds (1.16–1.57 s, all thirteen in msa2's journal from 2026-11-15 to
+// -23), so the page looks again 2, 4 and 8 s later and stops at the first snapshot other than the
+// one the view started on; left to the minute's poll, a tapped agenda showed the day a minute
+// late ([[agenda-fresh-on-open]]). A snapshot younger than the gate's minimum wakes no run, and
+// three looks find nothing new: three skips on msa2, then the minute's poll as before. Told
+// apart by snapshot, never by clock — the closes' rule (settleClosed). A newer view supersedes
+// the looks of an older one.
+const FOLLOW_MS = [2_000, 2_000, 4_000];
+let viewGen = 0;
+async function viewAgenda() {
+  if (!hubWall.mayAsk()) return;
+  const gen = ++viewGen;
+  await pollAgenda();
+  const seen = snap?.collected_at ?? null;
+  for (const ms of FOLLOW_MS) {
+    await new Promise((r) => setTimeout(r, ms));
+    if (gen !== viewGen || !hubWall.mayAsk()) return;
+    await pollAgenda();
+    if ((snap?.collected_at ?? null) !== seen) return;
+  }
+}
+
 // ---------------------------------------------------------------- offline + self-reload
 
 const upState = { agenda: true };
@@ -516,8 +542,9 @@ async function pollVersion() {
 // ⭐⭐ This poll is the DEMAND SIGNAL for the whole agenda feed — the clearest case in
 // the estate, because /api/agenda is fetched by this page and nothing else. The pod's
 // nginx records the request and a systemd .path unit on msa2 fires the collector on
-// it, so opening this page fetches the day in about a second, and closing it stops
-// every Google and Todoist call dead (hosts/msa2/{hub-demand,agenda-stats}.nix).
+// it, so opening this page fetches the day — shown by the looks after the opening fetch
+// (viewAgenda) — and closing it stops every Google and Todoist call dead
+// (hosts/msa2/{hub-demand,agenda-stats}.nix).
 //
 // Which means: DO NOT poll while nobody can see it. A backgrounded tab, or the wall with
 // its screen switched off, would keep a calendar collector running against two external
@@ -526,12 +553,12 @@ async function pollVersion() {
 const pollIfAsked = () => { if (hubWall.mayAsk()) pollAgenda(); };
 tickClock();
 setInterval(tickClock, 1000);
-pollIfAsked(); pollVersion();
+viewAgenda(); pollVersion();
 setInterval(pollIfAsked, 60_000);
-// Coming back to the page, or the wall waking, refreshes it at once rather than up to a
-// minute later.
-addEventListener("visibilitychange", pollIfAsked);
-hubWall.onChange(pollIfAsked);
+// Coming back to the page, or the wall waking, starts a view: a fetch at once rather than up
+// to a minute later, and the looks after it.
+addEventListener("visibilitychange", viewAgenda);
+hubWall.onChange(viewAgenda);
 // The window is rolling, so the layout ages even when the payload does not.
 setInterval(renderAll, 30_000);
 setInterval(pollVersion, 300_000);
