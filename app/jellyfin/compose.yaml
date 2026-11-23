@@ -8,7 +8,7 @@
 # Lane 2 again since 2026-11-22 ([[jellyfin-docker]], ADR-0080's 2026-11-14 amendment): it ran as a pod
 # until 2026-08-31 and as a lane-1 container in between. What the container held comes over unchanged:
 #   * the SAME mesh peer `jellyfin` (100.94.209.4): its identity was carried into nb-state by
-#     jellyfin-identity-carry (hosts/msa2/services.nix), so this pod has no setup key;
+#     jellyfin-identity-carry (modules/identity-carry.nix), so this pod has no setup key;
 #   * the SAME tree at the SAME paths: /var/lib/jellyfin bound at /var/lib/jellyfin, the JELLYFIN_*_DIR
 #     variables set to the container's layout. jellyfin.db stores absolute paths under
 #     /var/lib/jellyfin/config (14, measured 2026-11-22) — at the image's /config they would point

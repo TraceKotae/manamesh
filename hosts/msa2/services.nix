@@ -245,22 +245,17 @@
     # 0700 (an OAuth credential, like obsidianai). Backup-exempt (re-seedable via `claude auth
     # login`). NVMe (ADR-0014).
     "d /var/lib/claude-usage 0700 1000 1000 -"
-    # ntfy (Phase 9, ADR-0033): the pager's SQLite cache + (empty) auth db, bind-mounted into
-    # the lane-1 container at the SAME path (app/ntfy/container.nix), so this tree is both the
-    # host's and the container's. Kopia-jobbed since 2026-08-18 (modules/backup-jobs.nix, 03:24
-    # — the press's stop -> backup -> start-first window; a stale "backup-exempt" note here
-    # outlived that decision by 13 days). NVMe (ADR-0014).
+    # ntfy (Phase 9, ADR-0033): the pager's SQLite cache + auth db, bound into the pod's app at the
+    # SAME path (app/ntfy/compose.yaml), as it was into the lane-1 container from 2026-08-31 to
+    # 2026-11-23. Kopia-jobbed since 2026-08-18 (modules/backup-jobs.nix, 03:24 — the press's stop ->
+    # backup -> start-first window). NVMe (ADR-0014).
     #
-    # ⭐ uid 1400 is PINNED, and these two lines are half of that pin — keep them in lockstep
-    # with `users.users.ntfy-sh.uid` in the container (the jellyfin/kestra rule; 1400 continues
-    # 1000 (the retired reaper login's), kestra-exec 1100, jellyfin 1200, vaultwarden 1300 — verified free on msa2
-    # 2026-08-31). The pod ran ntfy as ROOT; the module's user is uid-less under a
-    # DynamicUser=true unit, where the pinned static number wins (systemd.exec(5)); and unlike
-    # vaultwarden its StateDirectory points elsewhere, so the Z line below is the ONE mechanism
-    # that re-owns the pod's live tree at the cutover switch (tests/ntfy-state-ownership.nix
-    # proves the pair). It STAYS after the cutover: it self-heals a restore of a pod-era
-    # (root-owned) snapshot, mode `-` so it re-owns without rewriting file modes. Rollback is
-    # unaffected — root reads a 1400-owned tree (the vw measurement, re-proven for ntfy).
+    # ⭐ uid 1400 is PINNED, and these two lines are half of that pin — keep them in lockstep with
+    # compose's `user: "1400:1400"` (the jellyfin/kestra rule; 1400 continues 1000 (the retired reaper
+    # login's), kestra-exec 1100, jellyfin 1200, vaultwarden 1300 — verified free on msa2 2026-08-31).
+    # The first pod ran ntfy as ROOT; the Z line re-owned that live tree at the 2026-08-31 switch, and it
+    # STAYS: it self-heals a restore of a pod-era (root-owned) snapshot, mode `-` so it re-owns without
+    # rewriting file modes. checks.ntfy-invariants holds the pair to compose.
     "d /var/lib/ntfy 0700 1400 1400 -"
     "Z /var/lib/ntfy - 1400 1400 -"
     # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key, bind-mounted
@@ -1042,10 +1037,44 @@
     '';
   };
 
-  # ntfy — the pager, LANE 1 since 2026-08-31 (ADR-0080): the pod, its sidecar, its nginx
-  # seat, its setup-key secret (identity seeded instead) and its cert-reload pair all
-  # retired together — app/ntfy/container.nix is the service now (imported from
-  # configuration.nix); the tmpfiles pair above moved to the pinned 1400 with it.
+  # ntfy — the pager (app/ntfy/, ADR-0033), mesh-only. H2S pod (sidecar + app + nginx) on the image ntfy's
+  # maker publishes — lane 2 again since 2026-11-23, after a lane-1 container from 2026-08-31
+  # ([[ntfy-docker]], ADR-0080's 2026-11-14 amendment): a NixOS release no longer moves it. The
+  # container's peer, tree, uid, settings and front door came over unchanged (app/ntfy/compose.yaml's
+  # header). SQLite, so no db container and no db secret, and no setup key either: the identity is
+  # carried (below). Images store-loaded (ADR-0075): ntfy from app/ntfy/image.nix, plus the shared
+  # nginx/sidecar recipes. Its tree is backed up nightly (modules/backup-jobs.nix; backups.nix stops and
+  # starts this pod), and the press keeps it up through its window (`stopPods.keepUp`, configuration.nix).
+  manamesh.pods.ntfy = {
+    enable = true;
+    dir = ../../app/ntfy;
+    # No key file: the sidecar runs on the identity carried from the container, never a new enrolment.
+    netbird.keyFile = null;
+    images = [
+      (import ../../app/ntfy/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+  };
+
+  # The container's NetBird identity into the pod's state volume, before the pod's first start — the
+  # reverse of the 2026-08-31 seed: `ntfy-identity-carry`, and the placeholder setup key on the pod's unit
+  # (modules/identity-carry.nix). The pod era's own volume, a June copy of the same key in an older form,
+  # was deleted before the move at Daniel's go, so the carry finds none and takes the container's live one.
+  # It goes, with the container's tree, in its leftovers' session ([[docker-lane-migration]] #7).
+  manamesh.identityCarry.ntfy = { };
+
+  # Reload ntfy's nginx when the wildcard renews in place — the nextcloud-cert-reload pattern.
+  systemd.paths.ntfy-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.ntfy-cert-reload = {
+    description = "Reload ntfy's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec ntfy-nginx nginx -s reload || true
+    '';
+  };
 
 
   # jellyfin — the media server (app/jellyfin/, ADR-0040), mesh-only. H2S pod (sidecar + app + nginx) on
@@ -1073,10 +1102,6 @@
   };
 
   systemd.services.manamesh-pod-jellyfin = {
-    # compose insists the variable is set (the mold's `${NB_SETUP_KEY:?}`); the sidecar runs on the
-    # identity it carries and never asks for a key. A value no key ever had, so a sidecar that found
-    # its volume empty could enrol nobody — wallbee's guard for the watch-tower's carried identity.
-    environment.NB_SETUP_KEY = "none-the-identity-is-carried";
     # The library is the tank's, so the pod is tied to the mount as the container was (its /media
     # bind generated the same edge): starting the pod mounts the tank, and a deliberate tank.mount
     # stop (nas maintenance) stops the pod with it, which nothing restarts — start it again after the
@@ -1107,26 +1132,11 @@
   };
 
   # The container's NetBird identity into the pod's state volume, before the pod's first start — the
-  # reverse of the 2026-08-31 seed. Runs before every start of the pod and does nothing once the
-  # volume holds an identity; refuses (and the pod, which requires it, does not start) while the
-  # container is not certainly stopped or when there is nothing to carry. The source is copied, never
-  # moved, so a revert to the container finds it. app/jellyfin/identity-carry.sh says the rest; its
-  # every way out is fired in `checks.jellyfin-identity-carry`. It goes, with the container's tree,
-  # in [[jellyfin-container-retire]].
-  systemd.services.jellyfin-identity-carry = {
-    description = "Carry jellyfin's NetBird identity from its lane-1 container into the pod's volume";
-    requiredBy = [ "manamesh-pod-jellyfin.service" ];
-    before = [ "manamesh-pod-jellyfin.service" ];
-    requires = [ "docker.service" ];
-    after = [ "docker.service" "container@jellyfin.service" ];
-    path = [ pkgs.docker pkgs.coreutils pkgs.diffutils pkgs.gnugrep pkgs.systemd ];
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.bash}/bin/bash ${../../app/jellyfin/identity-carry.sh} "
-        + "/var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json "
-        + "manamesh-jellyfin_nb-state manamesh-jellyfin nb-state container@jellyfin.service";
-    };
-  };
+  # reverse of the 2026-08-31 seed: `jellyfin-identity-carry`, and the placeholder setup key on the pod's
+  # unit (modules/identity-carry.nix). The carry runs before every start of the pod and does nothing once
+  # the volume holds an identity, as it has since 2026-11-22. It goes, with the container's tree, in
+  # [[jellyfin-container-retire]].
+  manamesh.identityCarry.jellyfin = { };
 
   # Reload jellyfin's nginx when the wildcard renews in place — the nextcloud-cert-reload pattern.
   systemd.paths.jellyfin-cert-reload = {

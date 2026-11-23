@@ -173,6 +173,22 @@
   wallbee: a pending sector and the gauge at 85 % planted through the seam red the row at 11:18:52Z
   with both words; Gatus's log on wallbee sends email and ntfy that second, and a plain run turns it
   green 9 s later with both resolves.
+- Amended: 2026-11-23 — **ntfy runs its official image in a pod again** ([[ntfy-docker]],
+  [[docker-lane-migration]] #3; ADR-0080's amendments of 2026-11-14 and 2026-11-23). The lane-1
+  container of 2026-08-31 took the hosts' NixOS release, and 26.11's module made ntfy DynamicUser-only
+  under it; on `binwiederhier/ntfy` from Docker Hub (`app/ntfy/image.nix`, the press's version-tag
+  class), a release upgrade no longer touches the pager. What the pager is to this ADR does not change:
+  the same peer `ntfy` at the same address — the container's identity carried into the sidecar's
+  volume before the pod's first start (`modules/identity-carry.nix`), after the pod era's stale copy
+  of June went at Daniel's go — the same grants, the same tree under the same uid 1400, the same
+  settings (`app/ntfy/config/server.yml`), and the same front door. **The door rule of 2026-10-12
+  lives in `app/ntfy/config/nginx.conf` now**: `client_max_body_size 128;` in the server, and a
+  `location = /<address>` for each page door — a new publisher of pages adds one there before it
+  publishes, where it added to `pageDoors` in the container. `checks.ntfy-door` runs that file as the
+  pod runs it, the nginx and the ntfy unpacked from the two images the pod loads, so a move of either
+  recipe proves the door again. The container's inner-unit sweep (`ntfy-inner-N-failed`) gave way to
+  docker's health check on the app, ntfy's own `/v1/health`, whose `unhealthy` and `restarting` red
+  `hosts_msa2` by name (the 2026-09-27 amendment's check); `services_ntfy` is unchanged.
 
 
 ## Context

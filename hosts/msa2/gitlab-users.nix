@@ -69,7 +69,7 @@ let
     # What the hook sends INSTEAD of GitLab's payload. A push event carries the whole push —
     # every commit's text, the names of the files it touched, its author's address — and an ntfy
     # topic keeps a message for hours, readable by every workload that reaches ntfy
-    # (auth-default-access: read-write, app/ntfy/container.nix). The worker never reads the
+    # (auth-default-access: read-write, app/ntfy/config/server.yml). The worker never reads the
     # message, so it gets one that says nothing: measured 2026-10-04 on a scratch topic, a
     # subscriber sees these 15 bytes and no more.
     body = builtins.toJSON { poke = "push"; };
@@ -85,7 +85,7 @@ let
   # carries ZERO capability: its content is never read, so its address is a plain literal with
   # no key to rotate (unlike the Kestra doorbell in the driver). A new poke is an entry here,
   # never a hook made in the UI — one made by hand sends the whole event, which ntfy's front door
-  # answers 413 since 2026-10-12 (app/ntfy/container.nix, the door rule; [[poke-topics-fixed-body-row]])
+  # answers 413 since 2026-10-12 (app/ntfy/config/nginx.conf, the door rule; [[poke-topics-fixed-body-row]])
   # — a body here stays under its 128 bytes. The forge's own pokes are declared the same way
   # in forgebee's repo (modules/forge-users.nix, [[forge-poke-hooks-declared]]).
   pokes =

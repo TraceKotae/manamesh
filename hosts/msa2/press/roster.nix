@@ -34,7 +34,7 @@
   # hold of the press, by name and with what lifts it, which the reporter pages once
   # (press/report.py, A HOLD'S PAGE; Daniel, 2026-11-22). The old press paged here until its
   # units went on 2026-11-15, and the door stayed (Daniel, that day). checks.ntfy-door holds the
-  # address to a door that takes a page (app/ntfy/container.nix, `pageDoors`): an address that
+  # address to a door that takes a page (app/ntfy/config/nginx.conf, its page doors): an address that
   # takes only a poke would answer a page with 413 — which the reporter's row then says.
   pages = "https://ntfy.manamesh.org/manamesh-update";
 

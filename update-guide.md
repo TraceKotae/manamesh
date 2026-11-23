@@ -954,12 +954,15 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       labelled by its last one ([[press-shape-literal-runs]]). From 2026-08-31 to 2026-11-22 it
       was `pkgs.jellyfin` in an nspawn container that moved with the press
       ([[service-shape-migrate-jellyfin]]).
-- [x] **ntfy** — **SETTLED 2026-09-05 by the lane-1 migration** (session 12,
-      [[service-shape-migrate-ntfy]]): `services.ntfy-sh` in an nspawn NixOS container whose
-      `pkgs.ntfy-sh` rides the ADR-0019 unstable overlay (stable froze at 2.26.0 while the pod
-      ran v2.27.0) — the pager moves with the press. Same re-measure as
-      vaultwarden above: no `compose.yaml`, and the only `binwiederhier/ntfy` strings left
-      are this line and the migration's own closed record.
+- [x] **ntfy** — **a recipe again since 2026-11-23** ([[ntfy-docker]], ADR-0033's amendment of
+      that day): `app/ntfy/image.nix`, Docker Hub's `binwiederhier/ntfy` by digest, at 2.37.1 —
+      the version the container ran — moved by the walker in the version-tag class, shape
+      `v*.*.*`, majors included (the tree a major meets is a 12-hour cache and an auth db with
+      ntfy's anonymous user alone). `checks.ntfy-door` runs the ntfy binary out of the recipe's
+      own tarball, so a press move proves the door again in the press's own MR. The subscribe
+      CLI on msa2/nas/kopia stays on the ADR-0019 unstable overlay. From 2026-08-31 to
+      2026-11-23 it was `services.ntfy-sh` in an nspawn NixOS container whose `pkgs.ntfy-sh`
+      rode that overlay ([[service-shape-migrate-ntfy]]).
 - [x] **livekit** — **SETTLED 2026-09-03 by the walker (part 2)**: `app/livekit/image.nix`, shape `v*.*.*` (v1.13.6 rides the next press; the v1.13.5 pin measured one patch behind that day).
 - [x] **factorio** — **SETTLED 2026-09-03 by the walker**: tracked `stable`, version from `VERSION` in Config.Env. History: **recipe-fed as of 2026-09-02** ([[service-shape-migrate-factorio]]):
       `app/factorio/image.nix`, tag `2.0.77-stable-c6092b912bd1` — the exact release

@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# app/ntfy/tools/door-test.sh — the door rule, proven against the nginx and the ntfy the container runs
+# app/ntfy/tools/door-test.sh — the door rule, proven against the nginx and the ntfy the pod runs
 # (checks.ntfy-door; [[poke-topics-fixed-body-row]], ADR-0008 and ADR-0033 amended 2026-10-12).
 #
-# The rule (app/ntfy/container.nix, its header's ⭐): a topic that only carries pokes takes at most a poke.
-# nginx answers 413 to a publish whose body is larger than a poke on every address that is no page door,
-# and ntfy never sees it. It is for one mistake: a GitLab webhook made by hand sends the whole event as its
-# body, to a topic every peer that reaches ntfy can read for twelve hours.
+# The rule (app/ntfy/config/nginx.conf, its header's ⭐): a topic that only carries pokes takes at most a
+# poke. nginx answers 413 to a publish whose body is larger than a poke on every address that is no page
+# door, and ntfy never sees it. It is for one mistake: a GitLab webhook made by hand sends the whole event
+# as its body, to a topic every peer that reaches ntfy can read for twelve hours.
 #
-# What runs here is the container's own: the nginx binary and the rendered config its unit starts, and
-# the ntfy binary with the settings file its unit starts — both read out of the units' start lines, handed
-# in by the check. Two things are swapped so that it runs in a build: nginx's listeners move to the
-# build's loopback and its certificate lines are dropped, and ntfy's two state files move to a scratch
-# folder. Nothing else is changed. Every answer is read twice: what nginx said, and what ntfy holds for
-# the topic afterwards, asked of ntfy itself.
+# What runs here is the pod's own ([[ntfy-docker]], 2026-11-23; the lane-1 container's until then): the
+# nginx binary and the main config of the nginx image the pod loads, with the pod's two files in its
+# conf.d as compose mounts them — config/nginx.conf and the page rule — and the ntfy binary of the ntfy
+# image the pod loads, with the pod's config/server.yml. The check hands in the two image tarballs; their
+# layers are unpacked here, and nginx, a musl build, runs through its image's own loader with the image's
+# own `daemon off;`. Three things are swapped so that it runs in a build: nginx's listeners move to the
+# build's loopback and its certificate lines are dropped, its log, pid and temp paths move to a scratch
+# folder, and so do ntfy's two state files. Nothing else is changed. Every answer is read twice: what
+# nginx said, and what ntfy holds for the topic afterwards, asked of ntfy itself.
 #
 # What it holds, each with the run that shows the assertion can fail:
 #   1. on a poke topic — the eight the estate has, and one nobody listed — a poke is taken and kept; a
@@ -34,24 +37,47 @@
 # topic inside the body, so the root's page fits any topic; and a message carried in the address or in a
 # header has no body to measure. Neither is a webhook's event.
 #
-# What it cannot see: TLS (the certificate lines are dropped, so HTTP/2 is spoken without it), and what
-# GitLab does with a 413 — it backs the hook off, by its own documentation; not fired here.
+# What it cannot see: TLS (the certificate lines are dropped, so HTTP/2 is spoken without it), the
+# sidecar's netns (both listen on the build's loopback, as they do on the netns's), the layers' whiteouts
+# (none of the files used here needs one), and what GitLab does with a 413 — it backs the hook off, by
+# its own documentation; not fired here.
 set -euo pipefail
-: "${nginxStart:?}" "${ntfyStart:?}" "${pressTopic:?}" "${piWatchScript:?}" "${gatusConfig:?}" "${reaperFlow:?}" "${strangerStart:?}" "${doorsStart:?}"
+: "${nginxImage:?}" "${ntfyImage:?}" "${podNginx:?}" "${podServer:?}" "${pageRule:?}" "${pressTopic:?}" "${piWatchScript:?}" "${gatusConfig:?}" "${reaperFlow:?}" "${strangerStart:?}" "${doorsStart:?}"
 
 say() { echo "$*"; }
 # To stderr: some of what fails here runs inside a `$(…)`, which would keep a word said on stdout to itself —
 # fired 2026-10-12, when four of eight reds made on purpose ended the run without their reason.
 fail() { echo "door-test: $*" >&2; exit 1; }
 
-ngx=${nginxStart%% *}
-conf=$(printf '%s' "$nginxStart" | sed -n -E "s/.* -c '([^']+)'.*/\\1/p")
-ntfy=${ntfyStart%% *}
-yml=$(printf '%s' "$ntfyStart" | sed -n -E 's/.* serve -c ([^ ]+).*/\1/p')
-[ -x "$ngx" ] && [ -f "$conf" ] || fail "nginx's start line was not read: $nginxStart"
-[ -x "$ntfy" ] && [ -f "$yml" ] || fail "ntfy's start line was not read: $ntfyStart"
-
 d=$(mktemp -d)
+
+# An image's root, unpacked layer by layer in its manifest's order — what docker mounts, short of whiteouts.
+unpack() { # <image tarball> <dir>
+  local layers layer
+  mkdir -p "$2"
+  layers=$(tar -xOf "$1" manifest.json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)[0]["Layers"]))') \
+    || fail "$1 has no manifest that names its layers"
+  [ -n "$layers" ] || fail "$1 names no layers"
+  for layer in $layers; do
+    tar -xOf "$1" "$layer" | tar -x -C "$2" --no-same-owner --exclude='dev/*' || fail "layer $layer of $1 did not unpack"
+  done
+}
+unpack "$nginxImage" "$d/nginx-root"
+unpack "$ntfyImage" "$d/ntfy-root"
+NR=$d/nginx-root
+ntfy=$d/ntfy-root/usr/bin/ntfy
+if ! loader=$(find "$NR/lib" -maxdepth 1 -name 'ld-musl-*.so.1' | head -n 1) || [ -z "$loader" ] \
+  || [ ! -x "$NR/usr/sbin/nginx" ] || [ ! -f "$NR/etc/nginx/nginx.conf" ]; then
+  fail "the nginx image holds no musl loader, /usr/sbin/nginx or /etc/nginx/nginx.conf — it is no longer the image this script was written for"
+fi
+[ -x "$ntfy" ] || fail "the ntfy image holds no /usr/bin/ntfy"
+# The image's nginx, through the image's own loader and libraries. An array and not a function: a function
+# started with `&` runs in a subshell, `$!` names the subshell, and killing it leaves nginx answering — fired
+# 2026-11-23, when the next variant's probes were answered by the nginx before it.
+NGINX=("$loader" --library-path "$NR/lib:$NR/usr/lib" "$NR/usr/sbin/nginx")
+conf=$podNginx
+yml=$podServer
+[ -f "$conf" ] && [ -f "$yml" ] && [ -f "$pageRule" ] || fail "the pod's config/nginx.conf, config/server.yml or the page rule was not handed in"
 FRONT=http://127.0.0.1:18443
 # errexit-ok: $yml was read as a file above, so sed cannot fail on it; the guard is for no listen-http in it
 BACK=$(sed -n -E 's/^listen-http: *"?([0-9.]+:[0-9]+)"?.*/\1/p' "$yml")
@@ -65,40 +91,52 @@ trap down EXIT
 # the one this script was written for.
 swap() { # <file> <exact line, a regex after leading blanks> <replacement; '' deletes the line>
   local n; n=$(grep -c -E "^[[:space:]]*$2\$" "$1" || true)
-  [ "$n" = 1 ] || fail "expected exactly one line '$2' in the container's nginx config, found $n"
+  [ "$n" = 1 ] || fail "expected exactly one line '$2' in $(basename "$1") under test, found $n"
   if [ -n "$3" ]; then sed -i -E "s|^([[:space:]]*)$2\$|\\1$3|" "$1"; else sed -i -E "\\|^[[:space:]]*$2\$|d" "$1"; fi
 }
 
-# The cap as the config under test has it: the one size the ntfy server block sets for itself.
+# The cap as the config under test has it: the one size the ntfy server block sets for itself, at its own
+# depth — a location's 15M never matches, being no number of bytes.
 # errexit-ok: $conf was read as a file above, so awk cannot fail on it; the guard is for no cap in it
-cap=$(awk '/server_name ntfy\.manamesh\.org/{f=1} f&&/^\t\tclient_max_body_size [0-9]+;$/{gsub(/[^0-9]/,""); print; exit}' "$conf")
+cap=$(awk '/server_name ntfy\.manamesh\.org;/{f=1} f&&/^    client_max_body_size [0-9]+;$/{gsub(/[^0-9]/,""); print; exit}' "$conf")
 [ -n "$cap" ] || fail "the ntfy server block sets no client_max_body_size in bytes: the rule is not in the config"
-doors=$(awk '/server_name ntfy\.manamesh\.org/{f=1} f&&/^\t\tlocation = /{print $3}' "$conf" | tr '\n' ' ')
+doors=$(awk '/server_name ntfy\.manamesh\.org;/{f=1} f&&/^    location = /{print $3}' "$conf" | tr '\n' ' ')
 say "the config under test: a cap of $cap bytes; page doors: $doors"
 
 up() { # <name> [cap-out|buffering-out] -> ntfy and nginx running, the variant's change made and read back
   local name=$1 variant=${2-} r=$d/$1
   down
-  mkdir -p "$r/state" "$r/tmp"
-  sed -E "s|^(cache-file\|auth-file): *.*/([a-z.]+)\$|\\1: $r/state/\\2|" "$yml" > "$r/server.yml"
+  # Nothing may answer the front before this run's nginx does: a front left over would answer its probes.
+  for _ in $(seq 1 50); do curl -s -o /dev/null -m 1 "$FRONT/" || break; sleep 0.1; done
+  ! curl -s -o /dev/null -m 1 "$FRONT/" || fail "something still answers $FRONT before $name starts — a front left over would answer its probes"
+  mkdir -p "$r/state" "$r/tmp" "$r/conf.d"
+  sed -E "s|^(cache-file\|auth-file): *\"?/var/lib/ntfy/([a-z.]+)\"?\$|\\1: \"$r/state/\\2\"|" "$yml" > "$r/server.yml"
   [ "$(grep -c "$r/state/" "$r/server.yml")" = 2 ] || fail "ntfy's two state files were not both moved"
-  cp "$conf" "$r/nginx.conf"; chmod u+w "$r/nginx.conf"
-  swap "$r/nginx.conf" 'pid /run/nginx/nginx\.pid;' "pid $r/nginx.pid;"
-  swap "$r/nginx.conf" 'error_log stderr;' "error_log $r/nginx-error.log warn;"
-  swap "$r/nginx.conf" 'listen 0\.0\.0\.0:80 default_server ;' 'listen 127.0.0.1:18480 default_server;'
-  swap "$r/nginx.conf" 'listen 0\.0\.0\.0:443 ssl ;' 'listen 127.0.0.1:18443;'
-  swap "$r/nginx.conf" 'listen \[::0\]:443 ssl ;' ''
-  swap "$r/nginx.conf" 'ssl_certificate /etc/tls/fullchain\.pem;' ''
-  swap "$r/nginx.conf" 'ssl_certificate_key /etc/tls/key\.pem;' ''
-  swap "$r/nginx.conf" 'http \{' "http { client_body_temp_path $r/tmp/cb; proxy_temp_path $r/tmp/px; fastcgi_temp_path $r/tmp/fc; uwsgi_temp_path $r/tmp/uw; scgi_temp_path $r/tmp/sc; access_log off;"
+  # The nginx image's main config, its paths moved: what includes the pod's conf.d in the pod.
+  cp "$NR/etc/nginx/nginx.conf" "$r/nginx.conf"; chmod u+w "$r/nginx.conf"
+  swap "$r/nginx.conf" 'error_log +/var/log/nginx/error\.log notice;' "error_log $r/nginx-error.log warn;"
+  swap "$r/nginx.conf" 'pid +/run/nginx\.pid;' "pid $r/nginx.pid;"
+  swap "$r/nginx.conf" 'include +/etc/nginx/mime\.types;' "include $NR/etc/nginx/mime.types;"
+  swap "$r/nginx.conf" 'access_log +/var/log/nginx/access\.log +main;' 'access_log off;'
+  swap "$r/nginx.conf" 'include /etc/nginx/conf\.d/\*\.conf;' "include $r/conf.d/*.conf;"
+  swap "$r/nginx.conf" 'http \{' "http { client_body_temp_path $r/tmp/cb; proxy_temp_path $r/tmp/px; fastcgi_temp_path $r/tmp/fc; uwsgi_temp_path $r/tmp/uw; scgi_temp_path $r/tmp/sc;"
+  # The pod's conf.d, as compose mounts it: its site, and the page rule beside it.
+  cp "$conf" "$r/conf.d/default.conf"; chmod u+w "$r/conf.d/default.conf"
+  cp "$pageRule" "$r/conf.d/page-revalidate.conf"
+  swap "$r/conf.d/default.conf" 'listen 80 default_server;' 'listen 127.0.0.1:18480 default_server;'
+  swap "$r/conf.d/default.conf" 'listen 443 ssl;' 'listen 127.0.0.1:18443;'
+  swap "$r/conf.d/default.conf" 'listen \[::\]:443 ssl;' ''
+  swap "$r/conf.d/default.conf" 'ssl_certificate +/etc/tls/fullchain\.pem;' ''
+  swap "$r/conf.d/default.conf" 'ssl_certificate_key +/etc/tls/key\.pem;' ''
   case "$variant" in
-    cap-out) swap "$r/nginx.conf" "client_max_body_size $cap;" 'client_max_body_size 15M;' ;;
-    buffering-out) swap "$r/nginx.conf" 'proxy_request_buffering on;' '' ;;
+    cap-out) swap "$r/conf.d/default.conf" "client_max_body_size $cap;" 'client_max_body_size 15M;' ;;
+    buffering-out) swap "$r/conf.d/default.conf" 'proxy_request_buffering on;' '' ;;
     '') ;;
     *) fail "no such variant: $variant" ;;
   esac
   "$ntfy" serve -c "$r/server.yml" > "$r/ntfy.log" 2>&1 & NT=$!
-  "$ngx" -p "$r" -c "$r/nginx.conf" -e "$r/nginx-error.log" > "$r/nginx.out" 2>&1 & NG=$!
+  # `daemon off;` is the image's own CMD (`nginx -g 'daemon off;'`): its main config leaves it out.
+  "${NGINX[@]}" -p "$r" -c "$r/nginx.conf" -e "$r/nginx-error.log" -g 'daemon off;' > "$r/nginx.out" 2>&1 & NG=$!
   for _ in $(seq 1 150); do
     curl -fs -o /dev/null -m 2 "$FRONT/v1/health" && return 0
     kill -0 "$NG" 2>/dev/null || { cat "$r/nginx.out" "$r/nginx-error.log"; fail "nginx exited ($name)"; }
@@ -174,7 +212,7 @@ door_of() { # <address> <whose> -> its path, which must be one of the config's p
   local path; path=$(printf '%s' "$1" | sed -n -E 's|^https://ntfy\.manamesh\.org(/[A-Za-z0-9_-]*)?$|\1|p')
   case "$1" in https://ntfy.manamesh.org|https://ntfy.manamesh.org/*) ;; *) fail "$2 publishes to '$1', which is not this ntfy" ;; esac
   [ -n "$path" ] || path=/
-  case " $doors " in *" $path "*) ;; *) fail "$2 publishes pages to $path, which is no page door ($doors): its pages would be answered 413 — add the address to pageDoors in app/ntfy/container.nix" ;; esac
+  case " $doors " in *" $path "*) ;; *) fail "$2 publishes pages to $path, which is no page door ($doors): its pages would be answered 413 — add a 'location = $path' page door to app/ntfy/config/nginx.conf" ;; esac
   printf '%s' "$path"
 }
 press=$(door_of "$pressTopic" "the press (hosts/msa2/press/roster.nix, pages)")
@@ -265,4 +303,4 @@ expect 413 9 shapes-2 "no buffering: 2000 bytes without a length, one piece — 
 down
 
 say
-say "door-test: GREEN — $("$ngx" -v 2>&1 | sed 's/^nginx version: //') in front of $(basename "$(dirname "$(dirname "$ntfy")")" | sed -E 's/^[a-z0-9]{32}-//'): a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the six publishers of pages has a door that takes its page, and both contrasts opened their hole"
+say "door-test: GREEN — $("${NGINX[@]}" -v 2>&1 | sed 's/^nginx version: //') from the nginx image in front of $("$ntfy" --version 2>&1 | head -n 1) from the ntfy image: a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the six publishers of pages has a door that takes its page, and both contrasts opened their hole"

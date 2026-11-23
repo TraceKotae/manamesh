@@ -14,7 +14,6 @@
     ../../app/status/container.nix # EIGHTH lane-1 service: the dashboard's doorman — a pass-through to Gatus on the Pi, no content, no state, no secret; the mold's floor — [[service-shape-migrate-status]]
     ../../app/games/container.nix # NINTH lane-1 service: the games dashboard — a secret that is one nginx include line, rendered inside; the site and the pack served from the store; under the games master switch — [[service-shape-migrate-games]]
     ../../app/hub/container.nix # TENTH lane-1 service: the wall dashboard — the games include-template twice, and the demand contract (the first WRITABLE one) changes hands to the inner nginx uid — [[service-shape-migrate-hub]]
-    ../../app/ntfy/container.nix # TWELFTH lane-1 service: the pager — first package riding the unstable input (version parity), first DynamicUser module unit meeting the pinned-uid rule, first cutover that is an actual chown — [[service-shape-migrate-ntfy]]
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)

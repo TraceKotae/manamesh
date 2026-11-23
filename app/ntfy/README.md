@@ -6,38 +6,42 @@ machines publish pokes and subscribe to them (deploy-poke, the press, CI). Email
 sent by Gatus) is the independent companion channel that survives msa2 being down — ntfy
 is the nicer push for the common case (ADR-0033).
 
-Since 2026-08-31 a **lane-1 nspawn container** (`container.nix`, ADR-0080,
-[[service-shape-migrate-ntfy]]; a docker pod — sidecar + ntfy + nginx — before that): ntfy
-(`services.ntfy-sh`), nginx, the NetBird client and resolved as four ordinary systemd units
-in one netns; no image, no sidecar, no digest. Only nginx is inbound on `wt0:443`; ntfy
-binds `127.0.0.1:2586`, loopback only.
+Since 2026-11-23 a **docker pod** on the image ntfy's maker publishes (`compose.yaml`, ADR-0080's
+2026-11-14 amendment, [[ntfy-docker]]): sidecar + ntfy + nginx in the sidecar's one netns, as
+it was until 2026-08-31; a lane-1 nspawn container in between ([[service-shape-migrate-ntfy]]),
+whose NixOS module the 26.11 release changed under it — on its own image, a release upgrade no
+longer touches the pager. Only nginx is inbound on `wt0:443`; ntfy binds `127.0.0.1:2586`,
+loopback only, as uid 1400.
 
-## Version — parity via the unstable input
+## Version — the official image, moved by the press
 
-`pkgs.ntfy-sh` comes **from `nixpkgs-unstable`** (`fromUnstable` in flake.nix — the
-netbird/claude-code pattern, ADR-0019): the frozen 26.05 release carries 2.26.0 while the
-pod ran v2.27.0, and a stable-sourced cutover would have been a minor *downgrade* of the
-pager against DBs the newer version wrote. From unstable the container landed at **exact
-parity (2.27.0)** and the server now moves at lockfile cadence with the press — as does the
-`ntfy` subscribe CLI on msa2/nas/kopia (deploy-poke, pibuilder-fetch, ci-stats): matched
-client and server, always. `checks.ntfy-invariants` floors the version at 2.27.0, so losing
-the overlay line reds the gate instead of silently downgrading.
+`binwiederhier/ntfy` from Docker Hub, as a recipe (`image.nix`): **2.37.1** at the move, the
+version the container ran from the unstable input — so the cutover changed the runtime and
+nothing else. The press's walker moves it on every run within the version-tag class
+(`v*.*.*`, majors included — `update-guide.md` §Vendor recipes). The `ntfy` subscribe CLI on
+msa2/nas/kopia (deploy-poke, ci-stats) stays on the unstable input (`fromUnstable` in
+flake.nix, ADR-0019): both follow upstream, the server by its tags, the CLI at lockfile
+cadence.
 
-The inner nginx is nixpkgs' **stable branch** (1.30.x) where the pod's `nginx:alpine` tag
-was mainline (1.31.x) — a branch change at the cutover, not a regression; every lane-1
-member makes the same move.
+The pod's nginx is the shared `nginx:alpine` recipe, nginx's mainline, where the container's
+was nixpkgs' stable branch — the branch every pod runs.
 
 ## The mesh identity is load-bearing
 
-The container carries the **same peer `ntfy` and mesh IP `100.94.40.26`** the pod held
-(identity seeded once from the pod's `nb-state` volume at the migration). That is the
-design, not a nicety: the IP is hard-pinned in five files (`hosts/nas/configuration.nix`,
-`hosts/kopia/configuration.nix`, `hosts/nas/pi-watchdog.nix`, `app/kestra/compose.yaml`,
-`app/obsidianai/container.nix` — the task file's table), and every DNS-name consumer keys
-on the peer. If the identity is ever lost, recovery is a fresh enrolment: mint a one-off
-setup key (`netbird/setup-keys.tf`, then taint it), place a `config.json`-less container
-in enrolment via `NB_SETUP_KEY` — and **update all five pinned sites in the same MR** if
-the IP comes back different, or the estate loses alerting from the boxes that need it most.
+The pod carries the **same peer `ntfy` and mesh IP `100.94.40.26`** the container and the
+first pod held: at the move, `ntfy-identity-carry` (`modules/identity-carry.nix`) copied the
+container's `config.json` into the sidecar's `nb-state` volume as `default.json`, before the
+pod's first start, and does nothing at every start since. That is the design, not a nicety:
+the IP is pinned by address in several files — count them,
+`git grep -l '100\.94\.40\.26' -- ':!docs'` — and every DNS-name consumer keys on the peer.
+The pod era's own volume, a copy of the same key from 2026-06-14 in an older form, was
+deleted before the move at Daniel's go, so the carry took the live identity. The container's
+copy stays in its tree, for a revert, until its leftovers' session ([[docker-lane-migration]]
+#7). If the identity is ever lost, recovery is a fresh enrolment: mint a one-off setup key
+(`netbird/setup-keys.tf`, then taint it), hand it to the pod (`netbird.keyFile`) in place of
+`manamesh.identityCarry.ntfy` — the module refuses the two together — and **update every
+pinned site in the same MR** if the IP comes back different, or the estate loses alerting
+from the boxes that need it most.
 
 ## Access — the mesh is the only gate
 
@@ -91,24 +95,26 @@ Push works only while NetBird is up (the server is mesh-only); **email is the ba
 ## The door rule
 
 **A topic that only carries pokes takes at most a poke** ([[poke-topics-fixed-body-row]]; ADR-0008 and
-ADR-0033, amended 2026-10-12). The container's nginx answers **413** to a publish whose body is larger
+ADR-0033, amended 2026-10-12). The pod's nginx answers **413** to a publish whose body is larger
 than 128 bytes, on every address but three, and ntfy never sees it:
 
 | Address | Who publishes there | Takes |
 |---|---|---|
-| `/manamesh-update` | the press — no part writes a page yet; the address is declared in `hosts/msa2/press/roster.nix` (`pages`) for the parts that will | a page — ntfy's own 128K |
-| `/manamesh-alerts` | nas's Pi watchdog, the games reaper, msa2's stranger check (`lan-stranger`, `control/lan`) | a page |
+| `/manamesh-update` | the press — its reporter pages a hold (`hosts/msa2/press/report.py`, A HOLD'S PAGE), at the address its roster declares (`hosts/msa2/press/roster.nix`, `pages`) | a page — ntfy's own 128K |
+| `/manamesh-alerts` | nas's Pi watchdog, the games reaper, msa2's stranger check (`lan-stranger`, `control/lan`) and its doors watch on the network gear (`lan-gear-doors`) | a page |
 | `/` | Gatus, whose alerts are ntfy's JSON with the topic named inside | a page |
 | every other address — the poke topics, and a topic nobody listed | the declared webhooks (13 or 15 bytes), a hand poke (`go`) | 128 bytes |
 
 It is for one mistake. A GitLab webhook made by hand sends the whole event as its body — commit texts,
 file names, authors' addresses, 2 to 15 KB — and with no login every peer that reaches this server
 could read it for twelve hours. Refused, the hook is backed off by GitLab, and nothing of the event is
-kept. The rule is two lists in `container.nix` (`pokeBytes`, `pageDoors`), and its own check runs it:
-`checks.ntfy-door` puts the container's nginx config in front of the container's ntfy and reads every
-answer back from ntfy itself (`tools/door-test.sh` says what it holds).
+kept. The rule is two things in `config/nginx.conf` — the server's `client_max_body_size 128;` and a
+`location = /<address>` for each page door — and its own check runs it: `checks.ntfy-door` puts the
+pod's own nginx (the binary and main config of the image it loads, with the pod's `conf.d`) in front of
+the pod's own ntfy (the image's binary, with `config/server.yml`) and reads every answer back from
+ntfy itself (`tools/door-test.sh` says what it holds and what it cannot see).
 
-- **A new publisher of pages needs its address in `pageDoors` first.** Without it its pages are
+- **A new publisher of pages needs a page door in `config/nginx.conf` first.** Without it its pages are
   answered 413, and the publishers here do not turn anything red for a page that was not taken — the
   press least of all. The check holds the six that exist to the list, each read from where it is
   declared: the press's roster, the watchdog's script, Gatus's config, the reaper's flow, the start
@@ -123,14 +129,16 @@ answer back from ntfy itself (`tools/door-test.sh` says what it holds).
   Neither is a webhook's event — GitLab sends that as the body, and to `/` it lacks a topic and is
   answered 400. Against a peer that means to publish something, no size helps, and the rule is not
   for that (Daniel, 2026-10-12).
-- **Reading a refusal:** `journalctl -M ntfy -u nginx | grep 'too large body'` on msa2 names the
-  client and the address; a hook's own record is its *Recent events* in GitLab.
+- **Reading a refusal:** `docker logs ntfy-nginx 2>&1 | grep 'too large body'` on msa2 names the
+  client and the address (the image sends nginx's error log to docker's); a hook's own record is its
+  *Recent events* in GitLab.
 
 ## Config that must not drift
 
-The retired `config/server.yml` lives on as `services.ntfy-sh.settings` in
-`container.nix`, comments and all. Two values are contracts, pinned by
-`checks.ntfy-invariants` and proven live by `vmTests.…ntfy-state-ownership`:
+`config/server.yml` is what `ntfy serve` reads — the container's settings key for key, back in
+the pod era's file, comments and all. Every setting is pinned by `checks.ntfy-invariants` as
+ntfy reads it, and the door in front of it is run by `checks.ntfy-door`. Two values are
+contracts:
 
 - **`message-size-limit: 128K`** — sized against two measured boundaries (GitLab webhooks
   POST whole payloads and an over-limit 400 feeds the webhook auto-disable; past ~64K the
@@ -138,36 +146,49 @@ The retired `config/server.yml` lives on as `services.ntfy-sh.settings` in
   Since 2026-10-12 no declared webhook sends more than 15 bytes and the door rule above
   keeps a larger body off every poke topic, so the number is what the three page doors
   have; it stays where it was (Daniel: *"the char limit is that high on purpose"*).
-- **attachments OFF** — the pod never set a cache dir; the nixpkgs module *would* default
-  one in (which enables the feature), so the container overrides it to the empty string.
+- **attachments OFF** — `attachment-cache-dir: ""`, said rather than left to ntfy's default:
+  the first pod never had them, and the container declared the same empty value against its
+  module's enabling default.
 
 ## Data & backup
 
 State on msa2 NVMe at `/var/lib/ntfy` (`cache.db` — a **rolling 12h buffer** of
-recently-published messages — plus the empty `user.db`), bind-mounted at the SAME path,
-owner uid **1400** on both sides (pinned in `container.nix` and `hosts/msa2/services.nix`
-tmpfiles — the lockstep rule; the pod ran as root, and the tmpfiles `Z` line re-owned the
-live tree at the cutover switch). Kopia-jobbed since 2026-08-18 (03:24 UTC) — not because
-the buffer is precious, but because the press's backup window stops every service and
-needs a unit that captures ntfy then **restarts it first**, so pages flow for the rest of
-the run (`update-press.py` point 5.3; the press's keep-up list names ntfy in either
-dialect). The nightly slot rides along (seconds, tiny tree).
+recently-published messages — plus `user.db`, which holds ntfy's own anonymous user and no
+other), bound into the app at the SAME path, owned by uid **1400**, which the app runs as
+(compose's `user:` and `hosts/msa2/services.nix` tmpfiles — the lockstep rule; the first pod
+ran as root, and the tmpfiles `Z` line re-owned the live tree at the 2026-08-31 switch).
+Kopia-jobbed since 2026-08-18 (03:24 UTC) — not because the buffer is precious, but because
+the press's backup window stops every service and needs a unit that captures ntfy then
+**restarts it first**, so pages flow for the rest of the run (the press's keep-up list,
+`manamesh.stopPods.keepUp` in `hosts/msa2/configuration.nix`, resolves ntfy to its unit in
+whichever shape it runs). The nightly slot rides along (seconds, tiny tree).
 
 ## Signal
 
 `services_ntfy` on Gatus probes `https://ntfy.manamesh.org/v1/health` through the front
 door every 2 min (`[BODY].healthy == true`), alerting via email — the channel that does
-not depend on this service. The lane-1 inner-unit sweep adds what the pod never had: a
-failed inner `ntfy-sh`, `nginx` or `netbird-ntfy` reds `hosts_msa2` as
-`ntfy-inner-N-failed`.
+not depend on this service. Inside msa2, docker's health check on `ntfy-app` (compose's,
+ntfy's own `/v1/health`) turns a hung pager into `ntfy-app-unhealthy` on `hosts_msa2`, and a
+container that keeps dying at start into `ntfy-app-restarting` (or the sidecar's or nginx's)
+— `hosts/msa2/container-health-check.nix`. That took over from the container's inner-unit
+sweep (`ntfy-inner-N-failed`) at the move; a pod that fails to start fails its unit, which
+`hosts_msa2` counts.
 
 ## Ops, from msa2
 
 ```
-systemctl -M ntfy list-units --state=failed   # what hosts_msa2's sweep reads
-journalctl -M ntfy -u ntfy-sh -n 20           # the pager's own log
-systemctl -M ntfy reload nginx                # what the cert path unit runs
+docker ps --filter name=ntfy-                 # the three containers, the app's health in its status
+docker logs --tail 20 ntfy-app                # the pager's own log
+docker exec ntfy-nginx nginx -s reload        # what the cert path unit runs
+systemctl status manamesh-pod-ntfy            # the pod's unit; ntfy-identity-carry runs before it
 ```
+
+## The way back
+
+A revert of the move brings the lane-1 container back on its own identity, which stays in
+its tree (`/var/lib/nixos-containers/ntfy`), and on the same `/var/lib/ntfy`: the pod changed
+neither. Its removal waits for Daniel's go, in the containers' leftovers session
+([[docker-lane-migration]] #7).
 
 <!-- graph:begin -->
 ## Estate graph

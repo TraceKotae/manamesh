@@ -146,8 +146,8 @@ Jellyfin user account each. The playback device must run NetBird.
 ## Secrets
 
 **None.** The sidecar runs on the mesh identity the lane-1 container held, carried into its
-`nb-state` volume at the move by `jellyfin-identity-carry` (`hosts/msa2/services.nix`,
-`identity-carry.sh`), which runs before every start and does nothing once the volume holds it;
+`nb-state` volume at the move by `jellyfin-identity-carry` (`modules/identity-carry.nix`,
+`identity-carry/identity-carry.sh`), which runs before every start and does nothing once the volume holds it;
 the unit sets `NB_SETUP_KEY` to a placeholder no key ever had, so a sidecar on an empty volume
 enrols nobody. The identity lives in the docker volume `manamesh-jellyfin_nb-state`
 (`default.json`); the container's copy stays at

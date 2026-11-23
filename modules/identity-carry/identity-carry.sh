@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
-# app/jellyfin/identity-carry.sh — the lane-1 container's NetBird identity, carried into the pod's
-# state volume before the pod's first start ([[jellyfin-docker]]; the reverse of the 2026-08-31 seed).
-# `jellyfin-identity-carry` (hosts/msa2/services.nix) runs it before every start of
-# manamesh-pod-jellyfin; after the first, it finds the identity in place and does nothing.
+# modules/identity-carry/identity-carry.sh — a lane-1 container's NetBird identity, carried into its
+# pod's state volume before the pod's first start ([[docker-lane-migration]]; the reverse of the seeds
+# of August). Written for Jellyfin's move ([[jellyfin-docker]], 2026-11-22) and shared since ntfy's
+# ([[ntfy-docker]]): `<pod>-identity-carry`, which modules/identity-carry.nix declares for each pod in
+# `manamesh.identityCarry`, runs it before every start of manamesh-pod-<pod>; after the first, it finds
+# the identity in place and does nothing.
 #
 #   identity-carry.sh <identity file> <volume> <compose project> <volume key> <container unit>
 #
 # Without it the sidecar would start on an empty volume with the placeholder setup key and be nobody:
-# no peer, no address, three grants and an A-record pointing at a peer that is gone. One identity
-# file, NetBird 0.82.0 on both sides: the container's `config.json` is the sidecar's `default.json`
-# (wallbee's carry of 2026-11-12, [[watchtower-on-beelink]]). The source is copied, never moved, so a
-# revert to the container finds it where it was.
+# no peer, no address, its grants and an A-record pointing at a peer that is gone. One identity file,
+# NetBird 0.82.0 on both sides: the container's `config.json` is the sidecar's `default.json` (wallbee's
+# carry of 2026-11-12, [[watchtower-on-beelink]]). The source is copied, never moved, so a revert to the
+# container finds it where it was.
+#
+# A volume left from a pod era before the container holds an identity already, so this would leave it
+# be and the sidecar would start on that older file: such a volume goes before the move (ntfy's, of
+# 2026-06-14, deleted at Daniel's go on 2026-11-23 after its key was read equal to the container's).
 #
 # Three ways out, each printed: the volume holds an identity (nothing to do); the identity is carried
 # and read back equal; or a refusal — the container is not certainly stopped (the identity cannot run

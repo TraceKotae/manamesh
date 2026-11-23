@@ -1,0 +1,54 @@
+# app/ntfy server config (ADR-0033) — the file `ntfy serve` reads in the pod (compose.yaml mounts it at
+# /etc/ntfy/server.yml). The lane-1 container's settings, key for key (the module's rendered server.yml,
+# read on msa2 2026-11-23), back in the pod era's file. Contracts pinned by checks.ntfy-invariants, and the
+# door in front of them run by checks.ntfy-door.
+
+# Public identity (behind the TLS-terminating nginx — ADR-0006/0012).
+base-url: "https://ntfy.manamesh.org"
+
+# Loopback inside the shared netns; nginx (same netns) proxies wt0:443 -> here. NOT :80 — nginx owns :80
+# (redirect) and :443. config/nginx.conf's upstream must match it forever.
+listen-http: "127.0.0.1:2586"
+
+# Trust the pod's nginx for X-Forwarded-* (real client IP, rate-limit attribution).
+behind-proxy: true
+
+# Durable state on NVMe (bind-mounted /var/lib/ntfy, owned 1400 like the app). The cache is a rolling buffer
+# of recently-published messages (delivery retry, brief history) — kopia-jobbed since 2026-08-18 for the
+# press's stop -> backup -> start-first window, not because it is precious (README.md, «Data & backup»).
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "12h"
+
+# No per-topic auth: the mesh (acc_ntfy + the two srv grants) is the boundary, so unauthenticated reach == a
+# trusted peer (ADR-0004/0013). The auth db exists only so a per-user tightening is a later, purely additive
+# change.
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "read-write"
+
+# Attachments OFF, said rather than left to ntfy's default: the pod never had them and the container
+# declared this same empty value (its module would have defaulted a directory in, which enables them).
+attachment-cache-dir: ""
+
+# No iOS upstream relay: the phone subscribes on Android, straight from this server. Omitting
+# upstream-base-url keeps push fully on the estate (no topic hashes leave to ntfy.sh). Add it only if an
+# iOS subscriber ever needs it, deliberately.
+
+# ⭐ 128K, not the 4K default — sized against two MEASURED boundaries, not headroom for its own sake (32K
+# 2026-08-09 deploy-event-poke; 128K 2026-08-12 hub-ci-poke). GitLab webhooks POST their whole JSON payload
+# as the message body, and ntfy rejects an over-limit body with HTTP 400 BEFORE it decides what the message
+# is (verified: 4000B -> 200, 4200B -> 400, and a `?message=` override does NOT exempt the body). The
+# failure ASYMMETRY set the number:
+#   * a server-side 400 feeds GitLab's webhook AUTO-DISABLE — the silent fall-back-to-timer degradation the
+#     pokes exist to remove — so the cap sat far above any real payload (a one-commit push measured 3171 B;
+#     a pipeline event on a ~10-job gate ~25K worst-realistic, ~5x margin);
+#   * past ~64K a message cannot reach an exec-style subscriber anyway (measured LIVE 2026-08-12: 50K
+#     delivered and exec'd, 70K and 100K published 200 but the ntfy CLI dropped them silently — its stream
+#     scanner's buffer, in front of the kernel's 128KiB-per-env-string exec cap). That failure is
+#     CLIENT-side only — the message still publishes, the hook stays healthy, one poke is lost, the
+#     fallback timer covers.
+# Since 2026-10-12 the reasoning above is history for the poke topics: no declared webhook sends more than
+# 15 bytes, and the door rule (config/nginx.conf) answers a larger body there before ntfy sees it. The
+# number stays (Daniel: "the char limit is that high on purpose") and is what the three page doors have.
+message-size-limit: "128K"
+
+log-level: "info"
