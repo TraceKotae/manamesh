@@ -787,7 +787,9 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
 **Part 3 has no Gatus row**, as part 2 has none (Daniel, 2026-08-18; ADR-0102 left it so for
 both). What says how a run ended is its journal, its record and the wall: the band draws any
 ending but `live` red for three minutes — every run, while the part is built as far as its
-stop — and a unit that failed, its stop step included, pages through `hosts_msa2`.
+stop — and a unit that failed, its stop step included, pages through `hosts_msa2`, and keeps
+it red until a hand clears it, once it has read the record — `systemctl reset-failed
+manamesh-press-live` — or the next run ends clean: part 3 has no lift of its own yet.
 
 ### What part 3's start is refused for
 
@@ -3895,3 +3897,36 @@ day. Every number below was read on the GitLabs, the hub's feed and the boxes' o
 - **Not seen**: whether the update tile shows `part 2 · waiting for manamesh's gate` whole at
   the wall's width; a red gate or a clock out on the real repos (fired on the drill projects);
   a real repo whose GitLab makes no pipeline within the minute.
+
+## Proven on msa2 (2026-11-23): part 3's start and its stop
+
+[[press-stops-the-services]], [[pi-consolidation]] #53, read on msa2 after !1825 (`1e81e938`,
+applied by 17:46:51Z) with the estate in sync and nothing staged, by two runs by hand, each
+started over one ssh session that waited on msa2 itself — the second killed under the stop, on
+Daniel's D5 (*"pages and downtime are not an issue. we can go with B."*). Before either, part 3's
+answer on msa2 and, once the reporter had written the entry anew (17:47:09Z), the hub's row 3:
+`no update is staged — part 2 stages one`.
+
+| | Run `20261123T174730Z`, by hand | Run `20261123T175121Z`, killed under the stop |
+|---|---|---|
+| started | 17:47:30Z, `systemctl start --wait manamesh-press-live` | 17:51:21Z, `--no-block`; SIGKILL to the unit's cgroup at 17:51:23.5Z, its stop 1 of 29 in |
+| the stop, by its own receipt | 29 of 29 stopped in 40.3 s; 4 already down — factorio, both Foundry worlds, minecraft; none left running, failed, unread or forced; hub and ntfy active, by the receipt and by the run's own read | went on without its client: 29 of 29 in 16.3 s, green |
+| the band, from the hub's feed | `stop` counted 1, 26, 28 of 29, then `29 stopped`, 41 s; `not live` at 17:48:11Z | `died` at once — the feed's own rule — and `ended without a word` on `stop` |
+| the stop step | 29 of 29 active again in 17 s, 17:48:29Z; the unit clean | waited 15 s for the stop, then 29 of 29 active again, 28 s in all, 17:51:51Z; recorded the run `died` — `killed by SIGKILL — signal; found by its unit's stop step`; the unit `failed`, `Result=signal` |
+| msa2's service units | 31 active before and after, the same 31 | the same |
+| Gatus | `services_gitlab` and `services_obsidianai` each missed one probe and were green on the next, by 17:50:48Z and 17:51:08Z: one short of ntfy's two. Nothing paged | `services_gitlab` missed one probe, green on the next; `hosts_msa2` red at its 17:54:42Z push, `1-failed-units` — the killed run's unit — one page by ntfy at priority 4, resolved at its 17:59:58Z push after `systemctl reset-failed manamesh-press-live` by hand at 17:54:51Z |
+
+- **The wall's own screen**, read off wallbee's kiosk session at 17:55:39Z, the menu opened with
+  one tap and closed by itself: row 3, *go live*, `no update is staged — part 2 stages one`,
+  `last ran today 18:51 · died` — the wall's clock is Berlin's — and `not now`.
+- **Measured on the way:** the stop took 40.3 s in the first run and 16.3 s in the second, the
+  spread GitLab's own stop is known for (`docs/runbook-reboot-round.md`); the services were off
+  about a minute from the first unit's stop to the last one's start, and GitLab served again
+  about two minutes after its start. While the services come back the wall shows their reds
+  plainly: the run has ended, and no station of it is running to explain them.
+- **A unit that failed keeps `hosts_msa2` red** — a stop, a crash, a death or a stop step that
+  failed — until a hand clears it, once it has read the record (`systemctl reset-failed
+  manamesh-press-live`), or the next run of part 3 ends clean: part 3 has no lift of its own yet.
+- **Not seen on msa2:** a stop that went wrong, a stop step that failed, a crash, a run that
+  carried a staged update — each fired in the suite alone; the band on the wall's own screen
+  while a run of part 3 was in flight, read off the hub's feed instead.

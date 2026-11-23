@@ -2644,3 +2644,12 @@ What the build settled, the agent's:
   2 has none.
 
 Nothing else of the part is built: its snapshots are #54.
+
+Proven the same day (the press README, «Proven on msa2 (2026-11-23): part 3's start and its
+stop»), after !1825 (`1e81e938`): a run by hand stopped 29 of msa2's services in 40.3 s, four
+on-demand ones already down, the hub and ntfy up, ended `not live`, and its stop step had all
+29 active again 17 s later — nothing paged; a second run, killed with SIGKILL when its stop had
+stopped one unit, left the stop to finish by itself in 16.3 s, and its stop step waited 15 s for it, had
+all 29 active again 28 s after the kill and recorded the run `died`. The killed run's failed
+unit paged once through `hosts_msa2`, resolved after a reset by hand. The wall's own screen
+read row 3 as `no update is staged — part 2 stages one`.
