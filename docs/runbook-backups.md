@@ -70,6 +70,16 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
   amendment). Armed by `manamesh.backups.enable` (msa2). **No `Persistent`** — a missed night
   waits for the next window, never fires midday. Slots deliberately avoid ~04:00 UTC (see the
   WAN-blip gotcha below).
+- **The press's part 3 starts the same units** before it reboots anything (ADR-0102 decision 8;
+  [[press-takes-its-snapshots]]; `hosts/msa2/press/README.md`, «A run of part 3»). It first
+  asks the repo the jobs' own pre-flight question and stops nothing when it gets no answer; then
+  it stops every service through `manamesh-stop-pods`, so each job finds its service down,
+  snapshots it cold and starts nothing — ntfy's, which the stop keeps up, stops and restarts the
+  pager itself and goes first and alone; the others start 20 s apart. **The forge's job is not
+  taken by part 3**: forgebee's own reboot unit takes that snapshot in its own turn. A job whose
+  start does not return 0, or whose stamp is not newer than its start, stops the press before any
+  reboot; the job's unit stays failed and pages through `hosts_msa2`, and `backups_nightly` reds at
+  07:10. The nightly timers stay until [[press-takes-the-backups]] switches them off.
 - **nas side** (`hosts/nas/backups.nix`): msa2 stops the pod, then triggers
   `kopia-backup-nas-<svc>.service` over SSH. The trigger is least-privilege: a
   `kopiatrigger` user whose key forces one dispatch script (allowlist + scoped sudo —

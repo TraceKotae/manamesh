@@ -18,6 +18,13 @@
 # UNITS exist regardless of the toggle so the initial population / restore drills run by
 # hand; the toggle only ARMS the schedule.
 #
+# The press's part 3 starts these units too, after its stop has switched every service off
+# (hosts/msa2/press.nix, press/live.py; [[press-takes-its-snapshots]]): each then finds its
+# service down, snapshots it cold and starts nothing — the restore-prior-state rule below is
+# what makes that true — but ntfy's, which the stop keeps up, so its job stops and restarts the
+# pager itself. Part 3 judges a job by its start's exit and by its stamp, so both stay the
+# whole job's word.
+#
 # The nas side is driven over SSH: a dedicated key (sops) authenticates to a forced
 # command on the NAS (hosts/nas/backups.nix) that runs exactly that service's nas
 # snapshot unit with `--wait` (blocks + propagates failure). nas IP + host key pinned

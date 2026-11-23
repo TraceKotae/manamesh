@@ -46,11 +46,12 @@
 # (press/feed.py, PART 2'S ANSWER). A hand's start is not held to that.
 #
 # `manamesh-press-live.service` is part 3 as far as it is built (press/live.py; ADR-0102's
-# amendment of 2026-11-23): started by hand, it stops msa2's services through the estate's one
-# stop (modules/stop-pods.nix), judges the stop's own receipt, and ends there; its stop step
-# starts the services again, however the run ended. It walks every station that is built, and
-# the wall starts it only once all are and an update is staged (press/feed.py, PART 3'S
-# ANSWER).
+# amendments of 2026-11-23): started by hand, it asks the backup box, stops msa2's services
+# through the estate's one stop (modules/stop-pods.nix), judges the stop's own receipt, takes
+# every snapshot the nightly jobs take but the forge's — by those jobs' own units — and ends
+# there; its stop step starts the services again once no snapshot runs, however the run
+# ended. It walks every station that is built, and the wall starts it only once all are and an
+# update is staged (press/feed.py, PART 3'S ANSWER).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -291,6 +292,33 @@ let
   liveStartWaitS = 30 + lib.foldl' lib.max 0 (map
     (u: spanS u (config.systemd.services.${lib.removeSuffix ".service" u}.serviceConfig.TimeoutStartSec or 90))
     config.manamesh.stopPods.units);
+
+  # PART 3'S SNAPSHOTS (press/live.py, THE SNAPSHOTS): the backup jobs' one table
+  # (modules/backup-jobs.nix), read here once. A job that lives on forgebee is left to that
+  # box's own turn, whose reboot unit stops the forge and takes its snapshot right before the
+  # box goes down (ADR-0102, decisions 5 and 6; [[forgebee-in-the-press]]); part 3 takes every
+  # other — a job whose service the stop keeps up first and alone, since it stops and starts
+  # that service itself (ntfy's, the pager), and the rest side by side. The units are
+  # hosts/msa2/backups.nix's, spelled once here and held by an assertion below to what this box
+  # declares; the stamps' folder is theirs, read off them.
+  backupJobs = config.manamesh.backups.jobs;
+  backupLeft = lib.attrNames (lib.filterAttrs (_: job: job.forgebeePaths != [ ]) backupJobs);
+  backupTaken = lib.attrNames (lib.filterAttrs (_: job: job.forgebeePaths == [ ]) backupJobs);
+  backupFirst = lib.filter (svc: lib.elem svc config.manamesh.stopPods.keepUp) backupTaken;
+  backupRest = lib.filter (svc: !(lib.elem svc config.manamesh.stopPods.keepUp)) backupTaken;
+  backupUnitOf = svc: "kopia-backup-${svc}";
+  backupStamps = lib.unique (map
+    (svc: config.systemd.services.${backupUnitOf svc}.serviceConfig.StateDirectory or null)
+    backupTaken);
+  # Three numbers no unit declares. The spacing is Daniel's for the old press's 5.4 —
+  # 2026-08-22, "overlap fine", one minute down to 20 s — kept for part 3 (D2 of #54); the bound
+  # is the old press's on all of its backups, 90 minutes (update-press.py, BACKUP_MAX_S), a
+  # backstop for a job that hangs: last night's jobs took 1 to 46 s each (msa2's journal,
+  # 2026-11-23); and the patience with the backup box is the jobs' own pre-flight, 24 asks ten
+  # seconds apart (hosts/msa2/backups.nix), which part 3 asks before it stops anything (D1).
+  backupSpacingS = 20;
+  backupBoundS = 90 * 60;
+  backupAskS = 240;
 
   # THE LIFT, by its name on root's PATH (`manamesh-press`, below): what a hold in the
   # press's entry says lifts it, and what the wall prints (the design sitting's stills,
@@ -542,8 +570,9 @@ let
         --add-flags $out/lib/press/stage.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
         --prefix PATH : ${lib.makeBinPath pressTools}
-      # Part 3 is handed the estate's one stop as this box declares it, and its own unit's name
-      # (`liveStopWaitS`, above, says the rest; press/live.py, WHAT IT IS HANDED).
+      # Part 3 is handed the estate's one stop as this box declares it, its own unit's name, and
+      # the backup jobs it takes (`liveStopWaitS` and `backupJobs`, above, say the rest;
+      # press/live.py, WHAT IT IS HANDED).
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-live \
         --add-flags $out/lib/press/live.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
@@ -553,6 +582,15 @@ let
         --set PRESS_STOP_BOUND_S ${toString liveStopWaitS} \
         --set PRESS_START_BOUND_S ${toString liveStartWaitS} \
         --set PRESS_LIVE_UNIT ${liveUnit} \
+        --set PRESS_BACKUP_FIRST ${lib.escapeShellArg (lib.concatStringsSep " " backupFirst)} \
+        --set PRESS_BACKUP_REST ${lib.escapeShellArg (lib.concatStringsSep " " backupRest)} \
+        --set PRESS_BACKUP_LEFT ${lib.escapeShellArg (lib.concatStringsSep " " backupLeft)} \
+        --set PRESS_BACKUP_UNIT ${lib.escapeShellArg "${backupUnitOf "%s"}.service"} \
+        --set PRESS_BACKUP_STAMPS ${lib.escapeShellArg "/var/lib/${toString (lib.head backupStamps)}"} \
+        --set PRESS_BACKUP_SPACING_S ${toString backupSpacingS} \
+        --set PRESS_BACKUP_BOUND_S ${toString backupBoundS} \
+        --set PRESS_BACKUP_ASK_S ${toString backupAskS} \
+        --set PRESS_KOPIA ${config.manamesh.kopiaClient.package}/bin/kopia-mesh \
         --prefix PATH : ${lib.makeBinPath [ config.systemd.package ]}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
@@ -738,6 +776,20 @@ in
           `reporterPoke` as the first line of its ExecStopPost, so that a hold it leaves is
           paged at once and the wall is told how it ended (press/report.py, A HOLD'S PAGE),
           even where a later line of its stop step fails.
+        '';
+      }
+      {
+        # Part 3 starts the backup jobs by the name spelled once above (`backupUnitOf`): a job
+        # this box declares no unit for would be a start refused mid-press with the services
+        # down. And each job writes its stamp into the one folder part 3 reads it from.
+        assertion = backupTaken != [ ]
+          && lib.all (svc: config.systemd.services ? ${backupUnitOf svc}) backupTaken
+          && lib.length backupStamps == 1 && lib.head backupStamps != null;
+        message = ''
+          hosts/msa2/press.nix: part 3 takes the backup jobs ${toString backupTaken}, and this
+          box does not declare a unit `kopia-backup-<job>` for each, all writing their stamps
+          into one StateDirectory (found: ${toString backupStamps}). hosts/msa2/backups.nix makes
+          the units from the one table, modules/backup-jobs.nix; the two have parted.
         '';
       }
       {
@@ -956,28 +1008,31 @@ in
     };
 
     # Part 3, as far as it is built (press/live.py; `stop` since 2026-11-23, [[pi-consolidation]]
-    # #53). No timer starts it, and the wall does not until it is built whole and an update is
-    # staged (`partUnits` above); a hand does: `systemctl start manamesh-press-live`. A run
-    # stops msa2's services through the estate's one stop and ends there; its STOP STEP starts
-    # them again however the run ended (Daniel, 2026-11-23, D3 of #53). The order of the two
-    # lines is the point — measured on systemd 260.5 the same day: a failing ExecStopPost line
+    # #53, and `backup` since #54). No timer starts it, and the wall does not until it is built
+    # whole and an update is staged (`partUnits` above); a hand does: `systemctl start
+    # manamesh-press-live`. A run asks the backup box, stops msa2's services through the
+    # estate's one stop, takes the snapshots and ends there; its STOP STEP starts them again
+    # however the run ended (Daniel, 2026-11-23, D3 of #53), once no snapshot job runs (D4 of
+    # #54). The order of the two lines is the point — measured on systemd 260.5 on 2026-11-23: a
+    # failing ExecStopPost line
     # fails the unit and skips every line after it, and a killed run's stop step still runs,
     # told SERVICE_RESULT=signal. So the reporter's poke comes first, and hears of every
     # ending; the start-back comes last with no `-`, so that a service that did not come back
-    # fails the unit and reds hosts_msa2. Its waits are the stop's and the units' own
-    # (`liveStopWaitS`, above): the run's start timeout is the stop's wait and a minute for the
-    # writes; its stop timeout bounds the start-back too — which may first wait for a stop the
-    # run left going, then for the starts.
+    # fails the unit and reds hosts_msa2. Its waits are the stop's, the units' own and the
+    # snapshots' (`liveStopWaitS` and `backupBoundS`, above): the run's start timeout is the
+    # backup box's patience and one more asking, the stop's wait, the snapshots' bound and a
+    # minute for the writes; its stop timeout bounds the start-back too — which may first wait
+    # for a stop the run left going, then for the snapshot jobs, then for the starts.
     systemd.services.manamesh-press-live = {
-      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop; its stop step starts them again (ADR-0102)";
+      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop and take the snapshots; its stop step starts them again (ADR-0102)";
       # A landing that changes this unit must not end a run under way (part 1's rule).
       restartIfChanged = false;
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-live --roster ${rosterFile}";
         StateDirectory = stateName;
-        TimeoutStartSec = "${toString (liveStopWaitS + 60)}s";
-        TimeoutStopSec = "${toString (liveStopWaitS + liveStartWaitS + 60)}s";
+        TimeoutStartSec = "${toString (backupAskS + 120 + liveStopWaitS + backupBoundS + 60)}s";
+        TimeoutStopSec = "${toString (liveStopWaitS + backupBoundS + liveStartWaitS + 60)}s";
         ExecStopPost = [
           reporterPoke
           "${press-prepare}/bin/press-live --roster ${rosterFile} --start-back"

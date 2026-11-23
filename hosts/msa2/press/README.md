@@ -686,20 +686,23 @@ roster's `through` is not `stage` («How far a run walks»):
     systemctl start manamesh-press-live          # on msa2, as root; waits for the run and its stop step
     journalctl -u manamesh-press-live -f         # what it is doing — the run, then its stop step
     jq . /run/manamesh-stop-pods.json            # the stop's own receipt, as it goes and after
+    journalctl -u 'kopia-backup-*' -b            # each snapshot job, in its own words
 
 Part 3 takes a staged update live: msa2's services stop, the snapshots are taken, every box
 reboots in the roster's order and `main` opens ([`live.py`](live.py); ADR-0102's amendments
 of 2026-11-22 and 2026-11-23). It is built along its walk, a session a station, and **is built
-as far as its first station, `stop`**, since 2026-11-23 ([[press-stops-the-services]]). No
-timer starts it, and the wall does not until it is built whole («What part 3's start is
-refused for», below); a hand does.
+as far as its second station, `backup`**: the stop since 2026-11-23
+([[press-stops-the-services]]), the snapshots since the same evening
+([[press-takes-its-snapshots]]). No timer starts it, and the wall does not until it is built
+whole («What part 3's start is refused for», below); a hand does.
 
 **A run walks every station that is built, and ends there** (Daniel, 2026-11-23: no knob
-says where a run stops). Today that is the stop alone: a run stops msa2's services and ends,
-and its unit's stop step starts them again. `feed.py` holds how far the part is built
-(`LIVE_BUILT`), and the program refuses a start that would walk a station it has no code
-for. Each later build session is proven by the first run after its landing, ending at its
-own station.
+says where a run stops). Today that is the stop and the snapshots: a run asks the backup box,
+stops msa2's services, takes every snapshot the nightly jobs take but the forge's, and ends;
+its unit's stop step starts the services again once no snapshot runs. `feed.py` holds how far
+the part is built (`LIVE_BUILT`), and the program refuses a start that would walk a station it
+has no code for. Each later build session is proven by the first run after its landing,
+ending at its own station.
 
 **It needs no update staged** (Daniel, 2026-11-22, D2 of [[pi-consolidation]] #52). With
 nothing staged a run by hand walks all the same — each box, once the reboots are built, onto
@@ -710,7 +713,14 @@ is a plain one, not a template like part 2's.
 A run:
 
 1. **is refused at its start, or starts** («What part 3's start is refused for», below);
-2. **stops msa2's services through the estate's one stop**, `manamesh-stop-pods`
+2. **asks the backup box whether it answers** — the jobs' own pre-flight question,
+   `kopia-mesh repository status`, as patient as theirs: four minutes, asked again every ten
+   seconds — and **ends with nothing stopped when it does not** (Daniel, 2026-11-23, D1 of
+   [[pi-consolidation]] #54). A nightly job asks with its service still up; part 3 takes its
+   snapshots with the services down already, so a box that cannot take them would cost an
+   outage for nothing. The stop's station says `asking the backup box` meanwhile, and
+   `backup box silent` when it gave up;
+3. **stops msa2's services through the estate's one stop**, `manamesh-stop-pods`
    ([`modules/stop-pods.nix`](../../../modules/stop-pods.nix)), which keeps the hub and the
    pager up: it starts the stop with `systemctl start --wait`, counts it on the band from the
    stop's progress file, and judges it from that file — its receipt — once the stop has
@@ -723,8 +733,31 @@ A run:
    and so is a stop that has not ended within its bound, the stop unit's own start timeout and
    thirty seconds (`liveStopWaitS` in [`../press.nix`](../press.nix)): that stop goes on in
    systemd, and what it did is not known;
-3. **writes its record** after every step, and its walk to the wall as the other parts do;
-4. **ends** `not live`, its unit clean: as far as the part is built.
+4. **takes the snapshots**, by the estate's nightly backup jobs as they are
+   ([`../backups.nix`](../backups.nix), from the one table,
+   [`modules/backup-jobs.nix`](../../../modules/backup-jobs.nix)). Each snapshots its
+   service's sources and starts again only what was running when it began, so after the stop
+   it takes them cold and starts nothing; ntfy's, whose service the stop keeps up, stops and
+   starts the pager itself, and goes first and alone (`ntfy's own window` on the band), so
+   pages flow for the rest. The others start one every 20 s (Daniel's number for the old
+   press, 2026-08-22, kept by D2 of #54) and run side by side; the station waits for every
+   one, up to 90 minutes from its start, the old press's bound. **The forge's job is not
+   taken**: forgebee's own reboot unit takes the forge's snapshot right before that box goes
+   down (ADR-0102, decisions 5 and 6; [[forgebee-in-the-press]]) — until it is built, a run
+   of part 3 takes no snapshot of the forge, and the nightly one still does. A job is taken
+   when its start, `systemctl start --wait`, returns 0 — it returns when the job has ended,
+   the night's own included where it was running already — and its stamp, which the job
+   writes only when every source of it went through, is newer than that start. Then the
+   station reads from the other side: every unit of the stop's list is still down — one a job
+   or a hand brought back would run through the reboots — and each unit the stop keeps up is
+   up. It then says `<n> taken`. Anything else is bad by name — `1 failed: craig`, `1
+   unstamped: gitlab`, `no end in 5400 s: nextcloud`, `1 came back: gitlab`, `1 kept up, down:
+   ntfy` — and **a failed backup is a red light for the press** (Daniel, 2026-11-23, D3 of
+   #54): the run ends there, before any reboot. The job's own unit stays failed, which reds
+   hosts_msa2 and pages, and `backups_nightly` at 07:10 UTC; a job still running at the
+   bound goes on in systemd;
+5. **writes its record** after every step, and its walk to the wall as the other parts do;
+6. **ends** `not live`, its unit clean: as far as the part is built.
 
 **Its unit's stop step starts the services again** (Daniel, 2026-11-23, D3 of #53) — not a
 line at the program's end. The unit's ExecStopPost, `press-live --start-back`, runs however
@@ -732,17 +765,27 @@ the unit ends: a run that ended well, was stopped, crashed or was killed. It sta
 the units the receipt says the stop set out to stop — the runbook's `systemctl start` on
 whatever was up — so a game pod or a Foundry world that was down before stays down. It waits
 first for a stop that is still going (a run stopped or killed under it), up to the stop's
-bound; then it starts the units, reads each back, and writes what it did into the run's
-record and sentence: `· started again: <n> of <n> back in <s> s`. Its order with the
-reporter's poke is the point — measured on msa2's systemd 260.5, 2026-11-23, a failing
-ExecStopPost line fails the unit and skips every line after it — so the poke comes first and
-the start-back last, without a `-`:
+bound; then **for every snapshot job that still runs or waits to start** — one a run left in
+its snapshots, or the night's own — up to the snapshots' bound, so that no snapshot reads a
+service while it starts (Daniel, 2026-11-23, D4 of #54: it waits, it does not cut them
+short); a start queued and not yet begun counts as running (`Job=` in `systemctl show`).
+Then it starts the units, reads each back, and writes what it did into the run's record and
+sentence: `· started again: <n> of <n> back in <s> s`. Its order with the reporter's poke is
+the point — measured on msa2's systemd 260.5, 2026-11-23, a failing ExecStopPost line fails
+the unit and skips every line after it — so the poke comes first and the start-back last,
+without a `-`:
 
 - **A unit that does not come back, a receipt it cannot read, or a record it cannot read
   fails the unit**, which reds hosts_msa2 and pages, with the units named in the journal and,
   where it could write, in the record. It never guesses what was stopped: with no receipt to
   read it starts nothing, and says that a hand starts what the stop stopped
   (`journalctl -u manamesh-stop-pods`).
+- **A snapshot still running at the bound, or one it cannot ask about, fails the unit too**,
+  and it starts nothing: the services stay down, the jobs are named, and a hand starts what
+  the stop stopped once they have ended (`· not started again: 1 snapshot job still running
+  5400 s on, the snapshots' bound: kopia-backup-nextcloud.service`). A nas-side snapshot is
+  waited for through its job on msa2, whose client holds the forced command until nas's own
+  unit ends.
 - **It starts nothing** for a run that never reached its stop, or whose stop did not run; for
   a run whose services it started already; while a run of part 3 is in flight — a hand that
   types it then is told so; and while the box goes down, whose boot starts every service
@@ -766,6 +809,8 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
     jq '{id, outcome, why, built, update, detail}' "$(ls | tail -1)"/record.json   # the newest run
     jq '.stop | {began, ended, took_s, exit, ok, reason, keep_up}' <run>/record.json
     jq '.stop.receipt | {total, stopped, already_down, absent, survivors, failed, unread, forced, keep_up_down, wall_s}' <run>/record.json
+    jq '.backup | {box, began, ended, took_s, left, after, ok, reason}' <run>/record.json
+    jq '.backup.jobs | map_values({ok, exit, took_s, stamp, reason})' <run>/record.json
     jq '.start_back' <run>/record.json                                          # what its stop step started again
 
 | In the record | What it holds |
@@ -773,12 +818,13 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
 | `built` | the last station the run walked: how far the part was built |
 | `update` | the update it carried — `run`, the run that prepared it; `staged`, when; `by`, the run of part 2 that staged it; `prepared`, when part 1 made it — or `null`, for a run by hand with nothing staged |
 | `stop` | the station: `began`, `ended`, `took_s`; `exit`, the stop client's exit — advisory, as the stop's own header says; `said`, its words; `receipt`, the stop's receipt as the run read it at the end; `keep_up`, each kept-up unit's state by the run's own read; `ok`, and `reason` where it is not |
-| `start_back` | what the unit's stop step did: `asked`, the units it started; `back`, how many are active again; `not_back`, by name — `null` where their states were not read; `took_s`; `waited_s`, for a stop still going; `said`, systemctl's words; `how` the unit ended; `reason`, where it started nothing. `null` until the stop step has run |
+| `backup` | the backup box and the station: `box` — `asked`, `answered`, `tries`, `took_s`, `said`, kopia's last words; `began`, `ended`, `took_s`; `spacing_s`, `bound_s`; `left`, the jobs left to their own box's turn; `jobs`, per job its `unit`, `started`, `ended`, `took_s`, `exit` (its start's), `said`, `stamp`, `ok` and `reason`; `after` — `came_back`, the stop's units up again, and `keep_up`, each kept-up unit's state — `null` where unread; `ok`, and `reason` where it is not |
+| `start_back` | what the unit's stop step did: `asked`, the units it started; `back`, how many are active again; `not_back`, by name — `null` where their states were not read; `took_s`; `waited_s`, for a stop still going; `snapshots_waited_s`, for the snapshot jobs, and `snapshots_running`, those still running at the bound — `null` where unread; `said`, systemctl's words; `how` the unit ended; `reason`, where it started nothing. `null` until the stop step has run |
 | `detail` | the run's sentence, which the band says under the walk: what it carried, how the stop went, and what its stop step started again |
 
 | `outcome` | What happened | The unit |
 |---|---|---|
-| `not live` | it walked every station that is built and ended there, or a station went bad — `why` says which | ends clean |
+| `not live` | it walked every station that is built and ended there, or the backup box did not answer, or a station went bad — `why` says which | ends clean |
 | `stopped` | it was told to stop, or its unit's time ran out | fails |
 | `crashed` | it met something it has no name for | fails |
 | `died` | it ended without a word — written by its unit's stop step, with how the unit ended, or, where none ran, by the next start | fails |
@@ -787,9 +833,11 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
 **Part 3 has no Gatus row**, as part 2 has none (Daniel, 2026-08-18; ADR-0102 left it so for
 both). What says how a run ended is its journal, its record and the wall: the band draws any
 ending but `live` red for three minutes — every run, while the part is built as far as its
-stop — and a unit that failed, its stop step included, pages through `hosts_msa2`, and keeps
-it red until a hand clears it, once it has read the record — `systemctl reset-failed
-manamesh-press-live` — or the next run ends clean: part 3 has no lift of its own yet.
+snapshots — and a unit that failed, its stop step included, pages through `hosts_msa2`, and
+keeps it red until a hand clears it, once it has read the record — `systemctl reset-failed
+manamesh-press-live` — or the next run ends clean: part 3 has no lift of its own yet. A
+snapshot job that failed is its own failed unit, paged the same way and cleared by its next
+good run or `systemctl reset-failed kopia-backup-<job>`.
 
 ### What part 3's start is refused for
 
@@ -807,7 +855,7 @@ and a start by hand is held to it alone:
   quiet hours will leave globally once we build the press."* — [[quiet-hours-removed]]).
 - **The wall is held to two things more** (`live_answer`; Daniel's D4 of #53), in this order
   after those: `no update is staged — part 2 stages one`, and `part 3 is built as far as its
-  stop, so the wall does not start it`. A run that walks part of the part is a hand's, never
+  backup, so the wall does not start it`. A run that walks part of the part is a hand's, never
   a tap's, as for part 2; until part 3 is built whole its row says one of the two and takes
   no tap.
 
@@ -831,7 +879,7 @@ page's side).
 - **A part that would not start is not started,** and the row says the part's own reason:
   `part 1 is running`, `part 2 is running`, part 2's own refusals («What a start is refused
   for») and the roster's word on it, and part 3's — its check, then `no update is staged —
-  part 2 stages one` and `part 3 is built as far as its stop, so the wall does not start it`
+  part 2 stages one` and `part 3 is built as far as its backup, so the wall does not start it`
   («What part 3's start is refused for»). The daemon keeps no rule of its own, so a tap,
   the timer and a hand on msa2 are told the same thing by the same check.
 - **Part 3 is started as a plain unit**, `manamesh-press-live`, once its row would start:

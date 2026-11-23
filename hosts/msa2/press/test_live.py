@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""The suite of press-live (live.py, beside this file): part 3's start, its first station — the
-services' stop, judged from the stop's own receipt — and its unit's stop step, which starts them
-again, with every ending fired once. It runs where msa2's system is built (hosts/msa2/press.nix),
+"""The suite of press-live (live.py, beside this file): part 3's start, its first two stations — the
+services' stop, judged from the stop's own receipt, and the snapshots, each judged by its job's own
+end and stamp, the backup box asked before either — and its unit's stop step, which starts the
+services again once no snapshot runs, with every ending fired once. It runs where msa2's system is built (hosts/msa2/press.nix),
 on the unit's own PATH, so a broken ending fails the gate and the box's converge — never the
 first run that meets it. By hand: `python3 hosts/msa2/press/test_live.py`, with git on PATH
 (part 1's rig makes its repos and its roster).
 
 systemd is a stand-in (FAKE_SYSTEMCTL): the estate's units in a file, and the stop run apart
 from the client that started it — as systemd runs a unit, so a client that is stopped or killed
-leaves the stop going — writing its receipt as modules/stop-pods/stop_pods.py writes one. What
-no stand-in can show — the real stop under the real unit, and its stop step on msa2's systemd —
-is proven on msa2 and recorded in the folder's README.
+leaves the stop going — writing its receipt as modules/stop-pods/stop_pods.py writes one. The
+backup jobs run apart from their clients too, as hosts/msa2/backups.nix makes them: a job
+stops and starts again what it keeps up, and writes its stamp when it went through; and the
+backup box is a stand-in kopia-mesh (FAKE_KOPIA). What no stand-in can show — the real stop and
+the real jobs under the real unit, and its stop step on msa2's systemd — is proven on msa2 and
+recorded in the folder's README.
 """
 import fcntl
 import importlib.util
@@ -38,7 +42,12 @@ KEEP_UP = ["container@hub.service", "container@ntfy.service"]
 UP = ["manamesh-pod-gitlab.service", "manamesh-pod-nextcloud.service", "container@vault.service"]
 DOWN = ["manamesh-pod-minecraft.service"]
 STOP_LIST = UP + DOWN
-BUILT_HERE = ("part 3 is built as far as its stop, and a run ends there: its unit's stop step "
+# The backup jobs the station takes — ntfy's first, whose service the stop keeps up — and the
+# one it leaves to its own box's turn, as the module hands them (hosts/msa2/press.nix).
+JOBS_FIRST, JOBS_REST, JOBS_LEFT = ["ntfy"], ["craig", "gitlab"], ["forge"]
+JOB_FMT = "kopia-backup-%s.service"
+JOB_UNITS = [JOB_FMT % job for job in JOBS_FIRST + JOBS_REST]
+BUILT_HERE = ("part 3 is built as far as its backup, and a run ends there: its unit's stop step "
               "starts the services again")
 STAGED = {"run": "20261123T124629Z", "at": "2026-11-23T14:44:47Z", "by": "20261123T140000Z"}
 
@@ -128,9 +137,54 @@ def the_stop():
     save(PLAN + ".rc", code)
 
 
+JOBS = os.environ.get("FAKE_JOBS", "")
+STAMPS = os.environ.get("PRESS_BACKUP_STAMPS", "")
+JOB_FMT = os.environ.get("PRESS_BACKUP_UNIT") or "kopia-backup-%%s.service"
+JOB_HEAD, JOB_TAIL = JOB_FMT.split("%%s")
+
+
+def job_of(unit):
+    if unit.startswith(JOB_HEAD) and unit.endswith(JOB_TAIL) and len(unit) > len(JOB_HEAD + JOB_TAIL):
+        return unit[len(JOB_HEAD):len(unit) - len(JOB_TAIL)]
+    return None
+
+
+def note(*what):
+    with open(JOBS + ".log", "a") as f:
+        f.write(json.dumps(list(what) + [time.time()]) + "\n")
+
+
+def the_job(unit):
+    """A backup job as hosts/msa2/backups.nix makes one: it stops what it keeps up and starts
+    it again, and writes its stamp when it went through."""
+    job, rc = job_of(unit), JOBS + "." + unit + ".rc"
+    plan = load(JOBS, {}).get(job, {})
+    if os.path.exists(rc):
+        os.remove(rc)
+    units = change(lambda u: u.update({unit: "activating", "@" + unit: int(time.time())}))
+    window = [w for w in plan.get("window", []) if units.get(w) == "active"]
+    change(lambda u: u.update({w: "inactive" for w in window}))
+    note("began", job)
+    time.sleep(plan.get("took_s", 0.02))
+    if not plan.get("window_stays_down"):
+        change(lambda u: u.update({w: "active" for w in window}))
+    change(lambda u: u.update({r: "active" for r in plan.get("restarts", [])}))
+    code = 1 if plan.get("fails") else 0
+    if code == 0 and not plan.get("no_stamp"):
+        stamp = os.path.join(STAMPS, job)
+        open(stamp, "a").close()
+        os.utime(stamp, None)
+    note("ended", job)
+    change(lambda u: u.update({unit: "inactive" if code == 0 else "failed"}))
+    save(rc, code)
+
+
 args = sys.argv[1:]
 if args == ["--the-stop"]:
     the_stop()
+    sys.exit(0)
+if args[:1] == ["--the-job"]:
+    the_job(args[1])
     sys.exit(0)
 with open(CALLS, "a") as f:
     f.write(json.dumps(args) + "\n")
@@ -149,8 +203,28 @@ if args == ["start", "--wait", STOP_UNIT]:
     if code:
         print("Job for %%s failed." %% STOP_UNIT, file=sys.stderr)
     sys.exit(code)
+if args[:3] == ["start", "--wait", "--"] and len(args) == 4 and job_of(args[3]):
+    # A job's client: it returns when the job has ended — one running already is joined, as
+    # systemd joins a start to an activation under way — and says how.
+    unit = args[3]
+    rc = JOBS + "." + unit + ".rc"
+    if unit not in load(UNITS, {}) or load(JOBS, {}).get(job_of(unit), {}).get("not_found"):
+        print("Failed to start %%s: Unit %%s not found." %% (unit, unit), file=sys.stderr)
+        sys.exit(5)
+    if load(UNITS, {}).get(unit) != "activating":
+        if os.path.exists(rc):
+            os.remove(rc)
+        subprocess.Popen([sys.executable, __file__, "--the-job", unit], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while not os.path.exists(rc) or load(UNITS, {}).get(unit) == "activating":
+        time.sleep(0.01)
+    code = load(rc, 1)
+    if code:
+        print("Job for %%s failed because the control process exited with error code." %% unit,
+              file=sys.stderr)
+    sys.exit(code)
 if args[:1] == ["show"]:
-    if plan.get("show_fails"):
+    if plan.get("show_fails") or set(args) & set(plan.get("show_fails_units", [])):
         print("Failed to connect to bus", file=sys.stderr)
         sys.exit(1)
     props, value, names, rest = [], False, [], args[1:]
@@ -167,12 +241,18 @@ if args[:1] == ["show"]:
     for name in [n for n in names if n not in plan.get("show_omits", [])]:
         said = {"Id": name, "ActiveState": units.get(name, "inactive"),
                 "LoadState": "loaded" if name in units else "not-found",
+                "Job": units.get("&" + name, ""),
                 "ExecMainStartTimestamp": "@%%d" %% units["@" + name] if "@" + name in units else ""}
         blocks.append("\n".join(said[p] if value else "%%s=%%s" %% (p, said[p]) for p in props))
     print(("\n" if value else "\n\n").join(blocks))
     sys.exit(0)
 if args[:1] == ["start"]:
     names = [a for a in args[1:] if a != "--"]
+    # A service started while a snapshot job runs is what the stop step must never do.
+    running = [u for u, state in load(UNITS, {}).items() if job_of(u) and state == "activating"]
+    if running:
+        with open(UNITS + ".overlap", "a") as f:
+            f.write(json.dumps({"started": names, "while": running}) + "\n")
     time.sleep(plan.get("start_s", 0))
     wont = plan.get("wont_start", [])
     change(lambda u: u.update({n: "failed" if n in wont else "active" for n in names}))
@@ -188,6 +268,33 @@ print("fake systemctl: no such call: %%r" %% (args,), file=sys.stderr)
 sys.exit(2)
 '''
 
+FAKE_KOPIA = r'''#!%s
+"""kopia-mesh as part 3's suite has it: the backup box answers, or is silent for its first
+`silent_times` askings, or always (`silent`); every call in FAKE_KOPIA's .calls."""
+import json, os, sys
+
+PLAN = os.environ["FAKE_KOPIA"]
+try:
+    with open(PLAN) as f:
+        plan = json.load(f)
+except (OSError, ValueError):
+    plan = {}
+with open(PLAN + ".calls", "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+with open(PLAN + ".calls") as f:
+    asked = sum(1 for _ in f)
+if sys.argv[1:] != ["repository", "status"]:
+    print("fake kopia-mesh: no such call: %%r" %% (sys.argv[1:],), file=sys.stderr)
+    sys.exit(2)
+if plan.get("silent") or asked <= plan.get("silent_times", 0):
+    print("ERROR error connecting to API server: dial tcp 100.94.4.51:51515: connect: no route to host",
+          file=sys.stderr)
+    sys.exit(1)
+print("Config file:         /var/lib/kopia-client/repository.config")
+print("Description:         Repository Server")
+sys.exit(0)
+'''
+
 
 def load_live():
     spec = importlib.util.spec_from_file_location("press_live", LIVE)
@@ -199,7 +306,8 @@ def load_live():
 class Rig:
     """Part 1's rig — its roster with box b the press's own store, its state folder and its
     PATH — and a stand-in systemd on that PATH: the stop's list up but for one on-demand pod,
-    the two units it keeps up, and the stop itself waiting."""
+    the two units it keeps up, the stop itself and the backup jobs waiting; and a backup box
+    that answers."""
 
     def __init__(self, tmp):
         self.tmp = tmp
@@ -215,16 +323,80 @@ class Rig:
         self.calls_file = os.path.join(tmp, "systemctl-calls.jsonl")
         os.makedirs(os.path.join(tmp, "run"))
         self.progress = os.path.join(tmp, "run", "manamesh-stop-pods.json")
+        kopia = os.path.join(self.part1.bin, "kopia-mesh")
+        with open(kopia, "w") as f:
+            f.write(FAKE_KOPIA % sys.executable)
+        os.chmod(kopia, 0o755)
+        self.kopia_file = os.path.join(tmp, "kopia-plan.json")
+        self.jobs_file = os.path.join(tmp, "jobs-plan.json")
+        self.stamps = os.path.join(tmp, "stamps")
+        os.makedirs(self.stamps)
         self.env = dict(self.part1.env, FAKE_UNITS=self.units_file, FAKE_STOP=self.plan_file,
                         FAKE_CALLS=self.calls_file, FAKE_STOP_UNITS=" ".join(STOP_LIST),
+                        FAKE_KOPIA=self.kopia_file, FAKE_JOBS=self.jobs_file,
                         PRESS_STOP_UNIT=STOP_UNIT, PRESS_STOP_PROGRESS=self.progress,
                         PRESS_KEEP_UP=" ".join(KEEP_UP), PRESS_STOP_BOUND_S="20",
                         PRESS_START_BOUND_S="20", PRESS_LIVE_UNIT="", PRESS_LIVE_POLL_S="0.02",
-                        PRESS_THROUGH="gates")
-        units = {u: "active" for u in UP + KEEP_UP}
-        units.update({u: "inactive" for u in DOWN + [STOP_UNIT]})
-        self.set_units(units)
+                        PRESS_BACKUP_FIRST=" ".join(JOBS_FIRST), PRESS_BACKUP_REST=" ".join(JOBS_REST),
+                        PRESS_BACKUP_LEFT=" ".join(JOBS_LEFT), PRESS_BACKUP_UNIT=JOB_FMT,
+                        PRESS_BACKUP_STAMPS=self.stamps, PRESS_BACKUP_SPACING_S="0.05",
+                        PRESS_BACKUP_BOUND_S="20", PRESS_BACKUP_ASK_S="1", PRESS_KOPIA=kopia,
+                        PRESS_LIVE_ASK_EVERY_S="0.05", PRESS_THROUGH="gates")
+        self.set_units(self.as_before())
+        self.jobs()
         self.roster_file = self.part1.roster(boxes=self.part1.taking("a", "c"))
+
+    @staticmethod
+    def as_before():
+        """The units as a run finds them: the stop's list up but for one, kept up, jobs idle."""
+        units = {u: "active" for u in UP + KEEP_UP}
+        units.update({u: "inactive" for u in DOWN + [STOP_UNIT] + JOB_UNITS})
+        return units
+
+    def jobs(self, **plans):
+        """What each backup job does: ntfy's, as on msa2, stops and starts the pager it keeps up."""
+        plans.setdefault("ntfy", {})
+        plans["ntfy"].setdefault("window", [KEEP_UP[1]])
+        with open(self.jobs_file, "w") as f:
+            json.dump(plans, f)
+
+    def kopia(self, **plan):
+        with open(self.kopia_file, "w") as f:
+            json.dump(plan, f)
+
+    def kopia_calls(self):
+        try:
+            with open(self.kopia_file + ".calls") as f:
+                return [json.loads(line) for line in f]
+        except FileNotFoundError:
+            return []
+
+    def job_log(self):
+        """[(began|ended, job, when)] as the jobs ran."""
+        try:
+            with open(self.jobs_file + ".log") as f:
+                return [tuple(json.loads(line)) for line in f]
+        except FileNotFoundError:
+            return []
+
+    def overlaps(self):
+        """Every start of a service made while a snapshot job ran."""
+        try:
+            with open(self.units_file + ".overlap") as f:
+                return [json.loads(line) for line in f]
+        except FileNotFoundError:
+            return []
+
+    def job_starts(self):
+        return [call for call in self.calls() if call[:3] == ["start", "--wait", "--"]]
+
+    def until(self, what, timeout=20):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            if what():
+                return
+            time.sleep(0.01)
+        raise AssertionError("not within %d s" % timeout)
 
     def stop_the_stop(self):
         """A stop the suite left going — one that hangs on purpose — goes with the test."""
@@ -263,9 +435,10 @@ class Rig:
         """The unit's stop step, as systemd runs it after the run's process has ended."""
         return self.start("--start-back", env=env)
 
-    def spawn(self):
-        return subprocess.Popen([sys.executable, LIVE, "--roster", self.roster_file], env=self.env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    def spawn(self, env=None):
+        return subprocess.Popen([sys.executable, LIVE, "--roster", self.roster_file],
+                                env=self.environ(env), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
 
     def runs(self):
         folder = os.path.join(self.state, "runs-3")
@@ -328,24 +501,40 @@ class Suite(unittest.TestCase):
 
     # -- a run ---------------------------------------------------------------------------
 
-    def test_a_run_by_hand_stops_the_services_through_the_one_stop_and_ends_where_the_part_is_built(self):
+    def test_a_run_by_hand_stops_the_services_takes_the_snapshots_and_ends_where_the_part_is_built(self):
         p = self.rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = self.rig.record()
         self.assertEqual((rec["schema"], rec["outcome"], rec["why"], rec["update"], rec["built"]),
-                         ("press-live/v1", "not live", [BUILT_HERE], None, "stop"))
+                         ("press-live/v1", "not live", [BUILT_HERE], None, "backup"))
         self.assertIsNotNone(rec["ended"])
         acts = self.rig.walk()
         self.assertEqual((acts["stop"]["st"], acts["stop"]["did"], acts["stop"]["k"], acts["stop"]["n"]),
                          ("done", "3 stopped", 3, 3))
-        self.assertTrue(all(act["st"] == "wait" for sid, act in acts.items() if sid != "stop"),
-                        acts)
-        # The estate's one stop, started once — and nothing else is started by the run itself.
+        self.assertEqual((acts["backup"]["st"], acts["backup"]["did"], acts["backup"]["k"],
+                          acts["backup"]["n"]), ("done", "3 taken", 3, 3))
+        self.assertTrue(all(act["st"] == "wait" for sid, act in acts.items()
+                            if sid not in ("stop", "backup")), acts)
+        # The backup box asked once; the estate's one stop started once, then each job by its own
+        # unit, ntfy's first — the forge's never. Nothing else is started by the run itself.
+        self.assertEqual(self.rig.kopia_calls(), [["repository", "status"]])
         self.assertEqual([c for c in self.rig.calls() if c[:1] == ["start"]],
-                         [["start", "--wait", STOP_UNIT]])
+                         [["start", "--wait", STOP_UNIT]] + [["start", "--wait", "--", u] for u in JOB_UNITS])
         units = self.rig.units()
         self.assertEqual([units[u] for u in UP + DOWN + KEEP_UP],
                          ["inactive"] * 4 + ["active"] * 2)
+        snap = rec["backup"]
+        self.assertEqual((snap["ok"], snap["reason"], snap["left"], snap["box"]["answered"],
+                          snap["box"]["tries"], snap["spacing_s"], snap["bound_s"]),
+                         (True, None, JOBS_LEFT, True, 1, 0.05, 20))
+        self.assertEqual({job: (one["ok"], one["exit"], one["reason"]) for job, one in snap["jobs"].items()},
+                         {job: (True, 0, None) for job in JOBS_FIRST + JOBS_REST})
+        self.assertTrue(all(one["stamp"] and one["stamp"] >= one["started"] for one in snap["jobs"].values()),
+                        snap["jobs"])
+        self.assertEqual(snap["after"], {"came_back": [], "keep_up": {u: "active" for u in KEEP_UP}})
+        self.assertRegex(rec["detail"], r"1 already down, hub and ntfy up; the snapshots: 3 of 3 taken in "
+                                        r"\d+ s, forge left to its own box's turn; part 3 is built as far "
+                                        r"as its backup, and its unit's stop step starts them again$")
         stop = rec["stop"]
         self.assertEqual((stop["ok"], stop["reason"], stop["receipt"]["total"], stop["exit"]),
                          (True, None, 3, 0))
@@ -353,12 +542,11 @@ class Suite(unittest.TestCase):
         self.assertEqual(stop["keep_up"], {u: "active" for u in KEEP_UP})
         self.assertTrue(rec["detail"].startswith("nothing staged — a run by hand, each box on what it runs — "
                                                  "the services stopped: 3 of 3 stopped in "), rec["detail"])
-        self.assertIn("1 already down, hub and ntfy up; part 3 is built as far as its stop", rec["detail"])
         # Its status, in part 1's shape, and the press's entry, which carries both to the wall.
         status = self.rig.status()
         self.assertEqual((status["newest"]["id"], status["newest"]["outcome"], status["process"],
                           status["walk"]["run"], status["walk"]["point"]),
-                         (rec["id"], "not live", None, rec["id"], "stop"))
+                         (rec["id"], "not live", None, rec["id"], "backup"))
         self.assertEqual(status["newest"]["update"], {"prepared": None, "staged": None, "live": None})
         entry = feed.compose(self.rig.state)
         self.assertEqual((entry["run"]["part"], entry["run"]["outcome"], entry["run"]["ok"],
@@ -398,7 +586,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(self.rig.status()["newest"]["update"],
                          {"prepared": None, "staged": STAGED["at"], "live": None})
         # The wall's row: the part's own check passes, and the part is not built whole.
-        self.assertEqual(feed.compose(self.rig.state)["parts"][2]["why"], feed.LIVE_PARTIAL % "stop")
+        self.assertEqual(feed.compose(self.rig.state)["parts"][2]["why"], feed.LIVE_PARTIAL % "backup")
         # main stays as part 2 left it: part 3 opens it once it is built as far as `open`.
         self.assertEqual(feed.read_stands(feed.stands_path(self.rig.state))["main"], "closed")
 
@@ -539,6 +727,187 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual([self.rig.units()[u] for u in UP], ["active"] * 3)
 
+    # -- the backup box, and the snapshots ------------------------------------------------
+
+    def test_a_backup_box_that_does_not_answer_ends_the_run_with_nothing_stopped(self):
+        self.rig.kopia(silent=True)
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertEqual(rec["outcome"], "not live")
+        self.assertRegex(rec["why"][0], r"^the backup box: did not answer in \d+ s, asked \d+ times: ERROR "
+                                        r"error connecting to API server: .* — nothing was stopped$")
+        box = rec["backup"]["box"]
+        self.assertEqual(box["answered"], False)
+        self.assertGreaterEqual(box["tries"], 2)
+        self.assertEqual(len(self.rig.kopia_calls()), box["tries"])
+        # Nothing was started: not the stop, not a job — the services run as they did.
+        self.assertEqual([c for c in self.rig.calls() if c[:1] == ["start"]], [])
+        self.assertEqual([self.rig.units()[u] for u in UP + KEEP_UP], ["active"] * 5)
+        self.assertEqual((self.rig.walk()["stop"]["st"], self.rig.walk()["stop"]["failed"]),
+                         ("bad", "backup box silent"))
+        self.assertEqual((self.rig.walk()["backup"]["st"], rec["stop"]["began"]), ("wait", None))
+        self.assertIn(" — the backup box did not answer in ", rec["detail"])
+        self.assertTrue(rec["detail"].endswith("; nothing was stopped, and nothing is started again"),
+                        rec["detail"])
+        p = self.rig.back(SERVICE_RESULT="success", EXIT_CODE="exited", EXIT_STATUS="0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("never reached its stop — nothing to start", p.stdout)
+
+    def test_a_backup_box_that_answers_after_a_blip_is_waited_for_as_the_jobs_wait(self):
+        self.rig.kopia(silent_times=2)
+        p = self.rig.start(env={"PRESS_BACKUP_ASK_S": "10"})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertEqual((rec["outcome"], rec["why"], rec["backup"]["box"]["answered"],
+                          rec["backup"]["box"]["tries"]), ("not live", [BUILT_HERE], True, 3))
+
+    def test_ntfys_job_goes_first_and_alone_and_the_rest_one_every_spacing_side_by_side(self):
+        self.rig.jobs(ntfy=dict(took_s=0.4, window=[KEEP_UP[1]]), craig=dict(took_s=1.5),
+                      gitlab=dict(took_s=0.2))
+        proc = self.rig.spawn(env={"PRESS_BACKUP_SPACING_S": "0.5"})
+        self.addCleanup(proc.kill)
+        # While its window is open the pager is down, and the band says whose window it is.
+        self.rig.until(lambda: self.rig.units().get(JOB_UNITS[0]) == "activating")
+        self.assertEqual(self.rig.units()[KEEP_UP[1]], "inactive")
+        self.rig.until(lambda: (self.rig.status().get("walk") or {}).get("acts", [{}, {}])[1].get("doing")
+                       == "ntfy's own window")
+        proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0)
+        began = {job: t for what, job, t in self.rig.job_log() if what == "began"}
+        ended = {job: t for what, job, t in self.rig.job_log() if what == "ended"}
+        self.assertLess(ended["ntfy"], began["craig"])
+        # One every half second, as the station starts them; a job's own clock starts a little
+        # after its start, so the gap is read with room for that.
+        self.assertGreaterEqual(began["gitlab"] - began["craig"], 0.35)
+        self.assertLess(began["gitlab"], ended["craig"])
+        self.assertEqual(sorted(began), sorted(JOBS_FIRST + JOBS_REST))
+        self.assertEqual(self.rig.units()[KEEP_UP[1]], "active")
+        rec = self.rig.record()
+        self.assertEqual((rec["outcome"], rec["backup"]["ok"]), ("not live", True))
+        self.assertGreaterEqual(rec["backup"]["jobs"]["craig"]["took_s"], 0)
+
+    def test_a_job_that_fails_is_a_red_light_and_the_run_ends_before_any_reboot(self):
+        self.rig.jobs(craig=dict(fails=True))
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]),
+                         ("not live", ["the snapshots: failed: kopia-backup-craig.service"]))
+        acts = self.rig.walk()
+        self.assertEqual((acts["backup"]["st"], acts["backup"]["failed"], acts["backup"]["k"]),
+                         ("bad", "1 failed: craig", 2))
+        self.assertTrue(all(act["st"] == "wait" for sid, act in acts.items() if sid.startswith("reboot-")))
+        craig, gitlab = rec["backup"]["jobs"]["craig"], rec["backup"]["jobs"]["gitlab"]
+        self.assertEqual((craig["ok"], craig["exit"], gitlab["ok"]), (False, 1, True))
+        self.assertTrue(craig["reason"].startswith("its start returned 1: Job for kopia-backup-craig.service "
+                                                   "failed"), craig["reason"])
+        self.assertIn("— journalctl -u kopia-backup-craig.service", craig["reason"])
+        self.assertIn("; the snapshots went wrong: failed: kopia-backup-craig.service; its unit's stop step "
+                      "starts the services again once no snapshot runs", rec["detail"])
+        p = self.rig.back(SERVICE_RESULT="success", EXIT_CODE="exited", EXIT_STATUS="0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([self.rig.units()[u] for u in UP], ["active"] * 3)
+
+    def test_a_job_systemd_does_not_know_is_failed_by_name(self):
+        self.rig.jobs(gitlab=dict(not_found=True))
+        self.rig.start()
+        rec = self.rig.record()
+        self.assertEqual(self.rig.walk()["backup"]["failed"], "1 failed: gitlab")
+        self.assertIn("its start returned 5: Failed to start kopia-backup-gitlab.service: Unit "
+                      "kopia-backup-gitlab.service not found.", rec["backup"]["jobs"]["gitlab"]["reason"])
+
+    def test_a_job_that_ends_well_without_a_stamp_newer_than_its_start_is_not_taken(self):
+        old = time.time() - 86400
+        stale = os.path.join(self.rig.stamps, "gitlab")
+        open(stale, "w").close()
+        os.utime(stale, (old, old))
+        self.rig.jobs(craig=dict(no_stamp=True), gitlab=dict(no_stamp=True))
+        self.rig.start()
+        rec = self.rig.record()
+        self.assertEqual(rec["why"], ["the snapshots: ended well and wrote no stamp after its start: craig, gitlab"])
+        self.assertEqual(self.rig.walk()["backup"]["failed"], "2 unstamped: craig, gitlab")
+        jobs = rec["backup"]["jobs"]
+        self.assertTrue(jobs["craig"]["reason"].endswith("it has none"), jobs["craig"]["reason"])
+        self.assertIn("the last is from ", jobs["gitlab"]["reason"])
+        self.assertEqual((jobs["craig"]["exit"], jobs["craig"]["ok"]), (0, False))
+
+    def test_a_job_past_the_snapshots_bound_goes_on_in_systemd_and_its_stop_step_waits_for_it(self):
+        self.rig.jobs(gitlab=dict(took_s=3))
+        p = self.rig.start(env={"PRESS_BACKUP_BOUND_S": "1"})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertRegex(rec["why"][0], r"^the snapshots: still running \d+ s after the station began, its "
+                                        r"bound — they go on in systemd: kopia-backup-gitlab.service$")
+        self.assertEqual(self.rig.walk()["backup"]["failed"], "no end in 1 s: gitlab")
+        self.assertEqual(self.rig.units()[JOB_UNITS[2]], "activating")
+        # Its stop step waits for the job before it starts a service (D4 of #54).
+        p = self.rig.back(SERVICE_RESULT="success", EXIT_CODE="exited", EXIT_STATUS="0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        back = self.rig.record()["start_back"]
+        self.assertGreaterEqual(back["snapshots_waited_s"], 1)
+        self.assertEqual((back["snapshots_running"], back["back"], back["not_back"]), ([], 3, []))
+        self.assertEqual(self.rig.overlaps(), [])
+        self.assertEqual(self.rig.units()[JOB_UNITS[2]], "inactive")
+
+    def test_a_service_that_came_back_during_the_snapshots_is_named_and_the_station_is_bad(self):
+        cases = [(UP[0], "manamesh-pod-gitlab.service", "1 came back: gitlab"),
+                 (DOWN[0], "manamesh-pod-minecraft.service", "1 came back: minecraft")]
+        for unit, named, brief in cases:
+            with self.subTest(unit=unit):
+                rig = self.fresh_rig()
+                rig.jobs(craig=dict(restarts=[unit]))
+                rig.start()
+                rec = rig.record()
+                self.assertEqual(rec["why"], ["the snapshots: up again after the stop, and would run "
+                                              "through the reboots: %s" % named])
+                self.assertEqual(rig.walk()["backup"]["failed"], brief)
+                self.assertEqual(rec["backup"]["after"]["came_back"], [unit])
+
+    def test_a_unit_the_stop_keeps_up_that_is_down_after_the_snapshots_is_named(self):
+        self.rig.jobs(ntfy=dict(window=[KEEP_UP[1]], window_stays_down=True))
+        self.rig.start()
+        rec = self.rig.record()
+        self.assertEqual(rec["why"], ["the snapshots: kept up and not active after the snapshots: "
+                                      "container@ntfy.service"])
+        self.assertEqual(self.rig.walk()["backup"]["failed"], "1 kept up, down: ntfy")
+
+    def test_whether_the_services_stayed_off_unread_is_never_taken_for_off(self):
+        # The stop's own read of what it keeps up is asked first and answers; the station's read
+        # after the snapshots asks for the stop's units too, and gets no answer.
+        live = load_live()
+        real, asked = live.unit_states, []
+
+        def states(units):
+            asked.append(list(units))
+            return None if len(asked) > 1 else real(units)
+
+        fds, claim = [], feed.claim
+
+        def claiming(state):
+            fd, holder = claim(state)
+            fds.append(fd)
+            return fd, holder
+
+        with mock.patch.object(live, "unit_states", side_effect=states), \
+                mock.patch.object(feed, "claim", side_effect=claiming):
+            code, said = part1.in_process(self.rig.env, live.main, ["--roster", self.rig.roster_file])
+        for fd in fds:
+            os.close(fd)
+        self.assertEqual(code, 0, said)
+        rec = self.rig.record()
+        self.assertEqual(rec["why"], ["the snapshots: whether the services stayed off, and the units the "
+                                      "stop keeps up stayed up, was not read"])
+        self.assertEqual((self.rig.walk()["backup"]["failed"], rec["backup"]["after"]),
+                         ("services unread", None))
+
+    def test_the_jobs_left_to_their_own_box_are_named_and_never_started(self):
+        self.rig.start()
+        rec = self.rig.record()
+        self.assertEqual(rec["backup"]["left"], JOBS_LEFT)
+        self.assertNotIn("forge", rec["backup"]["jobs"])
+        self.assertNotIn(["start", "--wait", "--", JOB_FMT % "forge"], self.rig.calls())
+
     # -- its unit's stop step ---------------------------------------------------------------
 
     def test_its_stop_step_starts_again_exactly_what_the_stop_stopped(self):
@@ -590,9 +959,7 @@ class Suite(unittest.TestCase):
         proc.communicate(timeout=30)
         self.rig.stop_the_stop()
         first = self.rig.runs()[-1]
-        units = {u: "active" for u in UP + KEEP_UP}
-        units.update({u: "inactive" for u in DOWN + [STOP_UNIT]})
-        self.rig.set_units(units)
+        self.rig.set_units(self.rig.as_before())
         self.rig.plan()
         time.sleep(1.1)  # a run is named by its second
         p = self.rig.start()
@@ -601,6 +968,82 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["outcome"], "died")
         self.assertIn("found by the next start", rec["why"][0])
         self.assertEqual(len(self.rig.runs()), 2)
+
+    def test_a_killed_run_leaves_its_snapshots_to_end_before_its_stop_step_starts_anything(self):
+        self.rig.jobs(gitlab=dict(took_s=1.5))
+        proc = self.rig.spawn()
+        self.rig.until(lambda: self.rig.units().get(JOB_UNITS[2]) == "activating")
+        proc.kill()
+        proc.communicate(timeout=30)
+        p = self.rig.back(SERVICE_RESULT="signal", EXIT_CODE="killed", EXIT_STATUS="KILL")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        back = rec["start_back"]
+        self.assertEqual((rec["outcome"], back["snapshots_running"], back["back"], back["not_back"]),
+                         ("died", [], 3, []))
+        self.assertGreaterEqual(back["snapshots_waited_s"], 1)
+        self.assertEqual(self.rig.overlaps(), [])
+        self.assertEqual((self.rig.walk()["backup"]["st"], self.rig.walk()["backup"]["failed"]),
+                         ("bad", "ended without a word"))
+        self.assertEqual([self.rig.units()[u] for u in UP + DOWN], ["active"] * 3 + ["inactive"])
+
+    def test_a_run_told_to_stop_in_its_snapshots_ends_stopped_and_its_stop_step_waits_for_them(self):
+        self.rig.jobs(gitlab=dict(took_s=1.5))
+        proc = self.rig.spawn()
+        self.rig.until(lambda: self.rig.units().get(JOB_UNITS[2]) == "activating")
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = self.rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
+        self.assertEqual((self.rig.walk()["backup"]["st"], self.rig.walk()["backup"]["failed"]),
+                         ("bad", "stopped"))
+        # The job goes on in systemd after its client went; the stop step waits for it.
+        self.assertEqual(self.rig.units()[JOB_UNITS[2]], "activating")
+        p = self.rig.back(SERVICE_RESULT="exit-code", EXIT_CODE="exited", EXIT_STATUS="1")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        back = self.rig.record()["start_back"]
+        self.assertEqual((back["snapshots_running"], back["back"]), ([], 3))
+        self.assertEqual(self.rig.overlaps(), [])
+
+    def test_a_stop_step_starts_nothing_while_a_snapshot_runs_past_their_bound(self):
+        self.rig.jobs(gitlab=dict(took_s=4))
+        proc = self.rig.spawn()
+        self.rig.until(lambda: self.rig.units().get(JOB_UNITS[2]) == "activating")
+        proc.kill()
+        proc.communicate(timeout=30)
+        self.addCleanup(self.rig.until, lambda: self.rig.units().get(JOB_UNITS[2]) == "inactive")
+        p = self.rig.back(PRESS_BACKUP_BOUND_S="1", SERVICE_RESULT="signal", EXIT_CODE="killed",
+                          EXIT_STATUS="KILL")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("nothing is started, so that no snapshot reads a service as it starts", p.stdout)
+        self.assertEqual(self.rig.starts(), [])
+        rec = self.rig.record()
+        back = rec["start_back"]
+        self.assertEqual((back["asked"], back["back"], back["snapshots_running"]), (None, None, [JOB_UNITS[2]]))
+        self.assertRegex(back["reason"], r"^1 snapshot job still running \d+ s on, the snapshots' bound: "
+                                         r"kopia-backup-gitlab.service$")
+        self.assertIn(" · not started again: %s" % back["reason"], rec["detail"])
+        self.assertEqual([self.rig.units()[u] for u in UP], ["inactive"] * 3)
+
+    def test_a_job_queued_and_not_yet_begun_counts_as_a_snapshot_that_runs(self):
+        self.rig.start()
+        units = self.rig.units()
+        units["&" + JOB_UNITS[1]] = "4242"
+        self.rig.set_units(units)
+        p = self.rig.back(PRESS_BACKUP_BOUND_S="1")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual((self.rig.starts(), self.rig.record()["start_back"]["snapshots_running"]),
+                         ([], [JOB_UNITS[1]]))
+
+    def test_a_stop_step_that_cannot_ask_about_the_snapshots_starts_nothing(self):
+        self.rig.start()
+        self.rig.plan(show_fails_units=JOB_UNITS[:1])
+        p = self.rig.back()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        back = self.rig.record()["start_back"]
+        self.assertEqual((self.rig.starts(), back["reason"], back["snapshots_running"]),
+                         ([], "whether a snapshot job still runs could not be read", None))
 
     def test_a_unit_that_does_not_come_back_fails_the_stop_step_by_name(self):
         self.rig.start()
@@ -626,7 +1069,7 @@ class Suite(unittest.TestCase):
 
     def test_units_whose_states_cannot_be_read_are_never_taken_for_back(self):
         self.rig.start()
-        self.rig.plan(show_fails=True)
+        self.rig.plan(show_fails_units=UP)
         p = self.rig.back()
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         back = self.rig.record()["start_back"]
@@ -742,7 +1185,14 @@ class Suite(unittest.TestCase):
         cases = [dict(PRESS_KEEP_UP=""), dict(PRESS_KEEP_UP=None), dict(PRESS_STOP_UNIT="stop pods"),
                  dict(PRESS_STOP_UNIT=None), dict(PRESS_STOP_BOUND_S="0"), dict(PRESS_START_BOUND_S="x"),
                  dict(PRESS_STOP_PROGRESS="run/x.json"), dict(PRESS_LIVE_UNIT=None),
-                 dict(PRESS_LIVE_UNIT="press live")]
+                 dict(PRESS_LIVE_UNIT="press live"),
+                 dict(PRESS_BACKUP_REST=""), dict(PRESS_BACKUP_REST=None),
+                 dict(PRESS_BACKUP_FIRST="ntfy craig"), dict(PRESS_BACKUP_LEFT="Forge!"),
+                 dict(PRESS_BACKUP_UNIT="kopia-backup.service"), dict(PRESS_BACKUP_UNIT="kopia-%s-%s.service"),
+                 dict(PRESS_BACKUP_UNIT="kopia-%d.service"), dict(PRESS_BACKUP_UNIT=None),
+                 dict(PRESS_BACKUP_STAMPS="var/lib/stamps"), dict(PRESS_KOPIA=None),
+                 dict(PRESS_BACKUP_SPACING_S="-1"), dict(PRESS_BACKUP_SPACING_S=None),
+                 dict(PRESS_BACKUP_BOUND_S="0"), dict(PRESS_BACKUP_ASK_S="x")]
         for env in cases:
             for args in ((), ("--start-back",)):
                 with self.subTest(env=env, args=args):
@@ -758,14 +1208,15 @@ class Suite(unittest.TestCase):
         live = load_live()
         acts = walk.stations(3, self.rig.part1.taking("a", "c"))
         self.assertEqual(live.walked(acts, "stop"), ["stop"])
-        for built in ("backup", "nope", None):
+        self.assertEqual(live.walked(acts, "backup"), ["stop", "backup"])
+        for built in ("reboot-a", "nope", None):
             with self.subTest(built=built), self.assertRaises(ValueError):
                 live.walked(acts, built)
         # …and a start that would walk one is refused before anything is touched.
-        with mock.patch.object(feed, "LIVE_BUILT", "backup"):
+        with mock.patch.object(feed, "LIVE_BUILT", "reboot-a"):
             code, said = part1.in_process(self.rig.env, live.main, ["--roster", self.rig.roster_file])
         self.assertEqual(code, 2, said)
-        self.assertIn("this program has no code for backup", said)
+        self.assertIn("this program has no code for reboot-a", said)
         self.assertEqual((self.rig.runs(), self.rig.calls()), ([], []))
 
     def test_runs_older_than_the_days_kept_go_and_no_repo_is_asked(self):

@@ -3,7 +3,8 @@
 2026-11-22 and 2026-11-23). Part 3 takes a staged update live: msa2's services stop, the
 snapshots are taken and every box reboots in the roster's order, each read back on what it
 staged, and `main` opens. It is built along its walk, a session a station ([[pi-consolidation]]
-#53 to #59), and this program walks as far as it is built.
+#53 to #59), and this program walks as far as it is built: the stop since #53, the snapshots
+since #54.
 
     press-live --roster FILE                a run (its unit's ExecStart)
     press-live --roster FILE --start-back   its unit's stop step (ExecStopPost): start again
@@ -14,7 +15,7 @@ first up to the one feed.py says the part is built as far as (`LIVE_BUILT`), and
 after it waits. No knob says where a run stops (Daniel, 2026-11-23, D2 of #53): a run walks all
 that is built, so each build session's proof is the first run after its landing, ending at the
 session's own station. A start that would walk a station this file has no code for is refused
-(`STATIONS`, `walked`). Built: `stop`.
+(`STATIONS`, `walked`). Built: `stop`, `backup`.
 
 THE START. Under the press's one lock, then part 3's check (feed.py, PART 3'S CHECK): a part
 that runs, a hold, or `main` closed with nothing staged refuse it in those words, with no
@@ -26,6 +27,13 @@ once the part is built whole (feed.py, PART 3'S ANSWER). A run starts only insid
 (`PRESS_LIVE_UNIT`): the unit's stop step is what starts the services again, and a run started
 anywhere else would leave them down.
 
+THE BACKUP BOX. A run that walks the snapshots first asks the backup box whether it answers —
+the jobs' own pre-flight question, `kopia-mesh repository status`, as patient as theirs
+(PRESS_BACKUP_ASK_S, asked again every ten seconds) — and ends with nothing stopped when it does
+not (Daniel, 2026-11-23, D1 of #54): a nightly job asks with its service still up, and part 3
+takes its snapshots with the services down already, so a box that cannot take them would cost
+an outage for nothing. The stop's station says it while it asks.
+
 THE STOP (`stop`). msa2's services stop through the estate's one stop (modules/stop-pods.nix),
 which keeps the hub and the pager up: started with `systemctl start --wait`, counted on the
 band from its progress file, and judged from its own receipt — that file, taken only when the
@@ -36,25 +44,49 @@ name and the station is bad, and so is a stop that has not ended within its boun
 (`PRESS_STOP_BOUND_S`): the stop goes on in systemd, and what it did is not known. A unit docker
 had to force is named and is no fault here: hosts_msa2 reds `container-force-killed` for it.
 
+THE SNAPSHOTS (`backup`). The estate's nightly backup jobs, started as they are
+(hosts/msa2/backups.nix, from the one table, modules/backup-jobs.nix): each snapshots its
+service's sources and starts again only the units that were running when it began, so after the
+stop it takes them cold and starts nothing. A job whose service the stop keeps up — ntfy's —
+stops and starts its own, and goes first and alone, so the pager is back for the rest
+(PRESS_BACKUP_FIRST; the old press's 5.3). The others start one every PRESS_BACKUP_SPACING_S
+seconds (Daniel, 2026-08-22 for the old press's 5.4, and D2 of #54), and the station waits for
+every one, up to PRESS_BACKUP_BOUND_S from its start. A job that lives on a box the part
+reboots by its own unit — the forge's, on forgebee — is not taken here, and the record names it
+(PRESS_BACKUP_LEFT; ADR-0102, decisions 5 and 6). A job is taken when its start — `systemctl
+start --wait`, which returns when the job has ended, the night's own included where it was
+running already — returns 0, and its stamp, which the job writes only when every source of it
+went through, is newer than that start. Then the station reads from the other side: every unit
+of the stop's list is still down — one that a job or a hand brought back would run through the
+reboots — and each unit the stop keeps up is active. Anything else is said by name and the
+station is bad, and the run ends there, before any reboot: a failed backup is a red light for
+the press (Daniel, 2026-11-23, D3 of #54). A job still running at the bound goes on in systemd.
+
 THE START-BACK. A run that ends before msa2's own reboot — every run, while the part is built as
-far as its stop — leaves the services to the unit's stop step, not to a line at the program's
-end: ExecStopPost runs however the unit ends, a run that was stopped, crashed or killed
+far as its snapshots — leaves the services to the unit's stop step, not to a line at the
+program's end: ExecStopPost runs however the unit ends, a run that was stopped, crashed or killed
 included (Daniel, 2026-11-23, D3 of #53). It starts exactly the units the receipt says the stop
 set out to stop — the runbook's `systemctl start` on whatever was up — so a game pod or a Foundry
-world that was down before stays down; it waits first for a stop that is still going, and reads
-each unit back. What it did goes into the run's record and sentence. It exits 1, which fails the
-unit and so reds hosts_msa2, when a unit did not come back, the receipt could not be read, or
-the run's record could not be: it never guesses what was stopped. It starts nothing for a run
-that never reached its stop, one whose services it started already, one still in flight, or
-while the box goes down. A run whose record still says `running` — killed, with no word of its
-own — is recorded `died` there, with how its unit ended.
+world that was down before stays down; it waits first for a stop that is still going, then for
+every snapshot job that still runs or waits to — one a run left in its snapshots, or the
+night's own — so that no snapshot reads a service while it starts (Daniel, 2026-11-23, D4 of
+#54), up to the snapshots' bound; and it reads each unit back. What it did goes into the run's
+record and sentence. It exits 1, which fails the unit and so reds hosts_msa2, when a unit did
+not come back, the receipt could not be read, the run's record could not be, or a snapshot
+still ran at the bound or could not be asked about — then it starts nothing, and says that a
+hand starts what the stop stopped once they have ended: it never guesses. It starts nothing
+for a run that never reached its stop, one whose services it started already, one still in
+flight, or while the box goes down. A run whose record still says `running` — killed, with no
+word of its own — is recorded `died` there, with how its unit ended.
 
 THE RECORD. runs-3/<run>/record.json, a press-live/v1, and status-3.json in part 1's shape,
 which the press's entry on the hub's feed carries to the wall (feed.py). Kept seven days, as
 the other parts' runs are.
 
 HOW A RUN ENDS (`outcome`). `not live`: it walked every station that is built and ended there —
-or a station went bad — and the unit is clean. `stopped`, `crashed`: told to stop, or met what
+or the backup box did not answer, or a station went bad — and the unit is clean: a part that
+declines to go on is no fault of its unit, and the record and the wall say why, as for part 2's
+gated runs. `stopped`, `crashed`: told to stop, or met what
 it has no name for; the unit fails, and hosts_msa2 pages. `died`: it ended without a word —
 written by its unit's stop step, or by the next start. `live`, the part's product, once the part
 is built whole.
@@ -64,8 +96,13 @@ PRESS_STOP_UNIT; PRESS_STOP_PROGRESS, its progress file; PRESS_KEEP_UP, the unit
 as eval resolved them; PRESS_STOP_BOUND_S, how long a run waits for it — its unit's
 TimeoutStartSec and a margin; PRESS_START_BOUND_S, how long the start-back waits for the units
 to start — the longest TimeoutStartSec among them and a margin; PRESS_LIVE_UNIT, this part's own
-unit, empty only where a drill runs it by hand. One that is missing or malformed is a refusal:
-exit 2, nothing touched.
+unit, empty only where a drill runs it by hand. And from the backup jobs' table:
+PRESS_BACKUP_FIRST and PRESS_BACKUP_REST, the jobs the station takes — the first each alone, the
+rest one every PRESS_BACKUP_SPACING_S seconds; PRESS_BACKUP_LEFT, the jobs it leaves to their
+own box's turn; PRESS_BACKUP_UNIT, a job's unit with `%s` for its name; PRESS_BACKUP_STAMPS, the
+folder each job writes its stamp into, named by the job; PRESS_BACKUP_BOUND_S, how long the
+jobs may take; PRESS_BACKUP_ASK_S, how long the backup box is asked; PRESS_KOPIA, the jobs' own
+kopia-mesh. One that is missing or malformed is a refusal: exit 2, nothing touched.
 """
 import datetime
 import json
@@ -87,8 +124,9 @@ SCHEMA = "press-live/v1"
 TAG = "[press-live]"
 USAGE = "usage: press-live --roster FILE [--start-back]"
 STOP = "stop"
+BACKUP = "backup"
 # The stations this file has code for, by their names in walk.py's list of part 3.
-STATIONS = (STOP,)
+STATIONS = (STOP, BACKUP)
 # How a run ends that walked all that is built, or met a bad station — and the part's product.
 NOT_LIVE = "not live"
 LIVE = feed.PRODUCT[PART]
@@ -100,8 +138,17 @@ RECEIPT_KEYS = ("started", "updated", "total", "stopped", "absent", "already_dow
 # How often a run reads the stop's progress, and the start-back the stop's state: a drill's
 # seam, as the stop's own STOP_SAMPLE_S is.
 POLL_S = float(os.environ.get("PRESS_LIVE_POLL_S", "1"))
+# How often the backup box is asked again while it does not answer — the jobs' own pre-flight
+# asks every ten seconds (hosts/msa2/backups.nix) — and how long one asking may take: a drill's
+# seam, as POLL_S is.
+ASK_EVERY_S = float(os.environ.get("PRESS_LIVE_ASK_EVERY_S", "10"))
+ASK_TRY_S = 60
+# A unit between two states: a job still running, starting or being stopped.
+BUSY = ("activating", "deactivating", "reloading")
 UNIT_RE = re.compile(r"^[A-Za-z0-9@._:\\-]+\.service$")
 SECONDS_RE = re.compile(r"^[1-9][0-9]*$")
+SPACING_RE = re.compile(r"^[0-9]+(\.[0-9]+)?$")
+JOB_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # What the receipt names, and the few words the band says of it.
 PROBLEMS = (("survivors", "left running"), ("failed", "failed"), ("unread", "not read"),
             ("keep_up_down", "kept up and went down"))
@@ -137,14 +184,38 @@ def handed(environ=None):
         raise Refusal("PRESS_KEEP_UP names no units the stop keeps up: %r"
                       % env.get("PRESS_KEEP_UP", ""))
     bounds = {}
-    for key in ("PRESS_STOP_BOUND_S", "PRESS_START_BOUND_S"):
+    for key in ("PRESS_STOP_BOUND_S", "PRESS_START_BOUND_S", "PRESS_BACKUP_BOUND_S",
+                "PRESS_BACKUP_ASK_S"):
         if not SECONDS_RE.match(env.get(key, "")):
             raise Refusal("%s is not a whole number of seconds: %r" % (key, env.get(key, "")))
         bounds[key] = int(env[key])
     if mine is None or (mine and not UNIT_RE.match(mine)):
         raise Refusal("PRESS_LIVE_UNIT names no unit: %r" % mine)
+    first, rest, left = (env.get("PRESS_BACKUP_" + key, "").split() for key in ("FIRST", "REST", "LEFT"))
+    named = first + rest + left
+    if not rest or not all(JOB_RE.match(job) for job in named) or len(set(named)) != len(named):
+        # No jobs to take is a broken hand-over, not "nothing to back up": the table is never empty.
+        raise Refusal("PRESS_BACKUP_FIRST, _REST and _LEFT do not name the jobs, each once and plainly, "
+                      "with some to take after the first: %r, %r, %r" % (first, rest, left))
+    fmt = env.get("PRESS_BACKUP_UNIT", "")
+    try:
+        units_ok = fmt.count("%s") == 1 and all(UNIT_RE.match(fmt % job) for job in first + rest)
+    except (TypeError, ValueError):
+        units_ok = False
+    if not units_ok:
+        raise Refusal("PRESS_BACKUP_UNIT is no unit name with one %%s for the job: %r" % fmt)
+    for key in ("PRESS_BACKUP_STAMPS", "PRESS_KOPIA"):
+        if not prepare.STATE_RE.match(env.get(key, "")):
+            raise Refusal("%s is not an absolute path of plain characters: %r" % (key, env.get(key, "")))
+    if not SPACING_RE.match(env.get("PRESS_BACKUP_SPACING_S", "")):
+        raise Refusal("PRESS_BACKUP_SPACING_S is not a number of seconds: %r"
+                      % env.get("PRESS_BACKUP_SPACING_S", ""))
     return {"unit": unit, "progress": progress, "keep_up": keep, "mine": mine,
-            "stop_s": bounds["PRESS_STOP_BOUND_S"], "start_s": bounds["PRESS_START_BOUND_S"]}
+            "stop_s": bounds["PRESS_STOP_BOUND_S"], "start_s": bounds["PRESS_START_BOUND_S"],
+            "first": first, "rest": rest, "left": left, "job_unit": fmt,
+            "stamps": env["PRESS_BACKUP_STAMPS"], "kopia": env["PRESS_KOPIA"],
+            "spacing_s": float(env["PRESS_BACKUP_SPACING_S"]),
+            "bound_s": bounds["PRESS_BACKUP_BOUND_S"], "ask_s": bounds["PRESS_BACKUP_ASK_S"]}
 
 
 def own_unit():
@@ -294,31 +365,51 @@ def systemctl(*args, timeout=30):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
+def show(units, props):
+    """{unit: {property: value}} as systemd says now, for each unit asked, or None when it could
+    not be asked — an answer that does not name each unit asked is no answer."""
+    try:
+        p = subprocess.run(["systemctl", "show", "-p", "Id", *[arg for prop in props for arg in ("-p", prop)],
+                            "--", *units], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    seen, block = {}, {}
+    for line in p.stdout.splitlines() + [""]:
+        if not line.strip():
+            if block.get("Id"):
+                seen[block["Id"]] = block
+            block = {}
+            continue
+        key, _, value = line.partition("=")
+        block[key] = value
+    return seen if set(seen) == set(units) else None
+
+
 def unit_states(units):
     """{unit: [its ActiveState, its LoadState]} as systemd says now, or None when it could not
     be asked. A unit systemd does not know says `not-found`, and is never taken for one that is
     there (CLAUDE.md: a guessed name reads as a clean run)."""
     if not units:
         return {}
-    try:
-        p = subprocess.run(["systemctl", "show", "-p", "Id", "-p", "ActiveState", "-p",
-                            "LoadState", "--", *units], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
+    seen = show(units, ("ActiveState", "LoadState"))
+    if seen is None:
         return None
-    if p.returncode != 0:
+    return {u: [seen[u].get("ActiveState"), seen[u].get("LoadState")] for u in units}
+
+
+def busy_units(units):
+    """The units among these that run or wait to — between two states, or with a job queued —
+    by systemd's word now: [] when none does, None where it could not be asked. A start that is
+    queued and not yet begun says `inactive` with its `Job` set (systemd 260.5 prints `Job=`
+    when there is none), and is never taken for a job that has ended."""
+    if not units:
+        return []
+    seen = show(units, ("ActiveState", "Job"))
+    if seen is None:
         return None
-    states, block = {}, {}
-    for line in p.stdout.splitlines() + [""]:
-        if not line.strip():
-            if block.get("Id"):
-                states[block["Id"]] = [block.get("ActiveState"), block.get("LoadState")]
-            block = {}
-            continue
-        key, _, value = line.partition("=")
-        block[key] = value
-    if set(states) != set(units):
-        return None  # an answer that does not name each unit asked is no answer
-    return states
+    return [u for u in units if seen[u].get("ActiveState") in BUSY or seen[u].get("Job", "").strip()]
 
 
 def active(states, unit):
@@ -458,6 +549,240 @@ def stop_services(rec, conf, moved, child):
     return [words_ for words_, _ in problems]
 
 
+# ---------------------------------------------------------------- the backup box, and the snapshots
+
+def job_unit(conf, job):
+    """A job's unit, by the module's one spelling of it (PRESS_BACKUP_UNIT)."""
+    return conf["job_unit"] % job
+
+
+def ask_kopia(conf):
+    """The jobs' own pre-flight question of the backup box, `kopia-mesh repository status`: (its
+    exit — None where it could not be run or did not return in ASK_TRY_S — and its last words)."""
+    try:
+        p = subprocess.run([conf["kopia"], "repository", "status"], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=ASK_TRY_S)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, clip(e, 200)
+    lines = [line.strip() for line in (p.stdout + p.stderr).splitlines() if line.strip()]
+    return p.returncode, clip(lines[-1], 200) if lines else ""
+
+
+def ask_box(rec, conf, moved):
+    """THE BACKUP BOX (the header), before the stop: the problems, in the record's words — none
+    when the box answered."""
+    t0 = time.monotonic()
+    box = {"asked": iso(now()), "answered": False, "tries": 0, "took_s": None, "said": None}
+    rec["backup"]["box"] = box
+    moved(walk.begin(rec["walk"], STOP, time.time(), doing="asking the backup box"))
+    while True:
+        box["tries"] += 1
+        code, said = ask_kopia(conf)
+        box["said"] = said or None
+        if code == 0:
+            box["answered"] = True
+            break
+        if time.monotonic() - t0 >= conf["ask_s"]:
+            break
+        if box["tries"] == 1:
+            moved(walk.count(rec["walk"], STOP, None,
+                             doing="the backup box does not answer — asking again"))
+        time.sleep(ASK_EVERY_S)
+    box["took_s"] = int(round(time.monotonic() - t0))
+    if box["answered"]:
+        return []
+    moved(walk.fail(rec["walk"], STOP, time.time(), "backup box silent"))
+    return ["did not answer in %d s, asked %d times%s"
+            % (box["took_s"], box["tries"], ": %s" % box["said"] if box["said"] else "")]
+
+
+def stamped(conf, job):
+    """(when the job last wrote its stamp, as an epoch, or None where it has none; why it could
+    not be read, or None) — a stamp that is not there is told from one that could not be read."""
+    try:
+        return os.stat(os.path.join(conf["stamps"], job)).st_mtime, None
+    except FileNotFoundError:
+        return None, None
+    except OSError as e:
+        return None, clip(e, 200)
+
+
+def end_clients(child):
+    """The job clients a run started and still waits on: ended, each — the jobs themselves go
+    on in systemd, as a stop does when its client goes."""
+    for proc, _ in (child.get("jobs") or {}).values():
+        prepare.end_child({"proc": proc})
+
+
+def take_snapshots(rec, conf, moved, child):
+    """The station `backup` (the header, THE SNAPSHOTS): the problems, each in the record's
+    words — none when the station is done."""
+    snap = rec["backup"]
+    first, rest = conf["first"], conf["rest"]
+    jobs = first + rest
+    snap["began"] = iso(now())
+    snap["jobs"] = {job: {"unit": job_unit(conf, job), "started": None, "ended": None,
+                          "took_s": None, "exit": None, "said": None, "stamp": None, "ok": None,
+                          "reason": None} for job in jobs}
+    moved(walk.begin(rec["walk"], BACKUP, time.time(), n=len(jobs), doing="starting the jobs"))
+    t0 = time.monotonic()
+    deadline = t0 + conf["bound_s"]
+    clients = child.setdefault("jobs", {})
+    began_t, ended_t = {}, {}
+    shown = [None]
+
+    def start(job):
+        said = tempfile.TemporaryFile(mode="w+")
+        began_t[job] = time.time()
+        snap["jobs"][job]["started"] = iso(now())
+        # `--wait` returns when the job has ended — the night's own, where it was running
+        # already — and its exit says how; its words go to a file, never a pipe nobody drains.
+        clients[job] = (subprocess.Popen(["systemctl", "start", "--wait", "--", job_unit(conf, job)],
+                                         stdin=subprocess.DEVNULL, stdout=said,
+                                         stderr=subprocess.STDOUT, text=True), said)
+
+    def ended(job):
+        if job in clients and clients[job][0].poll() is not None:
+            ended_t.setdefault(job, time.time())
+            return True
+        return False
+
+    def tell(doing=None):
+        done = sum(1 for job in jobs if ended(job))
+        words = doing or "%d of %d taken" % (done, len(jobs))
+        if (done, words) != shown[0]:
+            moved(walk.count(rec["walk"], BACKUP, done, doing=words))
+            shown[0] = (done, words)
+
+    def wait(done, until, doing=None):
+        while not done():
+            left = until - time.monotonic()
+            if left <= 0:
+                break
+            tell(doing)
+            time.sleep(min(POLL_S, left))
+        tell(doing)
+
+    # First, each alone: a job whose service the stop keeps up stops and starts it itself.
+    for job in first:
+        if time.monotonic() >= deadline:
+            break
+        start(job)
+        wait(lambda: ended(job), deadline, "%s's own window" % job)
+    # Then the rest, one every PRESS_BACKUP_SPACING_S seconds, side by side.
+    for i, job in enumerate(rest):
+        if time.monotonic() >= deadline:
+            break
+        start(job)
+        if i < len(rest) - 1:
+            wait(lambda: False, min(time.monotonic() + conf["spacing_s"], deadline))
+    wait(lambda: all(ended(job) for job in clients), deadline)
+    took = int(round(time.monotonic() - t0))
+
+    failed, running, unstarted, unstamped = [], [], [], []
+    for job in jobs:
+        one = snap["jobs"][job]
+        if job not in clients:
+            unstarted.append(job)
+            one.update(ok=False, reason="not started: the snapshots' time had run out")
+            continue
+        proc, said = clients[job]
+        still = not ended(job)
+        if still:
+            prepare.end_child({"proc": proc})  # the client goes; the job goes on in systemd
+        said.seek(0)
+        words = clip(said.read(), 300) or None
+        said.close()
+        one["said"] = words
+        if still:
+            running.append(job)
+            one.update(ok=False, reason="still running %d s after the snapshots began — it goes on "
+                                        "in systemd" % took)
+            continue
+        stamp, unread = stamped(conf, job)
+        one.update(ended=iso(datetime.datetime.fromtimestamp(ended_t[job], datetime.timezone.utc)),
+                   took_s=int(round(ended_t[job] - began_t[job])), exit=proc.returncode,
+                   stamp=iso(datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc))
+                   if stamp is not None else None)
+        if proc.returncode != 0:
+            failed.append(job)
+            one.update(ok=False, reason="its start returned %d%s — journalctl -u %s"
+                       % (proc.returncode, ": %s" % words if words else "", one["unit"]))
+        elif stamp is None or stamp < began_t[job]:
+            unstamped.append(job)
+            one.update(ok=False, reason="it ended well and its stamp is not newer than its start: %s"
+                       % ("it could not be read: %s" % unread if unread
+                          else "the last is from %s" % one["stamp"] if stamp is not None
+                          else "it has none"))
+        else:
+            one["ok"] = True
+
+    problems = []
+    if failed:
+        problems.append(("failed: %s" % ", ".join(job_unit(conf, j) for j in failed),
+                         "%d failed: %s" % (len(failed), ", ".join(failed))))
+    if running:
+        problems.append(("still running %d s after the station began, its bound — they go on in "
+                         "systemd: %s" % (took, ", ".join(job_unit(conf, j) for j in running)),
+                         "no end in %d s: %s" % (conf["bound_s"], ", ".join(running))))
+    if unstarted:
+        problems.append(("not started, the bound having passed: %s" % ", ".join(unstarted),
+                         "%d not started" % len(unstarted)))
+    if unstamped:
+        problems.append(("ended well and wrote no stamp after its start: %s" % ", ".join(unstamped),
+                         "%d unstamped: %s" % (len(unstamped), ", ".join(unstamped))))
+    # From the other side: every unit of the stop's list still down, each unit it keeps up up.
+    receipt = rec["stop"].get("receipt") or {}
+    held = ([str(u) for u in (receipt.get("units") or {})]
+            + [str(u) for u in (receipt.get("already_down") or [])])
+    states = unit_states(held + list(conf["keep_up"]))
+    if states is None:
+        snap["after"] = None
+        problems.append(("whether the services stayed off, and the units the stop keeps up stayed "
+                         "up, was not read", "services unread"))
+    else:
+        came_back = [u for u in held if states[u][0] not in ("inactive", "failed")]
+        down = [u for u in conf["keep_up"] if not active(states, u)]
+        snap["after"] = {"came_back": came_back, "keep_up": {u: states[u][0] for u in conf["keep_up"]}}
+        if came_back:
+            problems.append(("up again after the stop, and would run through the reboots: %s"
+                             % ", ".join(came_back),
+                             "%d came back: %s" % (len(came_back), ", ".join(short(u) for u in came_back))))
+        if down:
+            problems.append(("kept up and not active after the snapshots: %s" % ", ".join(down),
+                             "%d kept up, down: %s" % (len(down), ", ".join(short(u) for u in down))))
+    snap.update(ended=iso(now()), took_s=took, ok=not problems,
+                reason="; ".join(words_ for words_, _ in problems) or None)
+    taken = sum(1 for job in jobs if snap["jobs"][job]["ok"])
+    acts = walk.count(rec["walk"], BACKUP, taken, len(jobs))
+    if problems:
+        moved(walk.fail(acts, BACKUP, time.time(), problems[0][1]))
+    else:
+        moved(walk.end(acts, BACKUP, time.time(), did="%d taken" % taken))
+    return [words_ for words_, _ in problems]
+
+
+def snapshots_sentence(snap, left):
+    jobs = snap.get("jobs") or {}
+    return "%d of %d taken in %s s%s" % (
+        sum(1 for one in jobs.values() if one.get("ok")), len(jobs), snap.get("took_s"),
+        ", %s left to its own box's turn" % ", ".join(left) if left else "")
+
+
+def wait_for_snapshots(conf):
+    """Wait, up to the snapshots' bound, while any job the station takes runs or waits to (the
+    header, THE START-BACK): (the seconds waited, the units still running — [] when none), or
+    (the seconds waited, None) where systemd could not say."""
+    units = [job_unit(conf, job) for job in conf["first"] + conf["rest"]]
+    t0 = time.monotonic()
+    while True:
+        running = busy_units(units)
+        waited = int(round(time.monotonic() - t0))
+        if not running or time.monotonic() - t0 >= conf["bound_s"]:
+            return waited, running
+        time.sleep(POLL_S)
+
+
 def carried(state, staged):
     """The update a run carries, for its record: None with nothing staged — a run by hand on
     what each box runs — else its name, when it was staged and by which run of part 2, and when
@@ -502,6 +827,11 @@ def run(roster, state, lock_fd, stands, conf, upto):
         "stop": {"unit": conf["unit"], "began": None, "ended": None, "took_s": None,
                  "exit": None, "said": None, "receipt": None, "keep_up": None, "ok": None,
                  "reason": None},
+        # The backup box's answer, asked before the stop, and the snapshots (`take_snapshots`).
+        "backup": {"box": None, "began": None, "ended": None, "took_s": None,
+                   "spacing_s": conf["spacing_s"], "bound_s": conf["bound_s"],
+                   "left": list(conf["left"]), "jobs": None, "after": None, "ok": None,
+                   "reason": None},
         # What the unit's stop step started again, once it has (`start_back`).
         "start_back": None,
         "detail": ("the update run %s prepared, staged on every box" % update["run"] if update
@@ -520,25 +850,44 @@ def run(roster, state, lock_fd, stands, conf, upto):
         tell_feed(state, "running")
         say("run %s: started — %s; it walks %s, kept in %s"
             % (run_id, rec["detail"], ", ".join(upto), run_dir))
-        why = stop_services(rec, conf, moved, child)
+        snapshots = BACKUP in upto
+        # The backup box first, where the snapshots are walked: with no answer nothing stops.
+        silent = ask_box(rec, conf, moved) if snapshots else []
+        stop_why = [] if silent else stop_services(rec, conf, moved, child)
+        snap_why = (take_snapshots(rec, conf, moved, child)
+                    if snapshots and not (silent or stop_why) else [])
         rec["outcome"] = NOT_LIVE
-        if why:
-            rec["why"] = ["the services' stop: %s" % line for line in why]
+        if silent:
+            rec["why"] = ["the backup box: %s — nothing was stopped" % line for line in silent]
+            rec["detail"] += (" — the backup box %s; nothing was stopped, and nothing is started "
+                              "again" % " · ".join(silent))
+        elif stop_why:
+            rec["why"] = ["the services' stop: %s" % line for line in stop_why]
             rec["detail"] += (" — the services' stop went wrong: %s; its unit's stop step starts "
-                              "again what it stopped" % " · ".join(why))
+                              "again what it stopped" % " · ".join(stop_why))
+        elif snap_why:
+            rec["why"] = ["the snapshots: %s" % line for line in snap_why]
+            rec["detail"] += (" — the services stopped: %s; the snapshots went wrong: %s; its "
+                              "unit's stop step starts the services again once no snapshot runs"
+                              % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]),
+                                 " · ".join(snap_why)))
         else:
             rec["why"] = ["part 3 is built as far as its %s, and a run ends there: its unit's "
                           "stop step starts the services again" % upto[-1]]
-            rec["detail"] += (" — the services stopped: %s; part 3 is built as far as its %s, "
+            rec["detail"] += (" — the services stopped: %s%s; part 3 is built as far as its %s, "
                               "and its unit's stop step starts them again"
-                              % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]), upto[-1]))
+                              % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]),
+                                 "; the snapshots: %s" % snapshots_sentence(rec["backup"], conf["left"])
+                                 if snapshots else "", upto[-1]))
     except prepare.Stopped as e:
         prepare.end_child(child)
+        end_clients(child)
         rec["outcome"], rec["why"], code = "stopped", ["stopped by %s" % e], 1
         rec["walk"] = walk.stop(rec["walk"], time.time(), "stopped")
         rec["detail"] += " — stopped by %s; its unit's stop step starts again what the stop stopped" % e
     except Exception as e:  # noqa: BLE001 — whatever it was, the record says the run ended on it
         prepare.end_child(child)
+        end_clients(child)
         traceback.print_exc()
         rec["outcome"], rec["why"], code = "crashed", [clip("%s: %s" % (type(e).__name__, e))], 1
         rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
@@ -595,7 +944,7 @@ def wait_for_stop(conf):
         code, said = systemctl("show", "-p", "ActiveState", "--value", "--", conf["unit"])
         if code != 0:
             return None
-        if said.strip() not in ("activating", "deactivating", "reloading"):
+        if said.strip() not in BUSY:
             return int(round(time.monotonic() - t0))
         if time.monotonic() - t0 >= conf["stop_s"]:
             return None
@@ -711,6 +1060,21 @@ def start_back(state, conf, environ=None):
         return keep({"at": iso(now()), "asked": None, "back": None, "not_back": None, "how": how,
                      "reason": "the receipt was not read: %s" % why}, 1)
     targets = [str(u) for u in (receipt.get("units") or {})]
+    # No snapshot may read a service while it starts (D4 of #54): the jobs the station takes —
+    # one a run left in its snapshots, or the night's own — end first, up to their bound.
+    snaps_waited, running = wait_for_snapshots(conf) if targets else (0, [])
+    if running is None or running:
+        snag = ("whether a snapshot job still runs could not be read" if running is None
+               else "%d snapshot job%s still running %d s on, the snapshots' bound: %s"
+               % (len(running), "" if len(running) == 1 else "s", snaps_waited, ", ".join(running)))
+        say("start-back: run %s — %s — nothing is started, so that no snapshot reads a service as it "
+            "starts; a hand starts what the stop stopped once they have ended (journalctl -u %s)"
+            % (run_id, snag, conf["unit"]))
+        if rec is not None:
+            rec["detail"] = (rec.get("detail") or "") + " · not started again: %s" % snag
+        return keep({"at": iso(now()), "asked": None, "back": None, "not_back": None, "how": how,
+                     "waited_s": waited, "snapshots_waited_s": snaps_waited,
+                     "snapshots_running": running, "reason": snag}, 1)
     said = None
     if targets:
         code, said = systemctl("start", "--", *targets, timeout=conf["start_s"])
@@ -721,7 +1085,8 @@ def start_back(state, conf, environ=None):
     back = [u for u in targets if active(states, u)]
     not_back = [u for u in targets if u not in back]
     took = int(round(time.monotonic() - t0))
-    done = {"at": iso(now()), "took_s": took, "waited_s": waited, "asked": len(targets),
+    done = {"at": iso(now()), "took_s": took, "waited_s": waited, "snapshots_waited_s": snaps_waited,
+            "snapshots_running": [], "asked": len(targets),
             "back": len(back), "not_back": not_back if states is not None else None,
             "said": clip(said, 300) if said else None, "how": how,
             "reason": None if states is not None else "the units' states were not read"}

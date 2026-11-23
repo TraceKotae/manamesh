@@ -1,11 +1,14 @@
 { lib, ... }:
 # modules/backup-jobs.nix — the canonical per-service backup job table (ADR-0011 Phase 9).
 #
-# SINGLE SOURCE OF TRUTH for both sides of the orchestration:
+# SINGLE SOURCE OF TRUTH for every side of the orchestration:
 #   * hosts/msa2/backups.nix — stop pod -> snapshot msa2Paths -> (if nasPaths) trigger the
 #     nas-resident snapshot over SSH and wait -> start pod; one staggered timer per service.
 #   * hosts/nas/backups.nix  — one snapshot unit per service that HAS nasPaths, plus the
 #     forced-command SSH trigger msa2 calls.
+#   * hosts/msa2/press.nix   — the press's part 3 starts msa2's units after its stop: every job
+#     but those resident on forgebee, whose own reboot unit takes the forge's snapshot right
+#     before that box goes down (ADR-0102 decisions 5, 6 and 8; [[press-takes-its-snapshots]]).
 #
 # Source-isolation gate (ADR-0011, non-negotiable): every path here is its OWN Kopia
 # source (root@<host>:/path). NEVER reuse a path across services — per-source retention

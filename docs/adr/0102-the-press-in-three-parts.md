@@ -2653,3 +2653,58 @@ stopped one unit, left the stop to finish by itself in 16.3 s, and its stop step
 all 29 active again 28 s after the kill and recorded the run `died`. The killed run's failed
 unit paged once through `hosts_msa2`, resolved after a reset by hand. The wall's own screen
 read row 3 as `no update is staged — part 2 stages one`.
+
+## Amendment (2026-11-23): part 3 takes its snapshots — the backup box first, the nightly jobs as they are, and its stop step waits for them ([[pi-consolidation]] #54)
+
+Shown #54 with six calls and a recommendation each, Daniel answered *"D0 54 alone"*, *"D1 A"*,
+*"D2 A"*, *"D3 A correct. A failed backup is a red light for the press"*, *"D4 B"* and *"D5 B -
+we dont care about downtime"*, then *"go"*.
+
+- **The backup box is asked before anything stops** (D1, A). A run that walks the snapshots
+  asks the repository the jobs' own pre-flight question, `kopia-mesh repository status`, as
+  patient as theirs — four minutes, every ten seconds — and ends `not live` with nothing
+  stopped when it gets no answer: a nightly job asks with its service still up, part 3 with the
+  services down already. Put beside it: no check, each job's own pre-flight then waiting with
+  the services off.
+- **One start every 20 s** (D2, A): his number for the old press's 5.4 (2026-08-22), the one
+  spacing the estate has run. Put beside it: all at once, a minute or two shorter, never run.
+- **A failed backup is a red light for the press** (D3, A, his words): a job that fails ends the
+  run before any reboot, `not live`, as a bad stop does — the services back, the update still
+  staged and `main` still closed, the third row offering part 3 again once it is mended. Put
+  beside it: named, and the part going on with the night's snapshot standing in.
+- **The stop step waits for the snapshots** (D4, B). Before it starts a service it waits while
+  any job the station takes runs, or waits to — one a run left when it was stopped, crashed or
+  killed in its snapshots, or the night's own — up to the snapshots' bound, so that no
+  snapshot reads a service while it starts. Past the bound, or where it cannot ask, it starts
+  nothing and fails its unit by name, and a hand starts what the stop stopped once they have
+  ended. The agent's recommendation was A, to stop the jobs still running first and start the
+  services at once, a snapshot cut short simply missing.
+- **Its proof is three runs on the live estate** (D5, B): one whole; one killed with SIGKILL in
+  its snapshots, its stop step seen waiting for them; and one with a job failed on purpose by a
+  runtime drop-in, seen ending the run before any reboot. Put beside it: two runs, the failed job
+  in the suite alone, the agent's recommendation; and one run.
+
+What the build settled, the agent's:
+
+- **The snapshots are the nightly jobs' own units**, started as they are: each starts again
+  only what was running when it began (`hosts/msa2/backups.nix`), so after the stop it takes
+  its service cold and starts nothing, and the snapshots, the stamps, `backups_nightly` and the
+  hub's oldest backup stay one thing. ntfy's job, whose service the stop keeps up, stops and
+  restarts the pager itself and goes first and alone, as the old press's 5.3 did.
+- **Which jobs is read off the table once, at eval** (`hosts/msa2/press.nix`): every job but
+  those resident on forgebee, the forge's, which forgebee's own reboot unit takes in its turn
+  (decisions 5 and 6, [[forgebee-in-the-press]]); until that unit is built a run of part 3 takes
+  no snapshot of the forge, and the nightly one still does. The jobs' unit name is spelled
+  once there and an assertion holds it to what msa2 declares.
+- **A job is taken on its own words**: its start, `systemctl start --wait`, returns 0 — it
+  returns when the job has ended, the night's own included where one was running — and its
+  stamp, which it writes only when every source went through, is newer than that start. Then
+  the station reads from the other side that every unit of the stop's list, the ones found
+  down included, is still down and each unit the stop keeps up is up.
+- **A start queued and not yet begun counts as running** for the stop step: systemd 260.5's
+  `systemctl show` prints `Job=` for a unit with none, and a queued start says `inactive`.
+- **The bound is the old press's, 90 minutes** — a backstop for a job that hangs; last night
+  each job took 1 to 46 s on its own — and part 3's unit's two timeouts grow by it, read off
+  the stop's and the units' own as before.
+
+Nothing else of the part is built: nas and kopia's reboots are #55.

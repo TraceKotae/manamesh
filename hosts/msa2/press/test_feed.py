@@ -255,7 +255,7 @@ class Suite(unittest.TestCase):
         # The entry asks it as the part is built: the third row's answer is the one above.
         self.stand(staged=staged, main="closed")
         self.assertEqual(feed.answer(3, False, self.state), feed.live_answer(self.state, False))
-        self.assertEqual(feed.answer(3, False, self.state)["why"], feed.LIVE_PARTIAL % "stop")
+        self.assertEqual(feed.answer(3, False, self.state)["why"], feed.LIVE_PARTIAL % "backup")
 
     def test_a_lock_that_could_not_be_asked_is_never_a_part_that_would_start(self):
         with mock.patch.object(feed, "held", side_effect=PermissionError(13, "Permission denied")):

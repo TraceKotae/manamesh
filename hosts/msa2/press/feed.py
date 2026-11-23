@@ -205,7 +205,7 @@ RUNNING = RUNNING_FMT % 1
 # — live.py walks the list up to it, and will not load without code for each — or None once
 # it walks them all, when the wall may start it. Here and not in walk.py, since this file is
 # handed out by itself and imports nothing of its folder (update-control's suite).
-LIVE_BUILT = "stop"
+LIVE_BUILT = "backup"
 NOTHING_STAGED = "no update is staged — part 2 stages one"
 LIVE_PARTIAL = "part 3 is built as far as its %s, so the wall does not start it"
 # How far part 2 walks on this box: the roster's `through`, handed over by the module as this

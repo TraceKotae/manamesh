@@ -478,7 +478,8 @@ ADR-0102's amendments of those days.)
 - **Part 3's row says the part's own answer** (Daniel, 2026-11-23, [[pi-consolidation]] #53;
   ADR-0102's amendment of that day): its check — a part running, a hold, `main` closed with
   nothing staged — then `no update is staged — part 2 stages one`, then `part 3 is built as
-  far as its stop, so the wall does not start it`. The part is built along its walk, a
+  far as its backup, so the wall does not start it` (its `backup` since #54, the station
+  name moving as each is built). The part is built along its walk, a
   station a session, and the row takes no tap until it is built whole and an update is
   staged; a run by hand on msa2 walks what is built ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md),
   «A run of part 3, as far as it is built»). When it would start, its second tap posts
