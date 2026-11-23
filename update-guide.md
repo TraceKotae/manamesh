@@ -129,6 +129,15 @@ and its run, which no longer exists.
   ADR-0075's 2026-10-02 amendment). Since 2026-11-20 an eighth, Leaflet 1.9.4, which the campaign
   wikis' map plugin serves — the last of its 1.x line, so it has nothing to move to until 2.0, a hop
   of its own (Daniel, 2026-11-20: *"as recommended"*; [[quartz-v5-campaign-sites]]).
+- **The NixOS release line** — the branch a flake names for nixpkgs (`nixos-26.05`). The press moves
+  an input only within the branch its flake names, never onto another (ADR-0102's amendment of
+  2026-11-16), so a new release is a change by hand: the hosts' own, a session per repo (Daniel,
+  2026-11-14: *"yes - given the press doesnt already move them."*; [[release-2611-upgrade]]), and the
+  images' own package set ([[images-own-pin]]) in one change after the hosts have landed on the new
+  release, carrying the fixes the images need there (Daniel, 2026-11-23: *"yes we have to move the
+  "pin" to nix 26.11 -> afterwards everything moves again. Am I wrong here? But its one change."*;
+  ADR-0080's amendment of that day; [[images-follow-release]]). After that change both name one
+  branch again, and the press moves them together.
 
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 

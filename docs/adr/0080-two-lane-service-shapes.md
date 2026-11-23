@@ -204,10 +204,18 @@ whole goal is about moving stuff out of the press that doesnt need to depend on 
   builds as one environment its units call by store path; a pod would have given up its secrets, which
   only the container's own age key reads, and the tie of its api and worker that systemd holds (the
   agent's weighing). The container's NixOS stays on the hosts' release: a package from another package
-  set inside a system on it, as ADR-0019's overlay already does with netbird and claude-code.
+  set inside a system on it, as ADR-0019's overlay already does with netbird and claude-code. So does its
+  agent box's guest, beside the monitor that boots it (*"yes that should follow our nixpgks, so a 26.05
+  sandbox under nix 26.11 cannot happen."*).
 - **status, games, hub, claude and claude-usage stay in lane 1**, beside exit and, for now, dndlog and
   vault (Daniel, 2026-11-21): *"Id leave them out as well. They may be relevant later, but right now they
   are at low risk of breaking since its basically just nginx."*
+- **The images' package set reaches a new release by one change by hand**, after the hosts have landed
+  on it (*"yes we have to move the "pin" to nix 26.11 -> afterwards everything moves again. Am I wrong
+  here? But its one change."*). Within its release the press moves it with no hand, as it does every
+  input; it never moves an input onto another branch, the hosts' nixpkgs included, whose release is
+  moved by hand too (`update-guide.md`, «Moved by hand»). The change carries the fixes the images need
+  on the new release, apart from the hosts' move; after it both name one branch again.
 
 **Amended 2026-10-23 ([ADR-0095](0095-obsidianai-agent-box.md) §1) — a small VM for a job, beside the
 two lanes.** obsidianai's agent runs each run in a VM of its own under cloud-hypervisor (Daniel:
