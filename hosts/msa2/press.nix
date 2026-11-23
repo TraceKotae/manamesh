@@ -231,12 +231,13 @@ let
   #     (estate-lib's reboot-lane.nix).
   #   * Twenty-five seconds one ask may take: ssh gives up on a connection after ten, and
   #     the rest is the box's own answer.
-  #   * Five hours from the merge a box may take to stage, then the press holds at every
-  #     box that has not. The estate's own boxes stage only once main's own gate has
-  #     passed — 16 to 88 minutes for an update — and until the hosts' quiet hours are
-  #     gone a merge whose poke a box dropped is staged when its timer comes round at
-  #     06:00 UTC ([[quiet-hours-removed]]): three hours would hold the press for a box
-  #     that is only waiting.
+  #   * Five hours from the FIRST merge, one clock (Daniel, 2026-11-23): the wait for the
+  #     estate's own gate on main, which the other repos merge after (press/stage.py, THE
+  #     MERGE), the merges after it and every box's stage; then the press holds at that
+  #     gate, or at every box that has not staged. That gate takes 16 to 88 minutes for an
+  #     update, and until the hosts' quiet hours are gone a merge whose poke a box dropped
+  #     is staged when its timer comes round at 06:00 UTC ([[quiet-hours-removed]]): three
+  #     hours would hold the press for a box that is only waiting.
   #   * At its SECOND failed try of the update's commit a box that keeps trying holds the
   #     press (Daniel, 2026-11-20: «the second it is.»): a download that broke fails one
   #     tick and passes the next, fifteen to thirty minutes later.
@@ -247,7 +248,9 @@ let
 
   # PART 2'S UNIT lives for as long as its waits add up to — eleven hours (Daniel,
   # 2026-11-21, told that «about nine» had left out the wait for msa2's build lock): the
-  # lock, the builds of the first round, the gates, the merge and the boxes. Each wait
+  # lock, the builds of the first round, the gates, the merge up to its first merge, and
+  # the one clock from there — the wait for the estate's own gate on main, the merges
+  # after it and the boxes (Daniel, 2026-11-23: one clock, the unit's hours kept). Each wait
   # ends by name before the unit does; a run its unit ends is a failed unit, which pages,
   # and one it ends after the merge is a hold. msa2's build lock is NOT held that long:
   # the run ends its own builds at `runCeilingS` from its start — part 1's ceiling, and

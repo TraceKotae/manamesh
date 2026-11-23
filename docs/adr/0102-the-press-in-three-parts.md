@@ -2507,3 +2507,57 @@ goal's very last session, after its first run — *"It can be the very last sess
 consolidation goal."* (Daniel, the same day). What the whole press on those two days means — its
 parts started by themselves, or by him at the wall on those days — is his, in that session.
 Nothing on msa2 changed.
+
+## Amendment (2026-11-23): the box repos merge after the estate's own gate on `main` ([[pi-consolidation]] #50)
+
+Decision 4 and the amendment of 2026-11-18 merge the four repos one after another, in the boxes'
+order, the moment every gate is green; the amendment of 2026-11-21 then read manamesh's own gate
+on `main` while part 2 waited for the boxes. So during part 2's first real run (#16) nixci,
+wallbee and forgebee built and staged their own systems while manamesh's gate on `main` — which
+runs on nixci, `nix flake check` and all — could still be running there. Daniel, that night: *"i
+dont think its good for the simple reason of limited ram on nixci. Perhaps nixci wallbee and
+forgebee should wait for nas kopia and msa2, or at least the main gate to finish before building
+their own systems."*, then *"For simplicity I would simply wait for the main gate, then have the
+3 boxes stage their own closures"* ([[own-repo-boxes-stage-after-main-gate]]). His four calls,
+2026-11-23, at the layout of #38:
+
+- **The press holds the merge back, not the boxes** (*"D1 A"*). Part 2 merges the repo whose boxes
+  wait for its own gate on `main` — the estate's own, `gated_main` — first, waits for that gate for
+  the merged commit, and only then merges nixci's, wallbee's and forgebee's. After a merge each
+  box starts by itself and the press only reads it, so the merge is the press's one lever; against
+  each box waiting by itself, which would need estate-lib's self-update, the three repos and a
+  token on every box that reads manamesh's pipelines.
+- **"Finished" means passed** (*"D2 passed as recommended"*). A red gate holds the press at
+  `manamesh's gate on main` with the three box repos never merged — their merge requests closed by
+  the run's ending, their `main`s untouched — where before the same red held with all four merged
+  and those boxes staged.
+- **One clock** (*"D3 one clock"*). The boxes' five hours count from the first merge, and the wait
+  for the gate comes out of them: part 2's unit keeps its eleven hours, against a bound of the
+  gate's own and a unit of fourteen.
+- **A real run is the proof** (*"D4 a real run as proof."*), against the agent's recommendation of
+  the suites and a drill alone: an update that moves nothing, taken through part 2 and a reboot
+  round by hand, with him there. A red gate cannot be fired on the real repos without a real
+  hold, so it is fired on the two drill projects beside the suites (*"D1 A"*, 2026-11-23, at #50's
+  layout), and Daniel starts the real run at the wall (*"I can tap it -> guaranteeing im present
+  for the run."*).
+
+What the build settled, the agent's, each said to him at #50's layout and not asked:
+
+- **While the press waits, the box repos' merge requests are drafts again**, and they are readied
+  and read again before their merge — GitLab merges no draft, so no hand merges one squashed,
+  which drops the stage marker and switches the box live. A box repo's `main` that moved during the
+  wait is a hold by name: a run takes no repo again once it has merged (the amendment of
+  2026-11-18).
+- **The merges after the wait get fifteen minutes of their own** for a GitLab that does not answer
+  (`merge.away_s`), never past the one clock: the one deadline from the station's start would have
+  been spent by the wait itself.
+- **The boxes' station reads no gate**: the merge has read it. A gate its GitLab will not show is
+  unread and asked again until the clock is out, never red and never green.
+- **The wall gets no new station**: the band's merge station counts `1 of 4`, and the update tile
+  says `waiting for manamesh's gate` in place of the station's name, as it counts the boxes later.
+  The record is a `press-stage/v5`, with the clock's start (`clock`) and when the run read the
+  gate green (`main_gate_at`). A hold at the gate pages by name, as every hold.
+- **nixci gets no poke**: it takes `main` at its quarter hour (read 2026-11-23 in its
+  `modules/self-update.nix`), so a real part 2 grows by up to fifteen minutes. The box repos' own
+  gates on `main`, which still run on nixci right after their merges beside nixci's own stage, are
+  out of scope by his direction.

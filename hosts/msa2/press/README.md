@@ -318,8 +318,30 @@ box stages whatever its repo's `main` holds, so nothing else may land.
 5. **Each repo's `main` is closed on its GitLab right after its own merge**, and then its
    tip is read at the repo's home. In a project that merges fast-forward the tip is the
    commit the run pushed, under its own hash — the commit msa2 built every system from.
-6. **The run stops**, `not staged` with `merged` and `closed` true: reading every box's
-   stage is not built. `main` stays closed, and the next start is refused until the lift.
+6. **The other repos wait for the estate's own gate on `main`** (Daniel, 2026-11-23,
+   [[pi-consolidation]] #50; ADR-0102's amendment of that day). That gate runs on nixci,
+   whose 16 GB its `nix flake check` would otherwise share with nixci's own build of its
+   system. So a repo whose boxes take a merge only once its own gate has passed
+   (`gated_main`, «The roster»: the estate's own) merges first, wherever its boxes stand
+   in the order, and nixci's, wallbee's and forgebee's repos merge only once that gate
+   has passed for the merged commit — then each of those boxes builds its own system.
+   - **While it waits**, the others' merge requests are drafts again, so that no hand
+     merges one squashed — which drops the stage marker, and the box switches live — and
+     the gate is read every 20 s (`gates.poll_s`). On the wall the band's merge station
+     counts `1 of 4` and the update tile says `waiting for manamesh's gate`. Then the
+     merge requests are readied and read again, as in 2, and merged as in 4 and 5.
+   - **A gate that went red holds the press at that gate** (`manamesh's gate on main`),
+     with no other repo merged: their merge requests closed by the run's ending, their
+     `main`s as they were. So does one that has not passed when the run's one clock runs
+     out — five hours from the first merge, for the gate, the merges after it and every
+     box's stage («Every box stages»). The lift opens the one repo that merged.
+   - **A gate its GitLab will not show is unread** and asked again, never red and never
+     green; nothing is merged past it.
+   - **A `main` of the others that moved while the press waited is a hold by name**: a run
+     takes no repo again once it has merged.
+7. **On a roster that says `merge` the run stops**, `not staged` with `merged` and `closed`
+   true; on one that says `stage` it reads every box («Every box stages»). Either way
+   `main` stays closed, and the next start is refused until the lift.
 
 **How `main` is closed on a GitLab** is by the rules that protect branches there
 ([`gitlab.py`](gitlab.py), HOW A BRANCH STANDS). The press adds a covering rule — the
@@ -420,7 +442,6 @@ amendment of 2026-11-21).
   | it staged msa2's system and boots another one next | `boots another system` |
   | it names the commit as applied and booted another system: it took the update live | `took it live` |
   | its receipt counts two failed tries of the commit (nixci, forgebee, wallbee) | `failed twice` |
-  | its repo's own gate on `main` is red, so its boxes are never handed the update | `main's gate red` |
 
   Every failure a pass found is named, not the first alone. A box that was not read to its
   end when the press held waits again on the wall, and what it stages by itself from then
@@ -431,24 +452,24 @@ amendment of 2026-11-21).
   on nixci and up to thirty on the Beelinks. The number is the roster's (`stage.tries`).
   A failed try that is waited on is said once in the journal, with how the box's unit
   ended, and the wall says `a try failed` under the box.
-- **The estate's own repo is read for one thing more.** msa2, nas and kopia take `deploy`,
-  which the forge gate's last job moves to `main` after every green pipeline there. So
-  while the run waits it reads that pipeline — the newest GitLab made for the merged
-  commit on `main` — and a red one, or one with a failed job while it still runs, is a
-  failure with a name. The roster says which repos are so (`gated_main`).
+- **The estate's own gate on `main` has passed before the boxes are read.** msa2, nas and
+  kopia take `deploy`, which the forge gate's last job moves to `main` after every green
+  pipeline there; the merge waited for that pipeline before it merged the other repos
+  («The merge, and how `main` is closed», 6), and a red one held the press there.
 - **A box that could not be asked is unread, and asked again** — never failed, and never
   staged: a lane that is away, an answer short of a line, a state file the box itself
-  could not read. So is a gate on `main` its GitLab would not show. Each is said once in
-  the journal, however long it lasts.
-- **One number bounds the wait: five hours from the merge** (`stageCeilingS` in
-  [`../press.nix`](../press.nix)). Past it every box that has not staged is where the
-  press holds, each with the last thing it said. A box that never learned of the merge
-  says nothing new, and is found here. Five and not three, because main's own gate takes
-  up to an hour and a half for an update, and until the hosts' quiet hours are gone a box
-  that dropped its poke stages at 06:00 UTC ([[quiet-hours-removed]]).
+  could not read. Each is said once in the journal, however long it lasts.
+- **One clock bounds the wait: five hours from the first merge** (`stageCeilingS` in
+  [`../press.nix`](../press.nix); Daniel, 2026-11-23). It is the same clock the wait for
+  the estate's own gate counts on, so part 2's unit keeps its eleven hours. Past it every
+  box that has not staged is where the press holds, each with the last thing it said. A
+  box that never learned of the merge says nothing new, and is found here. Five and not
+  three, because main's own gate takes up to an hour and a half for an update, and until
+  the hosts' quiet hours are gone a box that dropped its poke stages at 06:00 UTC
+  ([[quiet-hours-removed]]).
 - **Every ending but one is a hold**, as after the first merge: the run ends `held`, the
-  unit fails, `main` stays closed, the entry names the boxes — or the gate — and the
-  lift, and the reporter pages it («A hold's page»). A run that is stopped or crashes while it reads the boxes leaves a hold at `the
+  unit fails, `main` stays closed, the entry names the boxes and the lift, and the
+  reporter pages it («A hold's page»). A run that is stopped or crashes while it reads the boxes leaves a hold at `the
   boxes' stage`, and says which boxes had staged.
 - **With every box staged the run ends `staged`.** The press's entry then names the
   update that is staged, since when, and the run that staged it (`staged` in
@@ -541,7 +562,7 @@ what it does (Daniel, 2026-11-20 and 2026-11-21):
 ### Where a run of part 2 is kept, and how to read it
 
     /var/lib/manamesh-press/
-      runs-2/<run>/record.json        the run's record, a `press-stage/v4`
+      runs-2/<run>/record.json        the run's record, a `press-stage/v5`
       runs-2/<run>/systems/<box>      the system built for that box — a link into the store
       runs-2/<run>/logs/<box>.log     what nix said while it built
       status-2.json                   where part 2 stands, in part 1's shape
@@ -554,7 +575,7 @@ long as the run is kept.
     jq '{id, outcome, through, taken, gated, merged, closed, staged, entry, rounds, why, update}' "$(ls | tail -1)"/record.json   # the newest run
     jq -r '.boxes | to_entries[] | "\(.key)\t\(.value.stage)\t\(.value.stage_reason // "")"' <run>/record.json   # how each box stood to the update
     jq '.boxes | map_values(.said)' <run>/record.json                         # each lane's own lines, as last answered
-    jq '{stage, main: (.repos | map_values({main_gate, main_gate_reason, main_pipeline}))}' <run>/record.json
+    jq '{clock, stage, main: (.repos | map_values({main_gate, main_gate_reason, main_pipeline, main_gate_at, merged_at}))}' <run>/record.json
     jq '.repos | map_values({ready, merged, merged_reason, tip, door, door_reason})' <run>/record.json
     jq '.repos | map_values({moved, again, again_reason, clash, commit, base})' <run>/record.json
     jq '.repos | map_values({gate, gate_reason, gate_s, request, pipeline, tidied})' <run>/record.json
@@ -573,7 +594,7 @@ long as the run is kept.
 | `repos.<repo>`, its merge | `ready`, whether its merge request is out of its draft; `may_merge`, GitLab's word on whether the token that merges may merge it — `null` where it was not asked or did not say; `merged` and its `merged_reason`, with `merged_at`; `tip`, its `main` at its home as read back after its closing; `door` and its `door_reason`, how its `main` stands on its GitLab as the run last read it |
 | `repos.<repo>.merged` | `pending`: not reached. `asked`: the merge was sent, or was about to be, and nothing says how it ended. `merged`. `refused`: its GitLab would not, and nothing was merged there |
 | `repos.<repo>.door` | `open`: the rule named `main`, with the roster's levels. `closed`: the press's covering rule alone. `between`: both, so it is open. `other`: rules the press did not make. `unread`: its GitLab did not say |
-| `repos.<repo>`, its own gate on `main` | where its boxes wait for it (`gated_main`): `main_gate` — `pending`, `wait`, `green`, `red`, `unread` — with `main_gate_reason`, and `main_pipeline`, the pipeline GitLab made for the merged commit on `main`: `id`, `url`, `status`. `null` for a repo whose boxes take `main` itself |
+| `repos.<repo>`, its own gate on `main` | where its boxes wait for it (`gated_main`): `main_gate` — `pending`, `wait`, `green`, `red`, `unread` — with `main_gate_reason`; `main_pipeline`, the pipeline GitLab made for the merged commit on `main`: `id`, `url`, `status`; and `main_gate_at`, when the run read it green, before it merged any other repo. `null` for a repo whose boxes take `main` itself |
 | `boxes.<box>`, its stage | `stage` — `pending`: not asked. `waiting`: it has not got that far. `staged`. `running`: it runs the update already. `failed`: by name. `unread`: its lane did not answer, or a state file could not be read on the box — with `stage_brief`, the wall's few words, and `stage_reason`; `said`, the lane's lines as the box last answered them, and `read_at`; `staged_at`, when it first counted as staged |
 | `through` | the station the roster had the run stop after: `gates`, `merge`, or `stage` |
 | `taken` | whether `take` made what the next station takes: every repo's commit, and every box's system built from it. A run that was stopped or crashed says it too |
@@ -581,8 +602,9 @@ long as the run is kept.
 | `merged` | whether `merge` did: every repo's commit its `main`'s tip. `null` for a run that never reached the merge — every run on a roster that stops at `gates` |
 | `closed` | whether `main` is closed, in the press's entry and on every repo's GitLab. `null` as for `merged` |
 | `staged` | whether every box staged the update, or runs it already. `null` for a run that never reached the boxes — every run on a roster that stops before `stage` |
-| `stage` | the wait for the boxes: when it `began`, its `ceiling_s`, the `tries` a box is held at, and `held_at`: the boxes, or the gate, the press was held at |
-| `headline` | the few words the wall says in place of a station's name while the boxes stage: `3 of 6 staged` |
+| `clock` | the run's one clock: `from`, the second of its first merge, and its `ceiling_s` — the bound of the wait for the estate's own gate, the merges after it and every box's stage. `null` for a run that merged nothing |
+| `stage` | the wait for the boxes: when it `began`, the one clock's `ceiling_s`, the `tries` a box is held at, and `held_at`: the boxes the press was held at |
+| `headline` | the few words the wall says in place of a station's name: while the merge waits for the estate's own gate, `waiting for manamesh's gate`; while the boxes stage, `3 of 6 staged` |
 | `entry` | what the run did to `main` in the press's entry: `null`, `closed`, or `opened again` when nothing was merged after all |
 | `rounds`, `turned` | how often the update was taken — 1 when no `main` moved under the run — and each time one did: the `round`, the `repo`, the tip the run had read (`from`), the one it found (`to`), and `where`: `before the push`, or `under the gates` |
 | `detail` | the run's sentence, which the wall says under the walk: which update it carries and, once it has ended, how — staged on every box, and which of them ran it already; held at a box, at a gate or at the merge, and why; merged, and `main` closed; gated and not merged, and why; gated, and in which repos the commit was made again; taken and not gated, and why; not taken, and why; stopped; crashed |
@@ -1627,11 +1649,14 @@ is handed the same roster and reads none.
         -p ExecStart --value | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)"
 
 - **A repo says whether its boxes wait for its own gate on `main`** (`gated_main` in
-  `roster.nix`): true of `architecture/manamesh` alone, whose boxes read `deploy`.
+  `roster.nix`): true of `architecture/manamesh` alone, whose boxes read `deploy`. Such a
+  repo merges first, and the others once its gate has passed («The merge, and how `main`
+  is closed», 6).
 - **What a hand holds back is two lines of it** (`holds` in `roster.nix`): the whole
   update, and GitLab, each `null` or its reason («What a hand holds back»).
 - **The read of the boxes has five settings, the module's** (`stage`): how often each box
-  is asked, how long one ask may take, how long from the merge a box may take to stage,
+  is asked, how long one ask may take, how long from the first merge the wait for the
+  estate's own gate and every box's stage may take (the one clock),
   at which failed try a box holds the press, and the command a hand asks every box with
   («Every box's stage»).
 - **Each repo says how its `main` stands while it is open** (`open` in `roster.nix`): who
@@ -1753,11 +1778,6 @@ is handed the same roster and reads none.
   two of which, wallbee and forgebee, staged a landing by hand and were rebooted through
   the lane («Proven on msa2 (2026-11-21)»). A real update that msa2 merges and the six
   boxes then stage by themselves is the part's first real run ([[press-stage]]).
-- **A stage a box's word runs ahead of its gate.** A box of a repo whose boxes wait for
-  `main`'s own gate is taken at its word when it says `staged`, whatever that gate says
-  then: such a box is handed the commit by the gate's last job, so its word means the
-  gate passed. A drill's lane can say it sooner, and the run then ends `staged` with
-  `main_gate: wait` in its record.
 - **A marker that a hand's merge squashes away.** Every repo here squashes by default,
   and a squash commit carries the merge request's title alone, so a marker in a commit's
   message reaches `main` only in a merge that is not squashed. The press's own merge
@@ -2227,6 +2247,37 @@ unit, `press-drill`, which `--collect` takes away again.
 Afterwards both projects' rules are read back as the one rule named `main`, the two
 folders are deleted and the three tokens revoked.
 
+**Part 2's wait for the estate's own gate** is drilled on the same two projects, with the
+merge's roster and tokens and one line more: the forge's project is the one whose boxes
+wait for its own gate on `main`, as the estate's own repo is, so the twin merges only once
+the forge's gate on `main` has passed for the merged commit (Daniel, 2026-11-23). No box
+is asked: the roster still says `merge`, and the wait is the merge's own.
+
+    jq '.repos.forge.gated_main = true | .stage.ceiling_s = 600' \
+      /run/press-drill/roster.json > /run/press-drill/roster-wait.json
+
+Part 1 prepares on it first, as for the merge, then part 2,
+`press-stage --roster /run/press-drill/roster-wait.json --update newest`, and the lift
+after every run:
+
+- for **the wait, and the gate that passes**, `sleep.txt` at 90 on the forge's project:
+  the forge merges and is closed; the twin's merge request is a draft again and its `main`
+  stands while that gate runs, and the drill's record counts `1 of 2` at its merge
+  station with `waiting for forge's gate` as its headline. Once it has passed the twin is readied, read again and
+  merged: its `merged_at` comes after the forge's `main_gate_at` in the record, as on both
+  GitLabs;
+- for **a red gate on `main`**, a commit on the forge's project that adds `main.txt` with
+  `red`: its gate fails for a push to `main` and passes for a merge request, so the run's
+  gates are green, the forge merges, and the pipeline GitLab makes for the merged commit
+  on `main` is red. The run ends `held` at `forge's gate on main` with that pipeline's
+  address and the twin never merged — its merge request closed, its `main` where it was,
+  its rules the one rule named `main` — and the lift opens the forge's project alone. The
+  file is taken out again afterwards;
+- for **a gate slower than the clock**, `.stage.ceiling_s = 60` and `sleep.txt` at 300
+  (the merge requests' gates take as long, inside `gates.ceiling_s`): a minute after the
+  forge's merge the run ends `held` at `forge's gate on main`, `did not pass within 60 s
+  of the first merge`, the twin never merged.
+
 **Part 2's boxes** are drilled on the same two projects, with the merge's roster and
 tokens, and a lane of the drill's own for each of its two boxes: no real box is asked. The
 roster says `stage`, the lane each box names prints a file, and the forge's project is the
@@ -2292,14 +2343,8 @@ Then part 2 on that roster, as for the merge.
   box is unread at every pass, said once, and at the minute the run ends `held` at it
   with `did not stage`. A box whose file never changes ends the same way, with what it
   last said;
-- for **a red gate on `main`**, a commit on the forge's project that adds `main.txt` with
-  `red`: its gate fails for a push to `main` and passes for a merge request, so the run's
-  gates are green, its merge goes through and the pipeline GitLab makes for the merged
-  commit on `main` is red. The run ends `held` at `forge's gate on main` with that
-  pipeline's address, the forge's box red on the wall's word `main's gate red`. The file
-  is taken out again afterwards. The loop leaves the forge's box as it was: in the estate
-  a box of that repo is handed the commit by the gate's last job, and a file that says
-  `staged` at once ends the run `staged` before the gate has run;
+- for **a red gate on `main`**, as under «Part 2's wait for the estate's own gate»: the
+  run holds at the merge, before any box is asked, and the twin is never merged;
 - for **a run stopped while it reads the boxes**, `systemctl stop press-drill` once one
   box's file says `staged`: the run ends `stopped` with a hold at `the boxes' stage` that
   names the boxes that had staged, and a box whose file is written afterwards shows as

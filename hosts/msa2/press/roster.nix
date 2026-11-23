@@ -129,7 +129,7 @@
   # keeps the hop out of every morning's update until that step takes the line out again —
   # a merge that sets it back to `null` ([[press-after-the-pis]]).
   holds = {
-    update = null;
+    update = "an update that moves nothing, for pi-consolidation #50's real run (Daniel, 2026-11-23)";
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 
@@ -152,10 +152,12 @@
   # `gated_main` says that a repo's boxes take a merge only once the repo's OWN gate has
   # passed on `main` — true of this repo alone: msa2, nas and kopia read `deploy`, which the
   # forge gate's last job moves to `main` after every green pipeline there
-  # (ci/forge-gate.yml, `advance-deploy`). While part 2 waits for the boxes it reads that
-  # pipeline, and a red one holds the press at once: no box of the repo would ever stage
-  # (press/stage.py, EVERY BOX STAGES). nixci, forgebee and wallbee take their repo's `main`
-  # itself, whatever its pipeline says, so the line is left out there.
+  # (ci/forge-gate.yml, `advance-deploy`). Part 2 merges such a repo first and the others
+  # only once that pipeline has passed (Daniel, 2026-11-23; press/stage.py, THE MERGE): the
+  # gate runs on nixci, and nixci, forgebee and wallbee then build their own systems after
+  # it. A red one holds the press with no other repo merged. nixci, forgebee and wallbee
+  # take their repo's `main` itself, whatever its pipeline says, so the line is left out
+  # there.
   repos = {
     # msa2's own pull pair, `msa2-deploy-pull` on architecture/manamesh (hosts/msa2/configuration.nix).
     # The token that merges is the old press's, which ../update-press.nix keeps declared.
