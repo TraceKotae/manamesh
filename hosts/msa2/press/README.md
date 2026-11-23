@@ -3978,3 +3978,44 @@ answer on msa2 and, once the reporter had written the entry anew (17:47:09Z), th
 - **Not seen on msa2:** a stop that went wrong, a stop step that failed, a crash, a run that
   carried a staged update — each fired in the suite alone; the band on the wall's own screen
   while a run of part 3 was in flight, read off the hub's feed instead.
+
+## Proven on msa2 (2026-11-23): part 3's snapshots
+
+[[press-takes-its-snapshots]], [[pi-consolidation]] #54, read on msa2 after !1827 (`f4ff1e3b`,
+applied by 19:33:13Z) with the estate in sync and nothing staged, by three runs by hand, each
+over one ssh session that waited on msa2 itself — on Daniel's D5 (*"B - we dont care about
+downtime"*): one whole, one killed in its snapshots, one with a job failed on purpose. Each run's
+snapshots were read back from the backup box's own inventory, the kopia server's `snapshot list
+--all`, for the run's window.
+
+| | Run `20261123T200400Z`, whole | Run `20261123T202142Z`, killed in its snapshots | Run `20261123T203005Z`, craig's job failed on purpose |
+|---|---|---|---|
+| started | 20:04:00Z, `systemctl start manamesh-press-live` | 20:21:42Z, `--no-block`; `systemctl kill --signal=KILL --kill-whom=main` at 20:24:10.6Z, 0.4 s after GitLab's job — the seventh — began | 20:30:05Z, after a runtime drop-in gave `kopia-backup-craig` an `ExecStartPre` of `false`, read back by `systemctl cat` |
+| the backup box | answered the first asking, in 1 s | answered | answered |
+| the stop | 29 of 29 in 39.7 s, 4 already down, hub and ntfy up | 29 of 29 | 29 of 29 in 39.2 s |
+| the snapshots | 16 of 16 in 414 s: ntfy's window first and alone, 20:04:41–48, then one start every 20 s to 20:09:28; each job 2–12 s, but GitLab's 29 s and nextcloud's 187 s — nas's own snapshot of `/tank/nextcloud`, 2 min 56 s, last night's whole job 31 s; none of the stop's units back after, hub and ntfy up; `16 taken` | six had ended when the run died, GitLab's running: it ran to its own end at 20:24:15.18Z, nas's half in 1.4 s; the band `ended without a word` on `backup`, 6 of 16 | 15 of 16 in 289 s; craig's start returned 1 — `Job for kopia-backup-craig.service failed because the control process exited with error code` — and the station said `1 failed: craig`; the run ended `not live`, *the snapshots: failed: kopia-backup-craig.service* |
+| each job's own words | every journal: *no service unit was running before the snapshot — leaving stopped*; ntfy's stopped and restarted the pager; wallbee's took the watch-tower's identity with Gatus's pod running, active since 14:54:40Z | the same | the same; the drop-in removed at once after the run, `DropInPaths` empty |
+| the backup box's inventory | 24 new: msa2 15 of 15, nas 8 of 8, wallbee 1 of 1, forgebee 0 of 3 | 9 new — the seven jobs started: msa2 7, nas 1, wallbee 1, forgebee 0 | 23 new: msa2 14 of 15, craig's missing, nas 8 of 8, wallbee 1 of 1, forgebee 0 of 3 |
+| the stop step | 29 of 29 active again in 18 s, 20:11:53Z; the unit clean | waited 5 s for GitLab's job, then 29 of 29 active again in 22 s; the first service began starting at 20:24:15.89Z, 0.7 s after the job ended, the last at 20:24:20.93Z; recorded the run `died` — `killed by SIGKILL — signal; found by its unit's stop step`; the unit `failed`, `Result=signal` | 29 of 29 active again in 15 s, 20:35:49Z; the unit clean |
+| Gatus | the services' rows missed 4 probes each, 20:04:4x–20:10:4x, and paged; ntfy's missed 1, its own window; all green again at 20:21:27Z, GitLab the slowest back | the killed unit, reset by hand at 20:25:34Z between `hosts_msa2`'s pushes, paged nothing; all green at 20:29:53Z | `hosts_msa2` red at its 20:33:08Z push, `1-failed-units` — craig's job — and paged; craig's unit reset by hand at 20:36:38Z |
+
+- **The forge was not touched**: no snapshot of forgebee's in any window, its pod active since
+  15:02:42Z throughout; its snapshot is forgebee's own reboot unit's ([[forgebee-in-the-press]]).
+- **Measured on the way:** the services were off about 7 min 52 s in the whole run. The spacing
+  alone puts the last start 4 min 47 s after the station begins; the slowest job sets the rest,
+  and a nas-side snapshot can take minutes when a day's changes wait for it.
+- **A run's outage meets whatever runs on a schedule inside it.** Run 3 met two:
+  forgebee's self-update ticked at 20:30:11Z, could not fetch its repo from msa2's GitLab, which
+  the stop had stopped, and failed at 20:32:11Z — *no press has said it is away* — so
+  `hosts_forgebee` went red from its 20:35:03Z push, green again at 21:02:08Z after its 21:00:14Z
+  tick fetched cleanly; and obsidianai's hourly box check ran at
+  20:33:42Z with its gateway stopped, and its two self-test boxes failed and stayed failed units,
+  `hosts_msa2` red until a hand reset them at 20:53:37Z. Neither is part 3's fault; both are
+  inputs for [[press-carries-on-after-msa2]] (GitLab is away from the stop on, not only at msa2's
+  reboot) and [[press-intended-downtime-quiet]].
+- **Not seen on msa2:** the backup box not answering, a snapshot still running at the stop step's
+  bound, a start queued and not yet begun, a run stopped in its snapshots, a service that came
+  back — each fired in the suite alone; the band on the wall's own screen.
+- **Found and not mended:** a killed run's record lacks the job it had just started — run 2's
+  names six started, GitLab's start not yet written when it died — since the record is written
+  at the band's moves; the stop step waits on every job's unit regardless.

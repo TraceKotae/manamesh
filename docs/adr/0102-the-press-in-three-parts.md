@@ -2708,3 +2708,13 @@ What the build settled, the agent's:
   the stop's and the units' own as before.
 
 Nothing else of the part is built: nas and kopia's reboots are #55.
+
+Proven the same day (the press README, «Proven on msa2 (2026-11-23): part 3's snapshots»), after
+!1827 (`f4ff1e3b`), by three runs by hand: a whole run took 16 of 16 snapshots in 414 s — the
+backup box's inventory holding 24 new, msa2's 15 sources, nas's 8 and wallbee's one, and none of
+forgebee's — with 29 services stopped in 39.7 s and back 18 s after the run; a run killed 0.4 s
+after GitLab's job began left that job to end by itself, and its stop step started the first
+service 0.7 s after it did; and a job made to fail ended the run `not live` with `1 failed:
+craig`, its failed unit paging through `hosts_msa2`. Two schedules met the third run's outage and
+reddened their hosts' rows — forgebee's self-update, which fetches from msa2's GitLab, and
+obsidianai's box check: GitLab is away from part 3's stop on, not only at msa2's reboot.
