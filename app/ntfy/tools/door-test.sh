@@ -66,7 +66,7 @@ unpack "$nginxImage" "$d/nginx-root"
 unpack "$ntfyImage" "$d/ntfy-root"
 NR=$d/nginx-root
 ntfy=$d/ntfy-root/usr/bin/ntfy
-if ! loader=$(find "$NR/lib" -maxdepth 1 -name 'ld-musl-*.so.1' | head -n 1) || [ -z "$loader" ] \
+if ! loader=$(find "$NR/lib" -maxdepth 1 -name 'ld-musl-*.so.1' -print -quit) || [ -z "$loader" ] \
   || [ ! -x "$NR/usr/sbin/nginx" ] || [ ! -f "$NR/etc/nginx/nginx.conf" ]; then
   fail "the nginx image holds no musl loader, /usr/sbin/nginx or /etc/nginx/nginx.conf — it is no longer the image this script was written for"
 fi
@@ -303,4 +303,4 @@ expect 413 9 shapes-2 "no buffering: 2000 bytes without a length, one piece — 
 down
 
 say
-say "door-test: GREEN — $("${NGINX[@]}" -v 2>&1 | sed 's/^nginx version: //') from the nginx image in front of $("$ntfy" --version 2>&1 | head -n 1) from the ntfy image: a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the six publishers of pages has a door that takes its page, and both contrasts opened their hole"
+say "door-test: GREEN — $("${NGINX[@]}" -v 2>&1 | sed 's/^nginx version: //') from the nginx image in front of $("$ntfy" --version 2>&1 | sed -n 1p) from the ntfy image: a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the six publishers of pages has a door that takes its page, and both contrasts opened their hole"

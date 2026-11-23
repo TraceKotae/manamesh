@@ -59,8 +59,8 @@
     local rt def dev defdev
     rt="$(${docker} exec ${sidecar} ip -o route get ${pi} 2>/dev/null)" || return 1
     def="$(${docker} exec ${sidecar} ip -o route show default 2>/dev/null)" || return 1
-    dev="$(printf '%s\n' "$rt" | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)"
-    defdev="$(printf '%s\n' "$def" | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)"
+    dev="$(printf '%s\n' "$rt" | sed -n 's/.* dev \([^ ]*\).*/\1/p' | sed -n 1p)"
+    defdev="$(printf '%s\n' "$def" | sed -n 's/.* dev \([^ ]*\).*/\1/p' | sed -n 1p)"
     [ -n "$dev" ] && [ -n "$defdev" ] && [ "$dev" != "$defdev" ]
   }
   err=""

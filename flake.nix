@@ -187,11 +187,14 @@
 
         # The errexit lint ([[unit-script-set-e-lint]], estate-lib's errexit-lint.py): every unit
         # script the hosts run, their lane-1 containers' included, and every tracked .sh file, read
-        # for a guard errexit never lets run, an errexit that never fires, and a count it could not
-        # read that passes as fine — and the .nix source, for the second as text — clean, and red
-        # as the seed alone with one seeded unit beside them. errexit-lint-seeds fires the lint's
-        # own fixture: six unit hits, two of them the count's, and of its two .sh files only the one
-        # that turns errexit on itself, or the gate lost its teeth.
+        # for a guard errexit never lets run, an errexit that never fires, a count it could not
+        # read that passes as fine, and a pipe whose reader leaves before it has read everything
+        # (`grep -q`, `head`), which under pipefail reads a match as none ([[grep-q-under-pipefail]])
+        # — and the .nix source, for the second and the last as text — clean, and red as the seed
+        # alone with one seeded unit beside them. errexit-lint-seeds fires the lint's own fixture:
+        # six unit hits of errexit's shapes, two of them the count's, and one quit; of its two .sh
+        # files only the one that turns errexit on itself; and one quit in its .nix file — or the
+        # gate lost its teeth.
         errexit-lint = unitChecks.errexit { configurations = self.nixosConfigurations; source = self; };
         errexit-lint-seeds = unitChecks.errexitTeeth;
 
@@ -1432,12 +1435,12 @@
             # fail, so the teeth are proven on every run.
             export HOME=$TMPDIR
             want='git config filter.lfs.process = "git-lfs filter-process"'
-            if ! GIT_CONFIG_SYSTEM=${image.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
+            if ! GIT_CONFIG_SYSTEM=${image.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -xF -- "$want" >/dev/null; then
               echo "ERROR: the image's /etc/gitconfig does not configure the LFS filter — git lfs pull would no-op with exit 0" >&2
               GIT_CONFIG_SYSTEM=${image.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env >&2
               exit 1
             fi
-            if GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
+            if GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -xF -- "$want" >/dev/null; then
               echo "ERROR: an empty git config PASSED the LFS filter assertion — the check lost its teeth" >&2
               exit 1
             fi
@@ -1734,9 +1737,9 @@
             # nothing and exits 0 ([[dnd-worker-lfs-filter]]) — and an empty config fails the same read.
             lfsenv() { PATH=${pkgs.gitMinimal}/bin:${pkgs.git-lfs}/bin:$PATH GIT_CONFIG_SYSTEM=$1 GIT_CONFIG_GLOBAL=/dev/null git lfs env; }
             want='git config filter.lfs.process = "git-lfs filter-process"'
-            lfsenv ${p.etc}/etc/gitconfig | grep -qxF "$want" \
+            lfsenv ${p.etc}/etc/gitconfig | grep -xF -- "$want" >/dev/null \
               || fail "the image's /etc/gitconfig does not configure the LFS filter — the job's git lfs pull would fetch nothing and exit 0"
-            if lfsenv /dev/null | grep -qxF "$want"; then fail "an empty git config passed the LFS filter read — the check has lost its teeth"; fi
+            if lfsenv /dev/null | grep -xF -- "$want" >/dev/null; then fail "an empty git config passed the LFS filter read — the check has lost its teeth"; fi
 
             # 6. The vault sites' look. Every vault repo carries a copy of quartz.config.vault.yaml as
             # its quartz.config.yaml; the fixture vault is published with THAT file, and each of its
@@ -2089,7 +2092,7 @@
             [ "$rc" = 1 ] && grep -q 'MISSING: leaflet' probe-noicons.log || { cat probe-noicons.log; fail "site-probe answered $rc on markers whose icon font is not served, want 1 naming leaflet"; }
             # ... saying how far the map got, which is what a gate log has to go on when a map is missed for real
             grep -q 'leaflet-icons=missing: ' probe-noicons.log || { cat probe-noicons.log; fail "site-probe's refusal of markers whose icon font is not served does not say why (leaflet-icons=missing: …)"; }
-            echo "refused as designed: markers whose icon font is not served — $(grep -o 'leaflet-icons=missing: [^;]*' probe-noicons.log | head -1)"
+            echo "refused as designed: markers whose icon font is not served — $(grep -o 'leaflet-icons=missing: [^;]*' probe-noicons.log | sed -n 1p)"
             passed "$m" "the map plugin: its keys and markers read back, $(grep -c '^leaflet: ' campaign.log) line(s) in the log, the map drawn with its icons and failing in the browser"
             # A plugin without its Leaflet cannot draw: it fails to load, and the publish refuses, naming the file.
             cp -aL "$tree" noleaflettree && chmod -R u+w noleaflettree && rm noleaflettree/plugins/leaflet/assets/leaflet/leaflet.js
@@ -2109,7 +2112,7 @@
               grep -qF -- "$want" entities.links || fail "the campaign settings' entities.html does not read $want: $(cat entities.links)"
             done
             if grep -qF '>NPC/Mad Maggie</a>' entities.links; then fail "a folder link on the campaign settings' entities.html still shows its folder"; fi
-            articlelinks "$k/index.html" | grep -qF '>Deep Note</a>' || fail "the campaign settings' index.html does not read [[Folder/Deep Note]] as Deep Note"
+            articlelinks "$k/index.html" | grep -F '>Deep Note</a>' >/dev/null || fail "the campaign settings' index.html does not read [[Folder/Deep Note]] as Deep Note"
             # Upstream's defaults on the same vault: the fix is Quartz's, so a Quartz that loses it shows the folder on
             # every site again — the sites' settings name nothing that would put it back.
             articlelinks "$s/index.html" > control.links || fail "the control's index.html has no links in its article to read"

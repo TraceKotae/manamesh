@@ -236,7 +236,7 @@ export_one() {
   resp=$(kitchen GET "/recordings/$id") || { log "[$id] kitchen unreachable (transient)"; return 1; }
   http=$(code_of "$resp")
   if [[ "$http" != 200 ]]; then
-    log "[$id] kitchen's job list HTTP $http: $(body_of "$resp" | head -c 200) (transient)"
+    log "[$id] kitchen's job list HTTP $http: $(head -c 200 <<<"$(body_of "$resp")") (transient)"
     return 1
   fi
   job=$(body_of "$resp" | jq -r --arg from "$JOB_FROM" '
@@ -276,7 +276,7 @@ export_one() {
           *'"Invalid '*)
             # kitchen refuses the request itself — it would refuse it every time
             log "[$id] kitchen refused the cook: $(head -c 200 <<<"$resp") — permanent skip"
-            mark "$id" "cook refused: $(jq -r '.error // empty' <<<"$resp" 2>/dev/null | head -c 100)"
+            mark "$id" "cook refused: $(head -c 100 <<<"$(jq -r '.error // empty' <<<"$resp" 2>/dev/null)")"
             return 0
             ;;
         esac

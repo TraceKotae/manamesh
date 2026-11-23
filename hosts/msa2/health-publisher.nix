@@ -200,12 +200,14 @@ in
       # lines: every container's log reaches this journal too, so a line that only quotes the
       # words would count ([[force-kill-check-reads-quotes]], and the check below). This filter
       # has no failure signal: if PID 1 ever logged under another name, nothing would say so.
-      # `-n 1` because one line answers the question and `grep -q` cannot take many: it leaves at
-      # the first match, journalctl dies writing the rest, and pipefail reads that 141 as no match.
+      # `-n 1` because one line answers the question, and the answer is the substitution, never a
+      # pipe into `grep -q`: that leaves at the first match, journalctl dies writing the rest, and
+      # pipefail reads that 141 as no match ([[grep-q-under-pipefail]]; estate-lib's errexit lint
+      # refuses the pipe).
       # Past about 4 KB of matches the red never fired, so the worst day read as none (measured
       # 2026-11-01: 3980 bytes answered 0, 4424 bytes 141).
       gen=$(stat -c %Y /run/current-system 2>/dev/null) || gen=0
-      journalctl -q -b -t systemd -n 1 --grep "ordering cycle" --since "@''${gen}" 2>/dev/null | grep -q . \
+      [ -n "$(journalctl -q -b -t systemd -n 1 --grep "ordering cycle" --since "@''${gen}" 2>/dev/null)" ] \
         && err="''${err}boot-ordering-cycle,"
       # ⭐ A container docker had to FORCE — the failure signal for the stop leash
       # (2026-09-05, [[msa2-shutdown-no-dataloss]]). Before the leash, 4–7 containers were
@@ -225,14 +227,14 @@ in
       # job log quoted a commit message holding these words, and this row paged with nothing
       # killed ([[force-kill-check-reads-quotes]]). `-n 1` for the reason above: the check exists
       # for a pod that keeps ignoring its signal, and its lines pile up until the next switch.
-      journalctl -q -b -t dockerd -n 1 --grep "using the force" --since "@''${gen}" 2>/dev/null | grep -q . \
+      [ -n "$(journalctl -q -b -t dockerd -n 1 --grep "using the force" --since "@''${gen}" 2>/dev/null)" ] \
         && err="''${err}container-force-killed,"
       # That read sees only what the journal files under docker's name, so a change of name, or
       # a journal that cannot answer, would read as nothing forced. dockerd is never quiet for
       # long: the longest silence in a day was 312 s (measured 2026-11-01). So an hour of nothing
       # while it runs means the read is blind, and is said.
       if systemctl is-active --quiet docker.service; then
-        journalctl -q -t dockerd -n 1 --since "-1h" 2>/dev/null | grep -q . \
+        [ -n "$(journalctl -q -t dockerd -n 1 --since "-1h" 2>/dev/null)" ] \
           || err="''${err}docker-journal-unread,"
       fi
       # The edgewalk lane's cache collector (./edgewalk-nix-cache.nix): a failed run is in the count

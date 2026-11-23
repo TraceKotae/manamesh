@@ -121,7 +121,7 @@
             "vaultwarden.service; do sleep 3; done'"
         )
         status = machine.execute(
-            "systemctl -M vwtest status vaultwarden.service --no-pager -l 2>&1 | head -25"
+            "systemctl -M vwtest status vaultwarden.service --no-pager -l 2>&1 | sed -n 1,25p"
         )[1]
         jrnl = machine.execute(
             "journalctl -M vwtest -u vaultwarden.service --no-pager -b 2>&1 | tail -40"
@@ -201,7 +201,7 @@
     # ------------------------------------------------------------------------- A5
     with subtest("A5: ROLLBACK — can root still read what the module owns?"):
         machine.succeed("systemctl stop container@vwtest.service")
-        rc, out = machine.execute("head -c 16 /var/lib/vwstate/db.sqlite3 | od -c | head -1")
+        rc, out = machine.execute("head -c 16 /var/lib/vwstate/db.sqlite3 | od -c | sed -n 1p")
         print(f"=== A5 root reads the db (rc={rc}): {out.strip()} ===")
         assert rc == 0, "ROOT COULD NOT READ THE VAULT DB — rollback to the pod is NOT safe"
         rc2, out2 = machine.execute("cat /var/lib/vwstate/rsa_key.pem")

@@ -209,7 +209,7 @@ in
         msa2.succeed("systemctl start --no-block manamesh-safe-poweroff.service")
         msa2.wait_until_succeeds(
             "systemctl show manamesh-safe-poweroff.service -p ActiveState --value "
-            "| grep -q activating", timeout=30)
+            "| grep activating >/dev/null", timeout=30)
         # What TimeoutStartSec would do, done on purpose. (Its own SIGKILL was measured
         # against scratch units on msa2 2026-09-05: ExecStopPost fired there too.)
         msa2.succeed(

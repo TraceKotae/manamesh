@@ -261,7 +261,7 @@ cmd_drill() {
     return 0
   fi
   echo "FAILED. The file lists the key, but sops could not open it with the copy:"
-  printf '%s\n' "$err" | head -5
+  sed -n 1,5p <<<"$err"
   exit 1
 }
 

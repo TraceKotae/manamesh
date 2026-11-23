@@ -91,7 +91,7 @@ pkgs.runCommand "silverbullet-git-lfs"
   # 2. With the settings: a pointer in history, the file back in a fresh clone.
   size=$( . ./lfs.env; PATH=$with_lfs; routed_commit with ) || fail "the commit through the pod's settings failed"
   [ "$size" -lt 1000 ] || fail "with the pod's settings a routed file was committed raw ($size bytes)"
-  [ "$(git -C with cat-file -p HEAD:a.zip | head -1)" = "$pointer" ] || fail "history holds no LFS pointer"
+  [ "$(git -C with cat-file -p HEAD:a.zip | sed -n 1p)" = "$pointer" ] || fail "history holds no LFS pointer"
   ( . ./lfs.env; PATH=$with_lfs; git clone -q with clone ) || fail "a fresh clone through the pod's settings failed"
   cmp -s with/a.zip clone/a.zip || fail "a fresh clone did not get the file back"
   #    Without them: raw. A pointer here means the settings above decide nothing.

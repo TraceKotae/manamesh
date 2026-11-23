@@ -119,7 +119,7 @@ expect() {
     case "$calls" in *"$wcall") ;; *) bad="$bad; pushed '$calls' (want …'$wcall')" ;; esac
     [ "$(printf '%s\n' "$calls" | wc -l)" = 1 ] || bad="$bad; more than one push"
   fi
-  if [ -n "$wout" ] && ! printf '%s\n' "$out" | grep -qF -- "$wout"; then bad="$bad; no line '$wout' in: $out"; fi
+  if [ -n "$wout" ] && ! grep -qF -- "$wout" <<<"$out"; then bad="$bad; no line '$wout' in: $out"; fi
   if [ -z "$bad" ]; then pass=$((pass + 1)); echo "ok   $name"; else fail=$((fail + 1)); echo "FAIL $name — ${bad#; }"; fi
 }
 

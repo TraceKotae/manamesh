@@ -189,7 +189,7 @@
 
     with subtest("S4: the plaintext never appears on the HOST"):
         rc, out = machine.execute(
-            f"grep -r {SECRET} /run/secrets /run/secrets.d 2>/dev/null | head"
+            f"grep -r {SECRET} /run/secrets /run/secrets.d 2>/dev/null | sed -n 1,10p"
         )
         print(f"=== S4 host /run/secrets grep rc={rc} out={out!r} ===")
         assert rc != 0, "PLAINTEXT LEAKED TO THE HOST'S /run/secrets"

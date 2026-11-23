@@ -51,7 +51,7 @@ pkgs.runCommand "deploy-switch-guard"
     said=$(bash ./check.sh "$PWD/incoming" "$3" 2>&1) || rc=$?
     echo "--- $3: exit $rc"; echo "$said" | grep -F -e ' : ' || true
   }
-  says() { echo "$said" | grep -qF -- "$1"; }
+  says() { grep -qF -- "$1" <<<"$said"; }
 
   ask "$BASE" "$BASE" check
   [ "$rc" = 0 ] || fail "the running system refused itself: $said"

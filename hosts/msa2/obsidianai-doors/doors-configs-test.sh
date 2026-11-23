@@ -218,7 +218,7 @@ if [ "$got" = 200 ] && grep -q "\"authorization\": \"Bearer $REAL\"" "$G/body" \
    && ! grep -q gate-standin-one "$G/body"; then
   ok "the gateway, a listed stand-in, POST /v1/messages: on to the API with the real token in its place, the stand-in and X-Api-Key gone, Host api.anthropic.com"
 else
-  fail "the gateway, a listed stand-in, POST /v1/messages: $got — what the API saw: $(tr -d '\r\n' < "$G/body" | head -c 300)"
+  fail "the gateway, a listed stand-in, POST /v1/messages: $got — what the API saw: $(head -c 300 <<<"$(tr -d '\r\n' < "$G/body")")"
 fi
 gwant "a listed stand-in, POST /v1/messages/count_tokens" 200 "$(gw POST /v1/messages/count_tokens gate-standin-one)"
 gwant "a listed stand-in, POST /v1/complete (no such path here)" 403 "$(gw POST /v1/complete gate-standin-one)"
@@ -239,7 +239,7 @@ saw() {  # <label> <status got> <method> <upstream path> — what Todoist's stan
      && ! grep -q gate-todoist "$G/body"; then
     ok "the gateway, Todoist, $1: on to Todoist as $3 $4, the real token in the stand-in's place, Host api.todoist.com"
   else
-    fail "the gateway, Todoist, $1: $2 — what Todoist saw: $(tr -d '\r\n' < "$G/body" | head -c 300)"
+    fail "the gateway, Todoist, $1: $2 — what Todoist saw: $(head -c 300 <<<"$(tr -d '\r\n' < "$G/body")")"
   fi
 }
 TT=/todoist/api/v1/tasks

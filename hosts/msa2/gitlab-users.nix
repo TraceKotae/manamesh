@@ -325,7 +325,7 @@ in
     };
     script = ''
       # Pod disabled or down: converge on the next activation instead of failing this one.
-      if ! ${docker} inspect -f '{{.State.Running}}' gitlab 2>/dev/null | grep -q true; then
+      if [ "$(${docker} inspect -f '{{.State.Running}}' gitlab 2>/dev/null)" != true ]; then
         echo "gitlab not running; skipping (re-runs on next switch/boot)"
         exit 0
       fi

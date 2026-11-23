@@ -853,7 +853,7 @@ lay() {
         git -c core.quotePath=false diff-tree -r --no-renames --name-only "$base" "${side% *}" 2>>"$LOG" | grep -vxF -- "$PAGE" | sort >"$d/laid.want"
         git -c core.quotePath=false diff-tree -r --no-renames --name-only "${side#* }" "$tree" 2>>"$LOG" | grep -vxF -- "$PAGE" | sort >"$d/laid.got"
         if [ "$(<"$d/laid.want")" != "$(<"$d/laid.got")" ]; then
-            log "lay: ${mine:0:8} over ${onto:0:8} differs from ${side#* } in other paths than ${side% *} changed since ${base:0:8}: $(comm -3 "$d/laid.want" "$d/laid.got" | head -n 8 | tr '\n\t' '  ')"
+            log "lay: ${mine:0:8} over ${onto:0:8} differs from ${side#* } in other paths than ${side% *} changed since ${base:0:8}: $(comm -3 "$d/laid.want" "$d/laid.got" | sed -n 1,8p | tr '\n\t' '  ')"
             return 1
         fi
     done
@@ -891,7 +891,7 @@ tool_read() {
         rm -rf "$d/lib.git"
         # the forge said no, in so many words; anything else is a forge that did not answer
         if grep -qiE 'not our ref|not found|could not read Username|Authentication failed' "$d/fetch.err"; then
-            TOOL_WHY="estate-lib ${rev:0:8} cannot be had from $url ($(grep -iE 'not our ref|not found|could not read Username|Authentication failed' "$d/fetch.err" | head -n 1 | cut -c1-120))"
+            TOOL_WHY="estate-lib ${rev:0:8} cannot be had from $url ($(grep -m1 -iE 'not our ref|not found|could not read Username|Authentication failed' "$d/fetch.err" | cut -c1-120))"
             return 2
         fi
         return 1
@@ -1664,7 +1664,7 @@ if grep -qxF -- "$cfg" "$RUN/push/mine" && git show "$OWN:$cfg" >"$RUN/ci.yml" 2
     jq -n --rawfile c "$RUN/ci.yml" '{content: $c}' >"$RUN/lint.req"
     must_read "the CI lint" "$RUN/lint.json" -X POST "projects/$ENC/ci/lint" -H 'Content-Type: application/json' --input "$RUN/lint.req"
     [ "$(jq -r '.valid' "$RUN/lint.json")" = true ] \
-        || verdict 2 "REFUSED: $cfg does not pass the forge's CI lint — nothing pushed, nothing merged" "$(jq -r '.errors[]?' "$RUN/lint.json" | head -n 5)"
+        || verdict 2 "REFUSED: $cfg does not pass the forge's CI lint — nothing pushed, nothing merged" "$(jq -r '.errors[]?' "$RUN/lint.json" | sed -n 1,5p)"
     say "$cfg passes the forge's CI lint"
 fi
 
@@ -1739,7 +1739,7 @@ turn_phase "pushing"
 if [ "$remote" != "$P" ]; then
     if ! git push --quiet origin "$P:refs/heads/$BRANCH" >"$RUN/push.out" 2>&1; then
         cat "$RUN/push.out" >>"$LOG"
-        verdict 2 "REFUSED: the forge did not take the push of $BRANCH ($(grep -E 'rejected|error|fatal' "$RUN/push.out" | head -n 1 | cut -c1-140)) — nothing merged"
+        verdict 2 "REFUSED: the forge did not take the push of $BRANCH ($(grep -m1 -E 'rejected|error|fatal' "$RUN/push.out" | cut -c1-140)) — nothing merged"
     fi
     until remote=$(branch_tip); do unanswered "the branch's tip" && nap; done
     [ "$remote" = "$P" ] || verdict 1 "RED: $BRANCH was pushed at ${P:0:8} and the forge's tip of it reads ${remote:0:8} — nothing merged"

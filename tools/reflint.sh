@@ -84,8 +84,8 @@ for cmd_file in "$ROOT/CLAUDE.md"; do
       /*) continue ;;                                       # absolute = URL path
       */*) : ;; *) continue ;;                              # must be /-joined
     esac
-    printf '%s' "$span" | grep -Eq '^[A-Za-z0-9._/-]+$' || continue
-    printf '%s' "$span" | grep -q '[A-Za-z]' || continue    # no bare subnets
+    grep -Eq '^[A-Za-z0-9._/-]+$' <<<"$span" || continue
+    grep -q '[A-Za-z]' <<<"$span" || continue    # no bare subnets
     if [ -f "$WAIVERS" ] && grep -qxF "$span" "$WAIVERS"; then continue; fi
     [ -e "$ROOT/$span" ] || err "CLAUDE.md: path mention does not exist ($span)"
   done < <(grep -o '`[^`]*`' "$cmd_file" | sed 's/^`//; s/`$//' | sort -u)

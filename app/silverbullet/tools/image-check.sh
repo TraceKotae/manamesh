@@ -58,7 +58,7 @@ settle() {
     now=$(date +%s)
     if [ $((now - t0)) -ge 150 ]; then
       echo "not settled after $((now - t0)) s: $dirty not committed, the space at $(rig_space_head | cut -c1-8), the twin at $(rig_twin_head | cut -c1-8)"
-      rig_seat git -C "$DATA/spaces/research-de" status --porcelain | head -n 5
+      rig_seat git -C "$DATA/spaces/research-de" status --porcelain | sed -n 1,5p
       rig_seat git -C "$DATA/spaces/research-de" log --oneline -3
       return 1
     fi
@@ -151,7 +151,7 @@ echo "the space's commits since the merge: $(git -C "$DATA/spaces/research-de" l
 git -C "$DATA/spaces/research-de" log --stat --format='%h %s' -1 | sed 's/^/   /'
 # an LFS-routed file must stay a pointer in history whatever the server commits after a merge: a release that
 # committed one raw is the twin-writes watch's "a raw file", and reds here
-[ "$(git -C "$DATA/spaces/research-de" cat-file -p HEAD:doc.pdf | head -n 1)" = 'version https://git-lfs.github.com/spec/v1' ] \
+[ "$(git -C "$DATA/spaces/research-de" cat-file -p HEAD:doc.pdf | sed -n 1p)" = 'version https://git-lfs.github.com/spec/v1' ] \
   || fail "after the merge the space's history holds doc.pdf raw, not as an LFS pointer"
 cmp -s "$TWIN_WORK/doc.pdf" "$DATA/spaces/research-de/doc.pdf" || fail "after the merge the space's doc.pdf is not the file"
 
@@ -225,7 +225,7 @@ TWIN_URL="file://$TWIN_DIR"
 git -C "$TWIN_WORK" remote set-url origin "$TWIN_URL"
 rig_bundle "$RIG/bundle.json"
 if accounts; then fail "the accounts check passed on a clone whose origin is not the declared address (above)"; fi
-grep '^FAIL ' "$RIG/check.out" | grep -qF "its origin is '$old_url', declared '$TWIN_URL'" \
+grep '^FAIL ' "$RIG/check.out" | grep -F "its origin is '$old_url', declared '$TWIN_URL'" >/dev/null \
   || fail "the accounts check did not name the clone's origin and the declared address (above)"
 grep -q -E '^(NOTE|CONVERGED) ' "$RIG/check.out" && fail "the failed run changed something (above)"
 [ "$(origin_of)" = "$old_url" ] || fail "the failed run moved the clone's origin: $(origin_of)"
@@ -233,12 +233,12 @@ step "5b. the former address declared: the Dashboard's check and apply move the 
 rig_bundle "$RIG/bundle.json" "$old_url"
 accounts || fail "the accounts check failed on a declared move (above)"
 grep -q -E '^(FAIL|DEFER) ' "$RIG/check.out" && fail "a FAIL or DEFER line on a declared move (above)"
-grep '^NOTE ' "$RIG/check.out" | grep -qF "is a clone of $old_url, the address this repository had before it moved to $TWIN_URL" \
+grep '^NOTE ' "$RIG/check.out" | grep -F "is a clone of $old_url, the address this repository had before it moved to $TWIN_URL" >/dev/null \
   || fail "the accounts check did not say that the clone names the former address (above)"
-grep '^CONVERGED ' "$RIG/check.out" | grep -qF "Git sync leads to '$old_url', the address this repository had before it moved to '$TWIN_URL' -> connected" \
+grep '^CONVERGED ' "$RIG/check.out" | grep -F "Git sync leads to '$old_url', the address this repository had before it moved to '$TWIN_URL' -> connected" >/dev/null \
   || fail "the accounts check did not move Git sync (above)"
-grep '^OK ' "$RIG/check.out" | grep -qF "Git sync with $TWIN_URL on main" || fail "Git sync does not lead to the new address after the move (above)"
-grep '^OK ' "$RIG/check.out" | grep -qF "is a clone of $TWIN_URL on main" || fail "the clone was not read again at the new address after the move (above)"
+grep '^OK ' "$RIG/check.out" | grep -F "Git sync with $TWIN_URL on main" >/dev/null || fail "Git sync does not lead to the new address after the move (above)"
+grep '^OK ' "$RIG/check.out" | grep -F "is a clone of $TWIN_URL on main" >/dev/null || fail "the clone was not read again at the new address after the move (above)"
 [ "$(origin_of)" = "$TWIN_URL" ] || fail "the server's apply left the clone's origin at $(origin_of)"
 step "5c. the accounts check again: everything OK, nothing changed"
 accounts || fail "the run after the move failed (above)"
@@ -255,7 +255,7 @@ look || fail "the look crashed (above)"
 ( cd "$TWIN_WORK" && rig_seat git pull -q --ff-only origin main && rig_seat git add moved.pdf \
   && rig_seat git commit -q -m 'a file pushed to the moved twin' && rig_seat git push -q origin main ) > "$RIG/moved-push.log" 2>&1 \
   || { cat "$RIG/moved-push.log"; fail "the rig could not push a file to the moved twin (above)"; }
-[ "$(git --git-dir="$TWIN_DIR" cat-file -p HEAD:moved.pdf | head -n 1)" = 'version https://git-lfs.github.com/spec/v1' ] \
+[ "$(git --git-dir="$TWIN_DIR" cat-file -p HEAD:moved.pdf | sed -n 1p)" = 'version https://git-lfs.github.com/spec/v1' ] \
   || fail "the file pushed to the moved twin is not an LFS pointer: the scenario proves nothing of Git LFS"
 [ "$(rig_space_head)" != "$(rig_twin_head)" ] || fail "the space followed the moved twin before anyone told it: the scenario proves nothing"
 look || fail "the look crashed (above)"

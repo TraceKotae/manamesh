@@ -118,7 +118,7 @@ in
 
       # Pod disabled or down: converge on the next activation instead of failing this one (a failed
       # unit at switch time would trip the deploy loop's rollback) — the nextcloud-users posture.
-      if ! ${docker} inspect -f '{{.State.Running}}' nextcloud-app 2>/dev/null | grep -q true; then
+      if [ "$(${docker} inspect -f '{{.State.Running}}' nextcloud-app 2>/dev/null)" != true ]; then
         echo "nextcloud-app not running; skipping (re-runs on next switch/boot)"
         exit 0
       fi

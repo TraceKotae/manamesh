@@ -140,8 +140,8 @@ in
         # silence means it went past the lock.
         for p in FOUR:
             machine.wait_until_succeeds(
-                "journalctl --no-pager -o cat -u " + unit(p) + " | grep -qxF 'waiting for "
-                + SHARED + ": another unit holds its lock'", timeout=60)
+                "journalctl --no-pager -o cat -u " + unit(p) + " | grep -xF 'waiting for "
+                + SHARED + ": another unit holds its lock' >/dev/null", timeout=60)
         for p in FOUR:
             state = machine.succeed(
                 "systemctl show -p ActiveState --value " + unit(p)).strip()

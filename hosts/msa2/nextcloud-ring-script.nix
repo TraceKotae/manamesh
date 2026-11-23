@@ -73,7 +73,7 @@ ${waitReady}
         if ! printf '%s\n' "$res" | tail -n 1 | ${jq} -e '.[0].Errors == 0' >/dev/null 2>&1; then
           printf 'scan of %s failed:\n%s\n' "$path" "$res" >&2
           cat ${dir}/scan.err >&2
-          why=$({ printf '%s\n' "$res"; cat ${dir}/scan.err; } | grep -v -e '^\[' -e '^Starting scan' -e '^$' | head -n 1)
+          why=$(grep -m1 -v -e '^\[' -e '^Starting scan' -e '^$' <<<"$(printf '%s\n' "$res"; cat ${dir}/scan.err)")
           say failed "$scanned" "''${why:-no-verdict}"
           exit 0   # said: the ring's row judges it (say, above)
         fi

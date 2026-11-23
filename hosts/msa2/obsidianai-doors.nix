@@ -276,7 +276,7 @@ in
         if [ "$rc" -eq 0 ] && [ "$out" = true ]; then
           ${docker} kill --signal HUP ${doors.gateway.container} >/dev/null
           echo "obsidianai-gateway: the stand-ins changed — reloaded"
-        elif [ "$rc" -eq 0 ] || printf '%s' "$out" | grep -qi 'no such container'; then
+        elif [ "$rc" -eq 0 ] || grep -qi 'no such container' <<<"$out"; then
           echo "obsidianai-gateway: not running — it reads the stand-ins when it starts"
         else
           echo "obsidianai-gateway: unread — docker could not say whether the gateway runs: $out" >&2
