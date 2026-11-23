@@ -2718,3 +2718,29 @@ service 0.7 s after it did; and a job made to fail ended the run `not live` with
 craig`, its failed unit paging through `hosts_msa2`. Two schedules met the third run's outage and
 reddened their hosts' rows — forgebee's self-update, which fetches from msa2's GitLab, and
 obsidianai's box check: GitLab is away from part 3's stop on, not only at msa2's reboot.
+
+## Amendment (2026-11-23): a red refuses again, and what press-runs-itself held goes elsewhere ([[press-refinements]])
+
+[[press-runs-itself]], the goal that was to let the old press run without a tap, closed on
+2026-11-23, superseded by [[press-refinements]] at Daniel's call (*"Im suggesting a goal that
+supercedes press runs itself called "press-refinements" blocked on pi consolidation."*). Read for it
+that day: the old press's point 0 — the status page, msa2's root disk and NetBird's management read
+before anything was touched, a red waited on for up to 30 minutes and then refused by name, and
+NetBird asked again before the services stopped, a red row blocking the button too (ADR-0073's
+amendment of 2026-11-06) — went with its units on 2026-11-15 and was carried into neither this ADR
+nor the rebuilt press: no part reads any of the three (`hosts/msa2/press/`). Part 3's one read
+before its stop is the backup box's (the amendment above).
+
+- **A red refuses** — Daniel, asked of a run started against a red row, a nearly full disk or a
+  NetBird outage: *"yes a red should refuse in your scenarios."* A run refuses by name with nothing
+  stopped, after a bounded wait for a red that may clear. Which parts refuse, the bounds and the
+  reads' shape are its build session's: [[press-refuses-on-red]], [[pi-consolidation]] #62, placed by
+  the agent before part 3's first real run (#17), so that the first runs that reboot every box read
+  first.
+- **Decision 9 stands as written.** Whether parts 2 and 3 start by themselves on Mondays and Fridays
+  is Daniel's to answer at #61 ([[press-on-mondays-and-fridays]]): *"That is part of the press - the
+  question will be answered by me."* Their timers still wait for a bad boot to fall back by itself —
+  [[boot-counting]], after 26.11, in [[press-refinements]] — and its row, [[press-age-leash]], goes
+  there too, its three nights to be sized again for a press on Monday and Friday.
+
+Nothing is built, and no box was touched.
