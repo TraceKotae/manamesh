@@ -149,7 +149,7 @@ estate's one deliberately self-updating thing.
 `YTP_BGUTIL_ENABLED` is false. That is the port the `bgutil` sibling already holds in this netns, and the
 image's start script exits the container when either process dies, so the pod sets it `false` (inert on
 older images). The sibling stays the provider; whether to retire it for the bundled one is
-[[ytqueue-pair-heals]]'s open question.
+[[ytqueue-bundled-provider]]'s open question.
 
 ## Follow-ons (separate PRs)
 - **Stuck-job alarm** — a queue-depth / oldest-running-age check → ntfy (the no-per-job-timeout compensator).

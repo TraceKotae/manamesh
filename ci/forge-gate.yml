@@ -183,9 +183,12 @@ variables:
 # runner is a 4-core N100, and msa2's cache cannot hand it msa2's build: a gate job asks that
 # cache first but trusts cache.nixos.org's key alone, so a path msa2 built itself is refused
 # (ADR-0102 decision 2, since 2026-11-14; nixci's forge-runners.nix). 45 m was sized for
-# substitution; 120 m gives the maiden run room to MEASURE the compile, and every press that
-# moves the unstable input pays it again — where that build should live long-term is
-# [[gate-heavy-derivations]]'s question, decided on the number this run records.
+# substitution; 120 m gave the maiden run room to MEASURE the compile (5 min 40 s here), and
+# a press's gate has run 88 min since (2026-10-31, mostly other builds). Since 2026-10-07 the
+# compile comes back only when its recipe or the release's ROCm or toolchain moves
+# ([[whisper-decoder-release-set]]) — in two of 13 press gates from 2026-10-08 to 11-08, 7 min
+# 20 s and 6 min 28 s — and it stays on the gate, with no machinery to move it (Daniel,
+# 2026-11-23, [[gate-heavy-derivations]]).
 # ⚠ flake-check's nix is THIS repo's `nixVersions.latest`, not the image's (2026-09-14,
 # [[gate-realisation-memory]], ADR-0070 §5's amendment of that date). nix 2.34's build
 # scheduler wakes EVERY derivation waiting for a build slot each time one build finishes,
