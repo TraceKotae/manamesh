@@ -327,6 +327,14 @@ Notes that are easy to get wrong, all of them silent when wrong:
   `PathChanged` waits for `IN_CLOSE_WRITE` and nginx never closes its log, so the unit
   would simply never fire and the page would look permanently stale with nothing
   reporting a fault.
+- **Every fetch of those two pages starts their collector, and a start the gate turns
+  away still counts.** systemd's default start limit, five in ten seconds, fails the
+  collector at the sixth fetch and the path unit with it, which then watches nothing
+  until the next switch: the page refreshes on its timer alone, with `hosts_msa2` red
+  (fired in a lab, never seen live). Both collectors carry 60 starts a minute instead (`hub-demand.nix`,
+  `collectorStartLimit`) — out of reach of a page's fetches, and still red within the
+  minute for a page stuck fetching in a loop — and msa2's build refuses a collector on a
+  demand log's path unit without it ([[hub-demand-start-limit]]).
 - **Two routes may share one feed, and the board's do.** `/api/board` and
   `/api/board/closed` both `access_log` to `board.log`: one feed, one TTL, one
   collector. The alternative — a feed of its own for the chronicle — would let the

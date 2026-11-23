@@ -76,6 +76,10 @@ in
       description = "Refresh the agenda snapshot (hub agenda page)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      # The path unit below starts this at every fetch of the page, the gate's skips included;
+      # the start limit sized for that is the gate's (hub-demand.nix, which holds every demand
+      # collector to it).
+      unitConfig = demand.collectorStartLimit;
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "agenda-stats";

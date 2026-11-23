@@ -74,6 +74,10 @@ in
 
     systemd.services.board-stats = {
       description = "Refresh the task board snapshot (hub board page)";
+      # The path unit below starts this at every fetch of the page, the gate's skips included;
+      # the start limit sized for that is the gate's (hub-demand.nix, which holds every demand
+      # collector to it).
+      unitConfig = demand.collectorStartLimit;
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "board-stats";

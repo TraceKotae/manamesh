@@ -67,10 +67,45 @@ in
       default = { host = 45; omada = 120; agenda = 180; board = 180; };
       description = "Seconds since a feed was last requested before its collector idles.";
     };
+
+    # ⭐ A path unit on a demand log starts its collector at EVERY fetch of its page, and a
+    # start the gate turns away still counts against systemd's start limit — whose default,
+    # 5 in 10 s, fails the collector at the sixth fetch AND the path unit with it, which then
+    # watches nothing until the next switch: the page refreshes on its timer alone, and
+    # hosts_msa2 is red ([[hub-demand-start-limit]]; fired in a lab on systemd 260.5, the
+    # version msa2 runs, never seen live). 60 in 60 s is out of reach of a page's fetches and still fails a page
+    # stuck re-fetching in a loop within the minute, loudly — the numbers the obsidianai
+    # gateway's reload took for the same fault (obsidianai-doors.nix; Daniel, 2026-11-23).
+    collectorStartLimit = lib.mkOption {
+      type = lib.types.attrsOf lib.types.int;
+      default = { StartLimitIntervalSec = 60; StartLimitBurst = 60; };
+      readOnly = true;
+      internal = true;
+      description = "The unitConfig of every service a path unit on a demand log starts.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
+
+    # The class, not the instance: every service a path unit on a demand log starts carries
+    # collectorStartLimit, or msa2's build stops here — a collector added later cannot take
+    # systemd's 5 in 10 s by leaving the line out.
+    assertions =
+      let
+        watched = p: lib.concatMap (k: lib.toList (p.pathConfig.${k} or [ ])) [ "PathModified" "PathChanged" ];
+        onDemand = lib.filterAttrs (_: p: lib.any (lib.hasPrefix "${cfg.directory}/") (watched p)) config.systemd.paths;
+        started = name: p: lib.removeSuffix ".service" (p.pathConfig.Unit or "${name}.service");
+      in
+      lib.mapAttrsToList
+        (name: p:
+          let svc = started name p; in {
+            assertion = lib.all
+              (k: (config.systemd.services.${svc}.unitConfig.${k} or null) == cfg.collectorStartLimit.${k})
+              (lib.attrNames cfg.collectorStartLimit);
+            message = "hub-demand: ${name}.path watches a demand log, so ${svc}.service starts at every fetch of its page and needs `unitConfig = config.manamesh.hubDemand.collectorStartLimit;` — systemd's default of 5 starts in 10 s fails it, and the path unit with it, at the sixth fetch (hosts/msa2/hub-demand.nix).";
+          })
+        onDemand;
 
     # ⭐ Owned by the CONTAINER's nginx uid, on both sides of the bind. The pod era ran
     # this dir 0755 root:root because the vendor image's nginx master was uid 0; the
