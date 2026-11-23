@@ -217,5 +217,81 @@ check "unit shape: a landing already staging stays one" [ "$(STC_STUB_MODE=nonse
 check "  and never asks (the stub would have said why it could not answer)" \
   [ -z "$(STC_STUB_MODE=nonsense ask_stage 1 2>&1 >/dev/null)" ]
 
+# --- landing_marker -------------------------------------------------------------------
+# A real repository, as the host's checkout is: base (the applied commit) → a commit whose message
+# is 1 MB of older history → the press's commit, its marker a line of its own → a commit on top.
+# A git that refuses `log` stands in for a checkout that cannot be read.
+REAL_GIT=$(command -v git)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 REAL_GIT
+marker='Manamesh-Press: stage-only'
+repo="$tmp/repo"
+g() { git -C "$repo" -c user.name=harness -c user.email=harness@example.invalid -c commit.gpgsign=false "$@"; }
+git init -q -b deploy "$repo"
+g commit -q --allow-empty -m "base"
+base=$(g rev-parse HEAD)
+head -c 1048576 /dev/zero | tr '\0' x | fold -w 79 > "$tmp/older-msg"
+g commit -q --allow-empty -F "$tmp/older-msg"
+printf 'press: the update of the day\n\nthe line %s below is the marker\n%s\n' "$marker" "$marker" > "$tmp/press-msg"
+g commit -q --allow-empty -F "$tmp/press-msg"
+press=$(g rev-parse HEAD)
+g commit -q --allow-empty -m "docs: a commit on top of the press's"
+top=$(g rev-parse HEAD)
+g checkout -q -b side "$base"
+printf 'docs: a side line that names %s inside a sentence\n\n%s, but not alone\n' "$marker" "$marker" > "$tmp/side-msg"
+g commit -q --allow-empty -F "$tmp/side-msg"
+side=$(g rev-parse HEAD)
+g checkout -q deploy
+printf '%s\n' "$base" > "$tmp/applied-base"
+printf '%s\n' "$press" > "$tmp/applied-press"
+printf '%s\n' "$side" > "$tmp/applied-side"
+printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$tmp/applied-unknown"
+: > "$tmp/applied-empty"
+mkdir "$tmp/applied-dir"
+gitstub="$tmp/git-log-refused"
+printf '#!%s\n' "$BASH" > "$gitstub"
+cat >> "$gitstub" <<'EOF'
+for a in "$@"; do if [ "$a" = log ]; then echo "fatal: (stub) log refused" >&2; exit 128; fi; done
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$gitstub"
+lm() { landing_marker "${LM_GIT:-git}" "$repo" "$1" "$2" "$marker" 2>"$err"; }
+# The line deploy-pull.nix ran until 2026-11-23, under the unit's pipefail.
+old_pipe_finds() {
+  local msgs
+  msgs=$(git -C "$repo" log --format=%B "$1")
+  ( set -o pipefail; printf '%s' "$msgs" 2>/dev/null | grep -qFx "$marker" )   # errexit-ok: the shape this harness proves wrong, kept so the case shows it
+}
+
+check "the press's commit at the tip, 1 MB of older messages after its marker: yes" \
+  [ "$(lm "$tmp/applied-base" "$press")" = yes ]
+check "  the old pipe loses that same marker (the case is big enough to matter)" \
+  not_ old_pipe_finds "$base..$press"
+check "a commit on top of the press's cannot take it live: yes" [ "$(lm "$tmp/applied-base" "$top")" = yes ]
+check "the commit on top alone: no" [ "$(lm "$tmp/applied-press" "$top")" = no ]
+check "  and nothing said" [ ! -s "$err" ]
+check "a host's first landing reads the tip alone: the press's commit, yes" \
+  [ "$(lm "$tmp/no-such-file" "$press")" = yes ]
+check "  the commit on top, no" [ "$(lm "$tmp/no-such-file" "$top")" = no ]
+check "an empty applied file names no start and reads the tip alone, as an absent one" \
+  [ "$(lm "$tmp/applied-empty" "$press"):$(lm "$tmp/applied-empty" "$top")" = yes:no ]
+check "an applied commit off the landing's line reads the tip alone: yes" [ "$(lm "$tmp/applied-side" "$press")" = yes ]
+check "  and no" [ "$(lm "$tmp/applied-side" "$top")" = no ]
+check "the marker named inside a line, or with more after it, is no marker" \
+  [ "$(lm "$tmp/applied-base" "$side")" = no ]
+check "an applied file that cannot be read: unread" [ "$(lm "$tmp/applied-dir" "$press")" = unread ]
+check "  said why" grep -q "^\[deploy-apply\] $tmp/applied-dir is there but could not be read" "$err"
+check "an applied commit the checkout does not hold: unread" [ "$(lm "$tmp/applied-unknown" "$press")" = unread ]
+check "  git's exit named" grep -q "^\[deploy-apply\] git could not say whether 0123456789abcdef.* is an ancestor of $press (exit 128)" "$err"
+check "a range git cannot read: unread" [ "$(LM_GIT="$gitstub" lm "$tmp/applied-base" "$press")" = unread ]
+check "  said why, below git's own words" grep -q "^\[deploy-apply\] git could not read the messages of $base..$press" "$err"
+check "  git's own line kept" grep -q '^fatal: (stub) log refused' "$err"
+check "a tip git cannot read: unread" [ "$(LM_GIT="$gitstub" lm "$tmp/no-such-file" "$press")" = unread ]
+check "  said why" grep -q "^\[deploy-apply\] git could not read the message of $press" "$err"
+# Exactly the line deploy-pull.nix runs.
+landing=$(landing_marker git "$repo" "$tmp/applied-base" "$top" "$marker" 2>/dev/null) || landing=unread
+check "unit shape: the word is captured" [ "$landing" = yes ]
+landing=$(landing_marker "$gitstub" "$repo" "$tmp/applied-base" "$top" "$marker" 2>/dev/null) || landing=unread
+check "unit shape: an unread range is the word unread, never no" [ "$landing" = unread ]
+
 echo "apply-lib harness: $pass passed, $fail failed"
 [ "$fail" = 0 ]

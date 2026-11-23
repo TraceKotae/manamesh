@@ -110,7 +110,7 @@ let
     export PATH=/run/current-system/sw/bin:$PATH HOME=/root
     REPO="$1"; HOST="$2"; TARGET="$3"; STATE="$4"
     log() { echo "[deploy-apply] $*"; }
-    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation, switch_allowed — its harness runs at build
+    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation, switch_allowed, landing_marker — its harness runs at build
 
     # Push the final verdict (applied / staged / QUARANTINED) whatever path exits (ADR-0033).
     trap '${reportScript} "$STATE" "$TARGET"' EXIT
@@ -158,22 +158,32 @@ let
     # applied..target RANGE, not just the tip: a foreign commit landing on top of a
     # not-yet-activated press commit must not live-switch the update mid-backup. Skip
     # once BOOTED into the new toplevel — the post-reboot finalize would restage forever.
+    # The look is apply-lib.sh's landing_marker: a range of any size, and one it cannot read
+    # said so rather than taken for "no marker" ([[grep-q-under-pipefail]]).
     if [ "$(readlink -f /run/booted-system)" != "$new" ]; then
-      applied_now=$(cat "$STATE/applied" 2>/dev/null || echo "")
-      if [ -n "$applied_now" ] && ${pkgs.git}/bin/git -C "$REPO" merge-base --is-ancestor "$applied_now" "$TARGET" 2>/dev/null; then
-        press_msgs=$(${pkgs.git}/bin/git -C "$REPO" log --format=%B "$applied_now..$TARGET" 2>/dev/null) || true
-      else
-        press_msgs=$(${pkgs.git}/bin/git -C "$REPO" log --format=%B -1 "$TARGET" 2>/dev/null) || true
-      fi
-      if printf '%s' "$press_msgs" | grep -qFx '${cfg.pressStageMarker}'; then
-        log "press stage-only marker in $TARGET's landing range — staging via boot (ADR-0073: nothing activates before the run's backups)"
-        reboot_required=1
-        # The hook must know this reboot is the press's ORCHESTRATED one (backups run
-        # between stage and reboot, points 5.3–5.4) — a one-way door inside it is
-        # covered, where the same door inside an ordinary reboot-required sha is not
-        # ([[gitlab-update-path]] MR 4; the estate-nix-native 📌 step-6 note).
-        press_stage=1
-      fi
+      landing=$(landing_marker ${pkgs.git}/bin/git "$REPO" "$STATE/applied" "$TARGET" '${cfg.pressStageMarker}') || landing=unread
+      case "$landing" in
+        yes)
+          log "press stage-only marker in $TARGET's landing range — staging via boot (ADR-0073: nothing activates before the run's backups)"
+          reboot_required=1
+          # The hook must know this reboot is the press's ORCHESTRATED one (backups run
+          # between stage and reboot, points 5.3–5.4) — a one-way door inside it is
+          # covered, where the same door inside an ordinary reboot-required sha is not
+          # ([[gitlab-update-path]] MR 4; the estate-nix-native 📌 step-6 note).
+          press_stage=1
+          ;;
+        no) ;;
+        *)
+          # DEFER, by the hook's own route (ADR-0008's amendments of 2026-08-13 and 2026-11-23):
+          # whether the press's marker is in this landing is unknown, and "no marker" would take a
+          # press's commit live before its backups. Nothing is switched, staged or quarantined —
+          # the sha is not at fault, the box's checkout is; the reporter names the red at once,
+          # so the wait is never silent, and every tick asks again until the checkout reads.
+          log "what $TARGET's landing brings could not be read (above), so the press's stage-only marker could not be looked for — not switching this tick"
+          printf '%s %s %s\n' "$TARGET" "$(date +%s)" press-marker-unread > "$STATE/deferred"
+          exit 1
+          ;;
+      esac
     fi
 
     # --- the switch's own refusal ([[landing-restarts-dhcpcd-live]], ADR-0021) ---------
@@ -305,8 +315,9 @@ let
   forgeRetry = import ./deploy-pull/retry-lib.nix { inherit pkgs; };
 
   # The apply's questions: did the build fail for this host's reasons, is this the generation
-  # already running ([[press-one-run]] session 5), will the switch take it live — sourced by
-  # applyScript above, harness at build the same way.
+  # already running ([[press-one-run]] session 5), will the switch take it live, does the landing
+  # carry the press's marker ([[grep-q-under-pipefail]]) — sourced by applyScript above, harness
+  # at build the same way.
   applyLib = import ./deploy-pull/apply-lib.nix { inherit pkgs; };
 
   # The post-switch check as a script of its own, every line counting, the drill's line first;

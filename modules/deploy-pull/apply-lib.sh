@@ -35,6 +35,18 @@
 # question and does nothing else — no activation, no secrets written — so the apply asks it
 # first and stages what it hears refused ([[landing-restarts-dhcpcd-live]]).
 #
+# ⭐ landing_marker — A PRESS LANDING STAGES, HOWEVER MUCH THE LANDING BRINGS. The press's commit
+# carries its stage-only marker as a line of its own (ADR-0073's amendment), and the apply looks for
+# it in every message the landing brings, so that a commit on top of the press's cannot take it live.
+# Until 2026-11-23 the look was `printf '%s' "$msgs" | grep -qFx` under pipefail: grep leaves at its
+# first match, the printf still writing fails, and the pipe read as "no marker" — so the more a
+# landing brought, the less it was found. Measured with GNU grep 3.12 and SIGPIPE ignored, as systemd
+# starts the unit: a marker followed by 90 KB of older messages was found 20 times in 20, by 120 KB
+# 13, by 200 KB never; 120 KB was five days of that week's landings, so a box that far behind would
+# have switched a press's commit live before its backups ([[grep-q-under-pipefail]]). The look is now
+# bash's own match — no pipe, no process, no temp file — and a landing it cannot read is `unread`,
+# never "no marker": the caller defers it (ADR-0008's amendment of 2026-11-23).
+#
 # Seams (env, for the harness — the unit never sets them): DEPLOY_BUILD_ATTEMPTS (attempts
 # in all, default 3), DEPLOY_BUILD_SLEEP (seconds between them, default 300),
 # DEPLOY_LOG_TAG (the journal prefix, default deploy-apply). Log lines go to STDERR so the
@@ -123,4 +135,41 @@ switch_allowed() {
   if [ -z "$lines" ]; then lines="(it printed nothing)"; fi
   while IFS= read -r l; do echo "    $l" >&2; done <<<"$lines"
   return 1
+}
+
+# landing_marker GIT REPO APPLIED_FILE TARGET MARKER — whether MARKER is a line of its own in a
+# message the landing brings: every commit after the one APPLIED_FILE names up to TARGET, when that
+# one is an ancestor of TARGET; TARGET's alone when it is not, and on a host's first landing, when
+# APPLIED_FILE does not exist. Prints one word — `yes`, `no` or `unread` — and returns 0; an unread
+# says why on stderr, below git's own words. An APPLIED_FILE that is there but empty, which a power cut
+# in the middle of its write leaves, names no start and reads TARGET's alone, as an absent one does:
+# refusing it would hold the box until a hand came, where the next landing it applies rewrites it.
+landing_marker() {
+  local git="$1" repo="$2" afile="$3" target="$4" marker="$5" tag="${DEPLOY_LOG_TAG:-deploy-apply}"
+  local applied="" rc=1 msgs
+  if [ -e "$afile" ] && ! applied=$(cat "$afile"); then
+    echo "[$tag] $afile is there but could not be read, so where this landing starts is unknown" >&2
+    echo unread
+    return 0
+  fi
+  if [ -n "$applied" ]; then
+    rc=0
+    "$git" -C "$repo" merge-base --is-ancestor "$applied" "$target" || rc=$?
+  fi
+  case "$rc" in
+    0) if ! msgs=$("$git" -C "$repo" log --format=%B "$applied..$target"); then
+         echo "[$tag] git could not read the messages of $applied..$target" >&2
+         echo unread
+         return 0
+       fi ;;
+    1) if ! msgs=$("$git" -C "$repo" log --format=%B -1 "$target"); then
+         echo "[$tag] git could not read the message of $target" >&2
+         echo unread
+         return 0
+       fi ;;
+    *) echo "[$tag] git could not say whether $applied is an ancestor of $target (exit $rc)" >&2
+       echo unread
+       return 0 ;;
+  esac
+  if [[ $'\n'$msgs$'\n' == *$'\n'"$marker"$'\n'* ]]; then echo yes; else echo no; fi
 }
