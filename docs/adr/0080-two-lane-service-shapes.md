@@ -185,6 +185,30 @@ existing lane 1 containers."*).
   to 26.11, so that 12 comes later as a move of its tag; the others after 26.11 — the agent's proposed
   order, landed at Daniel's go.
 
+**Amended 2026-11-23 (Daniel) — the moves land before 26.11, obsidianai's own code leaves the release
+inside its container, and the containers that are little more than nginx stay.** A planning session of
+[[docker-lane-migration]] read what each remaining move waits for and found nothing technical: a docker
+move needs no newer release, and the press's part 1 decides every input a flake names by its source and
+branch, so a package set of the images' own is kept current within its release with no new press code
+(ADR-0102's amendment of 2026-11-16). Daniel: *"Unless there are technical reasons for waiting i suggest
+we complete the goal (perhaps excluding cleaning up old databases or "leftovers") before 26.11 drops. The
+whole goal is about moving stuff out of the press that doesnt need to depend on nix so major rollovers
+(like 26.05 -> 26.11) can happen easier without needing on the run fixes."* So:
+- **The moves land before msa2's move to 26.11**, in place of the amendment above's "the others after
+  26.11" (*"order is ok."*): ntfy and vaultwarden onto their official images, and the estate's nix-built
+  images onto a package set of their own, held to the hosts' revision until the hosts move — so that set
+  no longer waits for the rebuilt press. Removing what a move leaves behind is not part of that.
+- **obsidianai stays in lane 1, and its own code builds from the images' package set** (*"I agree,
+  option 2 "replace it" it is."*, *"obsidianai does not become a docker lane."*). The release reaches it
+  through its python app — on 26.11's parent python 3.14 and FastAPI 0.141 fail two of its tests — which
+  builds as one environment its units call by store path; a pod would have given up its secrets, which
+  only the container's own age key reads, and the tie of its api and worker that systemd holds (the
+  agent's weighing). The container's NixOS stays on the hosts' release: a package from another package
+  set inside a system on it, as ADR-0019's overlay already does with netbird and claude-code.
+- **status, games, hub, claude and claude-usage stay in lane 1**, beside exit and, for now, dndlog and
+  vault (Daniel, 2026-11-21): *"Id leave them out as well. They may be relevant later, but right now they
+  are at low risk of breaking since its basically just nginx."*
+
 **Amended 2026-10-23 ([ADR-0095](0095-obsidianai-agent-box.md) §1) — a small VM for a job, beside the
 two lanes.** obsidianai's agent runs each run in a VM of its own under cloud-hypervisor (Daniel:
 *"VM"*), for a kernel of its own and a launcher with no privilege. It is a job's sandbox, not a service,
