@@ -4093,3 +4093,54 @@ snapshots were read back from the backup box's own inventory, the kopia server's
 - **Found and not mended:** a killed run's record lacks the job it had just started — run 2's
   names six started, GitLab's start not yet written when it died — since the record is written
   at the band's moves; the stop step waits on every job's unit regardless.
+
+## Proven on msa2 (2026-11-24): part 3 reboots nas and kopia
+
+[[press-reboots-nas-and-kopia]], [[pi-consolidation]] #55, read on msa2 after !1849 (`d8c29efc`,
+applied on nas by 19:38:39Z, kopia by 19:40:40Z and msa2 by 19:44:07Z) with the estate in sync,
+Gatus green and nothing staged, by two runs by hand, each over one ssh session that waited on
+msa2 itself — on Daniel's D5 (*"B - no downtime concerns"*): one whole, to kopia's reboot, and
+one killed with SIGKILL while nas was away. Before them, on both boxes, sudo allowed the lane's
+user its status script and `systemctl start --no-block manamesh-safe-reboot.service`, and no
+plain reboot; and the installed `press-feed`, with the module's hand-over and an update staged in
+a scratch state folder under `/run`, answered `part 3 is built as far as kopia's reboot, so the
+wall does not start it`.
+
+| | Run `20261124T194517Z`, whole | Run `20261124T202310Z`, killed while nas was away |
+|---|---|---|
+| started | 19:45:17Z, `systemctl start manamesh-press-live` | 20:23:10Z, `--no-block`; `systemctl kill --signal=KILL --kill-whom=main` at 20:31:27Z, the second its record said nas was away |
+| the backup box, the stop | answered the first asking; 30 of 30 stopped in 38.9 s, 3 already down, none forced | answered the first asking; 30 of 30 in 18.0 s |
+| the snapshots | 16 of 16 in 289 s, nextcloud's the slowest at 18 s | 16 of 16 in 461 s, nextcloud's 234 s — nas's own snapshot, 32 minutes after nas's reboot |
+| nas | sent its reboot at 19:50:47Z; its safe stop `prepared in 0.1s — clean` at 19:50:48Z, its journal stopped 19:50:51Z; away to the lane 19:51:03Z; its kernel 19:51:20Z; `back in 61 s` at 19:51:48Z, on `md027qqm…`, the system it was to boot, its pool ONLINE | sent at 20:31:11Z; its safe stop at 20:31:12Z; away 20:31:27Z, and the run killed; its kernel 20:31:44Z, sshd 20:31:53Z, its NFS server 20:32:04Z; boot `c65625a3…`, on `md027qqm…`, its pool ONLINE |
+| kopia | sent at 19:51:48Z; its safe stop the same second; away 19:52:03Z; its kernel 19:52:32Z; `back in 75 s` at 19:53:04Z, on `cvy2ysk7…`, its pool ONLINE | not reached, as its station waited |
+| the stop step | 30 of 30 active again in 16 s at 19:53:19Z, no box left to wait for; the unit clean | recorded the run `died` — `killed by SIGKILL — signal; found by its unit's stop step` — waited 45 s for nas (`boxes_waited_s`), then had 30 of 30 active again at 20:32:26Z: msa2's first services started at 20:32:12Z — gitlab and nextcloud, jellyfin a second later — 8 s after nas's NFS server, and none between the kill and nas's return; the unit `failed`, `Result=signal`, reset by hand at 20:33:12Z |
+| the services off | 8 min 1 s, 19:45:18Z–19:53:19Z | 9 min 1 s to the first start, 20:23:11Z–20:32:12Z |
+
+- **Each box went down through its safe stop**, read in its own journal of the boot before —
+  `[safe-stop] sync: 0.01s`, `prepared in 0.1s — clean. Handing over to reboot.` — a second after
+  the press's send, and came back on a new boot id, on its next boot from before the run (a
+  landing had switched it there live since its last boot), with `zpool status -x` healthy.
+- **msa2 did not reboot**, and its services came back over its hard NFS mount, whose server had
+  rebooted beneath it: `/tank` read at once after each run, and jellyfin and nextcloud, both on
+  `/tank`, answered 200 from a mesh peer.
+- **A run's outage meets whatever runs on a schedule inside it**, as #54's did: obsidianai's
+  hourly self-test boxes at 19:47:05Z, with its gateway stopped, failed and stayed failed units,
+  `hosts_msa2` red until a hand reset them at 19:54:01Z; the mesh's handshake canary could not
+  restart its stopped sidecar (`canary-restart-failed`, two probes in each run) and was green at
+  its first probe after; and the update ticks of the two boxes that take their repo from msa2's
+  GitLab found it stopped by run 2 — `no press has said it is away` — and failed: nixci's at
+  20:31:03Z, mended by its 20:44:03Z tick, `hosts_nixci` red from 20:37:09Z to 20:49:05Z; and
+  forgebee's at 20:30:25Z, `hosts_forgebee` red from its 20:33:24Z push to 21:00:28Z, after its
+  next tick — every row green from then on.
+- **Not seen on msa2:** every way a reboot goes wrong — refused, never down, not back, back on
+  another system, a pool not ONLINE — and a box held to a staged update's system, each fired in
+  the suite alone; a box that does not come back is #57's ([[press-holds-at-a-box]]), fired there
+  by pointing its loader at an older generation by hand. The band on the wall's own screen while a
+  run rebooted a box; and the row's words on the wall, whose row says `no update is staged — part 2
+  stages one` with nothing staged.
+- **Found and not mended:** obsidianai's doors check, back after run 1, lost both of its first
+  pushes to Gatus — `push failed: URLError` at 20:06:04Z and 20:07:07Z — while msa2's own host row
+  pushed at 20:03:29Z and 20:08:38Z, so the row stayed red until its heartbeat ran out at 20:21:49Z
+  and its next push landed at 20:21:58Z. The check names the error's type and not its reason
+  (`hosts/msa2/obsidianai-doors/doors_check.py`, `push`), so the cause is unread: a sighting for
+  [[mesh-reachability-gaps]].

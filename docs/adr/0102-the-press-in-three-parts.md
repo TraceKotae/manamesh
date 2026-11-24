@@ -2814,3 +2814,14 @@ What the build settled, the agent's:
   step that reads a record from before the change starts the services as it did.
 
 Nothing else of the part is built: msa2's own reboot is #56, the hold at a box #57.
+
+Proven the same day (the press README, «Proven on msa2 (2026-11-24): part 3 reboots nas and
+kopia»), after !1849 (`d8c29efc`), by two runs by hand: a whole run stopped 30 services, took 16
+snapshots and rebooted nas and kopia, each through its safe stop — `prepared in 0.1s — clean` in
+its own journal a second after the send — and back on a new boot, the system it was to boot and
+its pool ONLINE, nas in 61 s and kopia in 75 s, the services back 8 minutes after their stop; and a
+run killed with SIGKILL while nas was away had its stop step wait 45 s for nas and start msa2's
+first service 8 s after nas's NFS server, none before. msa2 did not reboot, and its services came
+back over a hard mount whose server had rebooted beneath it. As at #54, the outage met obsidianai's
+hourly self-test, the mesh's handshake canary, and the update ticks of nixci and forgebee, which
+take their repos from msa2's GitLab.
