@@ -1,4 +1,4 @@
-{ config, lib, pkgs, estate-lib, ... }:
+{ config, lib, pkgs, imagePkgs, estate-lib, ... }:
 # Service pods that run on msa2 — one `enable` line per service (ADR-0016).
 # The pod pattern is proven by app/hello; real services land here from Phase 5.2 on.
 # To add one, follow new-service-onboarding.md:
@@ -37,7 +37,7 @@
     enable = true; # ON — intentional mesh/TLS canary + the standard-pattern reference
     dir = ../../app/hello;
     netbird.keyFile = config.sops.templates."hello-nb.env".path;
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
+    images = [ (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; }) ];
   };
 
   # meshcanary — the mesh BROKERING canary (ADR-0072): a scratch sidecar-only pod whose one
@@ -89,7 +89,7 @@
     # Store-loaded omnibus image (ADR-0075, [[gitlab-update-path]] MR 2b): the recipe is
     # the pin; a version move through it is gated by the ticket and doored by the
     # preflight, exactly as the compose pin was.
-    images = [ (import ../../app/gitlab/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/gitlab/image.nix { pkgs = imagePkgs; }) ];
   };
 
   # The manamesh-ci docker network — HOST-owned (Phase 8 item 2 / P0.2). The gitlab pod's
@@ -538,10 +538,10 @@
     images = [
       # Store-loaded, paired with the gitlab pod's image (same major, ≤2 minors behind —
       # ci/gitlab-upgrade-ticket.sh enforces the pair on every MR).
-      (import ../../app/gitlab-runner/image.nix { inherit pkgs; })
+      (import ../../app/gitlab-runner/image.nix { pkgs = imagePkgs; })
       # ci-forward: the CI jobs' door to claude, carried over the mesh under the runner's own
       # identity — the estate's nginx recipe, stream module ([[ci-reach-via-runner]]).
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
   # Join-ordering on the host-owned CI street (P0.2: every joiner orders after the oneshot) —
@@ -584,10 +584,10 @@
     netbird.keyFile = config.sops.templates."nextcloud-nb.env".path;
     environmentFiles = [ config.sops.templates."nextcloud-app.env".path ];
     images = [
-      (import ../../app/nextcloud/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/redis-alpine-image.nix { inherit pkgs; })
+      (import ../../app/nextcloud/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/postgres-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/redis-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
   # No DOCKER_CONFIG: since 2026-09-01 every image this pod runs is store-fed (the app/cron
@@ -625,7 +625,7 @@
     enable = true;
     dir = ../../app/whisper;
     netbird.keyFile = config.sops.templates."whisper-nb.env".path;
-    images = [ (import ../../app/whisper/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/whisper/image.nix { pkgs = imagePkgs; }) ];
     # The R9700, since 2026-09-09 ([[whisper-card-lane]], ADR-0084): the estate's first GPU
     # consumer, in ADR-0083's lane-2 dialect — the compose names the by-path node + /dev/kfd,
     # this renders the grant's facts (dgpu.nix) into the unit's environment.
@@ -659,9 +659,9 @@
     netbird.keyFile = config.sops.templates."tts-nb.env".path;
     # Store-loaded, both of them: TTS_APP_IMAGE + KOKORO_IMAGE for compose to interpolate.
     images = [
-      (import ../../app/tts/image.nix { inherit pkgs; })
-      (import ../../app/tts/kokoro-image.nix { inherit pkgs; })
-      (import ../../app/tts/engine-image.nix { inherit pkgs; })
+      (import ../../app/tts/image.nix { pkgs = imagePkgs; })
+      (import ../../app/tts/kokoro-image.nix { pkgs = imagePkgs; })
+      (import ../../app/tts/engine-image.nix { pkgs = imagePkgs; })
     ];
     # The R9700, since 2026-09-12 ([[tts-card-lane]], ADR-0085): the estate's SECOND GPU consumer,
     # in ADR-0083's lane-2 dialect — the compose's `higgs` service names the by-path node +
@@ -692,20 +692,20 @@
   # app/dnd-worker/secrets.yaml as history. /var/lib/dnd-worker (Phase-7 gate artifacts,
   # untouched since 2026-06-11) is unmanaged — delete by hand when sentiment runs out.
   manamesh.ciImages = [
-    (import ../../app/dnd-worker/image.nix { inherit pkgs; })
+    (import ../../app/dnd-worker/image.nix { pkgs = imagePkgs; })
     # quartz — the published sites' publish image ([[quartz-v5-pilot]], 2026-10-02): Quartz at a
     # pinned rev with its node_modules baked in, loaded as `quartz:ci` for the publish jobs of
     # ci/recording-{publish,pipeline,meetings}.yml.
-    (import ../../app/quartz/image.nix { inherit pkgs; })
+    (import ../../app/quartz/image.nix { pkgs = imagePkgs; })
     # forge-gate — the gate's job image ([[edgewalk-nix-volume-seed]], 2026-10-30): estate-lib's recipe,
     # nixci's gate lanes run the same one, built here from this repo's nixpkgs and loaded as
     # `forge-gate:nix` for edgewalk's jobs. It keeps nothing under /nix, so it can move under the
     # lane's volume.
-    (import "${estate-lib}/gate-image.nix" { inherit pkgs; })
+    (import "${estate-lib}/gate-image.nix" { pkgs = imagePkgs; })
     # forge-gate:nixci-gate — the same recipe for the runner's nixci-gate lane, handed the estate
     # cache's address as that lane's jobs reach it, under its own tag so that edgewalk's image above
     # keeps naming no cache (app/gitlab-runner/gate-image.nix, ADR-0102 decision 2).
-    (import ../../app/gitlab-runner/gate-image.nix { inherit pkgs estate-lib; })
+    (import ../../app/gitlab-runner/gate-image.nix { pkgs = imagePkgs; inherit estate-lib; })
   ];
 
   # craig — Craig v3, the Discord voice recorder, on upstream's own image (one image, six
@@ -733,11 +733,11 @@
     dir = ../../app/craig;
     netbird.keyFile = config.sops.templates."craig-pod.env".path;
     images = [
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/redis-alpine-image.nix { inherit pkgs; })
-      (import ../../app/craig/image.nix { inherit pkgs; })
-      (import ../../app/craig/exporter/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/postgres-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/redis-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../app/craig/image.nix { pkgs = imagePkgs; })
+      (import ../../app/craig/exporter/image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -830,9 +830,9 @@
     netbird.keyFile = config.sops.templates."livekit-nb.env".path;
     environmentFiles = [ config.sops.templates."livekit-app.env".path ];
     images = [
-      (import ../../app/livekit/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/busybox-image.nix { inherit pkgs; })
+      (import ../../app/livekit/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/busybox-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -910,8 +910,8 @@
       environment.FOUNDRY_WORLD = "descent-into-avernus";
     };
     images = [
-      (import ../../app/foundryvtt/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/foundryvtt/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1015,12 +1015,12 @@
     netbird.keyFile = config.sops.templates."matrix-nb.env".path;
     environmentFiles = [ config.sops.templates."matrix-app.env".path ];
     images = [
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/busybox-image.nix { inherit pkgs; })
-      (import ../../app/matrix/synapse-image.nix { inherit pkgs; })
-      (import ../../app/matrix/whatsapp-image.nix { inherit pkgs; })
-      (import ../../app/matrix/lk-jwt-image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/postgres-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/busybox-image.nix { pkgs = imagePkgs; })
+      (import ../../app/matrix/synapse-image.nix { pkgs = imagePkgs; })
+      (import ../../app/matrix/whatsapp-image.nix { pkgs = imagePkgs; })
+      (import ../../app/matrix/lk-jwt-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1051,8 +1051,8 @@
     # No key file: the sidecar runs on the identity carried from the container, never a new enrolment.
     netbird.keyFile = null;
     images = [
-      (import ../../app/ntfy/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/ntfy/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1096,8 +1096,8 @@
     # ExecStart, after the step (measured on msa2 2026-11-22), and compose refuses to start without it.
     environmentFiles = [ "-/run/jellyfin-pod/render-node.env" ];
     images = [
-      (import ../../app/jellyfin/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/jellyfin/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1171,12 +1171,12 @@
     dir = ../../app/ytqueue;
     netbird.keyFile = config.sops.templates."ytqueue-nb.env".path;
     images =
-      let ytq = import ../../app/ytqueue/image.nix { inherit pkgs; };
+      let ytq = import ../../app/ytqueue/image.nix { pkgs = imagePkgs; };
       in [
         # The major-match pair, one recipe file (see its header for the bump procedure).
         ytq.ytptube
         ytq.bgutil
-        (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+        (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
       ];
   };
 
@@ -1291,8 +1291,8 @@
     netbird.keyFile = config.sops.templates."manyfold-nb.env".path;
     environmentFiles = [ config.sops.templates."manyfold-app.env".path ];
     images = [
-      (import ../../app/manyfold/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/manyfold/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1337,8 +1337,8 @@
     dir = ../../app/imagegen;
     netbird.keyFile = config.sops.templates."imagegen-nb.env".path;
     images = [
-      (import ../../app/imagegen/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/imagegen/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
     # The R9700, since 2026-09-17 ([[imagegen-pod]], ADR-0088): ADR-0083's lane-2 dialect — the
     # compose's `engine` service names the by-path node + /dev/kfd and binds the card queue, this
@@ -1353,8 +1353,8 @@
   # every granted pod would restart whisper and tts for numbers they never read.
   systemd.services.manamesh-pod-imagegen.environment =
     let session = config.manamesh.gpu.dgpu.session; in {
-      IMAGEGEN_COMFYUI_SRC = "${import ../../app/imagegen/comfyui.nix { inherit pkgs; }}";
-      IMAGEGEN_PYDEPS = "${import ../../app/imagegen/pydeps.nix { inherit pkgs; }}";
+      IMAGEGEN_COMFYUI_SRC = "${import ../../app/imagegen/comfyui.nix { pkgs = imagePkgs; }}";
+      IMAGEGEN_PYDEPS = "${import ../../app/imagegen/pydeps.nix { pkgs = imagePkgs; }}";
       IMAGEGEN_IDLE_MIN = toString session.idleMinutes;
       IMAGEGEN_TAB_GRACE_S = toString session.tabGraceSeconds;
       IMAGEGEN_MAX_HOURS = toString session.maxHours;
@@ -1408,9 +1408,9 @@
     netbird.keyFile = config.sops.templates."authentik-nb.env".path;
     environmentFiles = [ config.sops.templates."authentik-app.env".path ];
     images = [
-      (import ../../app/authentik/image.nix { inherit pkgs; })
-      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/authentik/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/postgres-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1468,8 +1468,8 @@
     netbird.keyFile = config.sops.templates."silverbullet-nb.env".path;
     environmentFiles = [ config.sops.templates."silverbullet-app.env".path ];
     images = [
-      (import ../../app/silverbullet/image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../app/silverbullet/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1478,7 +1478,7 @@
   # package set changes the unit and compose recreates the seats (a fixed host path would stay stale
   # in a running one). Why a file and not a layer on the vendor's image: app/silverbullet/git-lfs.nix.
   systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS =
-    "${import ../../app/silverbullet/git-lfs.nix { inherit pkgs; }}/bin/git-lfs";
+    "${import ../../app/silverbullet/git-lfs.nix { pkgs = imagePkgs; }}/bin/git-lfs";
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.silverbullet-cert-reload = {
@@ -1511,7 +1511,7 @@
     dir = ../../app/silverbullet-sync;
     netbird.keyFile = config.sops.templates."silverbullet-sync-nb.env".path;
     environmentFiles = [ config.sops.templates."silverbullet-sync-app.env".path ];
-    images = [ (import ../../app/silverbullet-sync/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/silverbullet-sync/image.nix { pkgs = imagePkgs; }) ];
   };
 
   # The worker's settings ([[silverbullet-sync]]): the render of app/silverbullet-sync/config.nix, one
@@ -1519,14 +1519,14 @@
   # above, so a changed list of vaults changes the unit and compose recreates the seat.
   # checks.silverbullet-sync reads THIS value back through the worker's own loader.
   systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_CONFIG =
-    "${(import ../../app/silverbullet-sync/app.nix { inherit pkgs; }).configFile}";
+    "${(import ../../app/silverbullet-sync/app.nix { pkgs = imagePkgs; }).configFile}";
 
   # The worker's fence ([[sync-worker-seat-off-the-internet]]): the script the pod's `fence` seat
   # runs before the worker starts, rendered by app/silverbullet-sync/fence.nix with this box's
   # mesh address space (./silverbullet-sync-fence.nix) — the same shape, a path in the unit, so
   # changed rules recreate the seat. The reporter reads the same rendering back as data.
   systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_FENCE =
-    "${(import ./silverbullet-sync-fence.nix { inherit config pkgs; }).script}";
+    "${(import ./silverbullet-sync-fence.nix { inherit config; pkgs = imagePkgs; }).script}";
 
   # The obsidianai agent box's two doors (ADR-0095 §4; [[obsidianai-way-out-declared]]): squid, the
   # box's one way to the public web, and the gateway that holds the subscription token. The first
@@ -1538,13 +1538,13 @@
     enable = true;
     dir = ../../app/obsidianai-squid;
     sidecar = false;
-    images = [ (import ../../app/obsidianai-squid/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/obsidianai-squid/image.nix { pkgs = imagePkgs; }) ];
   };
   manamesh.pods.obsidianai-gateway = {
     enable = true;
     dir = ../../app/obsidianai-gateway;
     sidecar = false;
-    images = [ (import ../../app/obsidianai-gateway/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/obsidianai-gateway/image.nix { pkgs = imagePkgs; }) ];
   };
 
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the
@@ -1686,10 +1686,10 @@
     netbird.keyFile = config.sops.templates."kestra-nb.env".path;
     environmentFiles = [ config.sops.templates."kestra-app.env".path ];
     images = [
-      (import ../../app/kestra/image.nix { inherit pkgs; })
-      (import ../../app/kestra/exec-image.nix { inherit pkgs; })
-      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
+      (import ../../app/kestra/image.nix { pkgs = imagePkgs; })
+      (import ../../app/kestra/exec-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
+      (import ../../modules/postgres-alpine-image.nix { pkgs = imagePkgs; })
     ];
   };
 
@@ -1741,7 +1741,7 @@
       # The ref is the LOCAL store-loaded name:tag, not a registry ref: docker cannot pull
       # it, and does not need to — this unit wants/after the pod, whose ExecStartPre loads
       # the image before anything here runs.
-      kestraImageDrv = import ../../app/kestra/image.nix { inherit pkgs; };
+      kestraImageDrv = import ../../app/kestra/image.nix { pkgs = imagePkgs; };
       kestraImage = "${kestraImageDrv.imageName}:${kestraImageDrv.imageTag}";
     in
     {
@@ -1875,7 +1875,7 @@
     autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
     dir = ../../app/factorio;
     netbird.keyFile = config.sops.templates."factorio-nb.env".path;
-    images = [ (import ../../app/factorio/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/factorio/image.nix { pkgs = imagePkgs; }) ];
     environmentFiles = [
       # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
       # /factorio/config/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/845).
@@ -1905,7 +1905,7 @@
     autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
     dir = ../../app/minecraft;
     netbird.keyFile = config.sops.templates."minecraft-nb.env".path;
-    images = [ (import ../../app/minecraft/image.nix { inherit pkgs; }) ];
+    images = [ (import ../../app/minecraft/image.nix { pkgs = imagePkgs; }) ];
     environmentFiles = [
       # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
       # /run/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/846).

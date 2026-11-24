@@ -36,8 +36,9 @@ let
   app = import ./app.nix { inherit pkgs; };
   fence = import ./fence.nix { inherit pkgs; };
   fenceScript = if shippedFence == null then "${fence.script}" else shippedFence;
-  # named below so the recipe is built here, with the plain package set, whether or not a pod
-  # loads it yet: a recipe that does not build must not wait for the landing that enables it
+  # named below so the recipe is built here, with the set handed in (the images', flake.nix),
+  # whether or not a pod loads it yet: a recipe that does not build must not wait for the
+  # landing that enables it
   image = import ./image.nix { inherit pkgs; };
 in
 pkgs.runCommand "silverbullet-sync-tests"

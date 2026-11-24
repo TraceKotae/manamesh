@@ -28,7 +28,7 @@
 # it is down.
 #
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
-{ config, pkgs, ... }:
+{ config, pkgs, imagePkgs, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
 
@@ -37,8 +37,10 @@ let
   # folder is the worker's own, 0700.
   status = "/var/lib/silverbullet-sync/status.json";
 
-  app = import ../../app/silverbullet-sync/app.nix { inherit pkgs; };
-  fence = import ./silverbullet-sync-fence.nix { inherit config pkgs; };
+  # The worker's own package, and its fence's rendering, from the set the pod's image and fence
+  # seat take (`imagePkgs`, flake.nix): the verdict stays the worker's own across a release bump.
+  app = import ../../app/silverbullet-sync/app.nix { pkgs = imagePkgs; };
+  fence = import ./silverbullet-sync-fence.nix { inherit config; pkgs = imagePkgs; };
   worker = "silverbullet-sync-worker"; # the seat's container_name (app/silverbullet-sync/compose.yaml)
 in
 {

@@ -24,12 +24,12 @@
 # It is used for its busybox alone — the canary's own probe runs the same `wget`.
 #
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, imagePkgs, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
   fence = config.manamesh.containerEgress;
 
-  sidecar = import ../../modules/netbird-sidecar-image.nix { inherit pkgs; };
+  sidecar = import ../../modules/netbird-sidecar-image.nix { pkgs = imagePkgs; };
 
   container-fence-check = pkgs.runCommand "container-fence-check"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''

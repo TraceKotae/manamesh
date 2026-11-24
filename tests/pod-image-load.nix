@@ -40,12 +40,15 @@
 */
 { pkgs, lib, ... }:
 let
-  shared = pkgs.dockerTools.streamLayeredImage {
+  # The images' set as flake.nix makes it (modules/images-overlay.nix): the module refuses an
+  # image without its mark, so the stand-ins are built from it, and the fake below carries it.
+  imagePkgs = pkgs.extend (import ../modules/images-overlay.nix);
+  shared = imagePkgs.dockerTools.streamLayeredImage {
     name = "t-shared";
     contents = [ pkgs.busybox ];
     config.Cmd = [ "${pkgs.busybox}/bin/sleep" "infinity" ];
   };
-  tarball = pkgs.dockerTools.buildLayeredImage {
+  tarball = imagePkgs.dockerTools.buildLayeredImage {
     name = "t-tarball";
     contents = [ pkgs.busybox ];
     config.Cmd = [ "${pkgs.busybox}/bin/sleep" "infinity" ];
@@ -54,8 +57,9 @@ let
   broken = (pkgs.writeText "t-broken.tar" "not an image archive\n") // {
     imageName = "t-broken";
     imageTag = "1";
+    packageSet = "images";
   };
-  sidecar = import ../modules/netbird-sidecar-image.nix { inherit pkgs; };
+  sidecar = import ../modules/netbird-sidecar-image.nix { pkgs = imagePkgs; };
   ref = drv: "${drv.imageName}:${drv.imageTag}";
 
   standIn = dir: images: {
@@ -70,6 +74,7 @@ in
 
   nodes.machine = { ... }: {
     imports = [ ../modules/service-pod.nix ];
+    _module.args.imagePkgs = imagePkgs;
     # Every image lands twice in the containerd store (content and unpacked snapshot).
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;

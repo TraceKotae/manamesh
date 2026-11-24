@@ -41,16 +41,21 @@
 # nginx:alpine, which tracks mainline; nixpkgs' nginxMainline is the nearest build) and
 # stable (lane 1's services.nginx.package default). flake.nix's
 # `nginx-page-revalidate-refusals` forces both refusals.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, imagePkgs, ... }:
 let
   conf = ./nginx-page-revalidate/page-revalidate.conf;
   test = ./nginx-page-revalidate/test.sh;
-  rule = pkgs.runCommand "nginx-page-revalidate.conf"
-    { nativeBuildInputs = [ pkgs.curl ]; } ''
-    bash ${test} ${pkgs.nginxMainline}/bin/nginx ${conf}
-    bash ${test} ${pkgs.nginx}/bin/nginx ${conf}
+  # The rule, built only once its proof has passed against both nginx lines of the set it is built
+  # from. Two copies, one per set ([[images-own-pin]]): the hosts' for the lane-1 containers, whose
+  # nginx is that set's, and the images' for the pods' seats — whose nginx is the vendor's either way —
+  # so a release bump of the hosts recreates no pod's nginx seat for a file whose bytes it left alone.
+  ruleFrom = p: p.runCommand "nginx-page-revalidate.conf"
+    { nativeBuildInputs = [ p.curl ]; } ''
+    bash ${test} ${p.nginxMainline}/bin/nginx ${conf}
+    bash ${test} ${p.nginx}/bin/nginx ${conf}
     cp ${conf} $out
   '';
+  rule = ruleFrom pkgs;
 in
 {
   options.manamesh.nginxPageRevalidate = lib.mkOption {
@@ -59,8 +64,19 @@ in
     default = rule;
     description = ''
       The estate's page rule: an http-level nginx include, built only once its proof has
-      passed. Lane-2 pods receive it as NGINX_PAGE_REVALIDATE (modules/service-pod.nix);
-      lane-1 containers include it from services.nginx.appendHttpConfig.
+      passed, from the hosts' package set. Lane-1 containers include it from
+      services.nginx.appendHttpConfig; lane-2 pods take nginxPageRevalidatePods.
+    '';
+  };
+
+  options.manamesh.nginxPageRevalidatePods = lib.mkOption {
+    type = lib.types.package;
+    readOnly = true;
+    default = ruleFrom imagePkgs;
+    description = ''
+      The same page rule built from the images' package set (`imagePkgs`, flake.nix): lane-2
+      pods receive it as NGINX_PAGE_REVALIDATE (modules/service-pod.nix), so a release bump of
+      the hosts leaves their seats as they are.
     '';
   };
 

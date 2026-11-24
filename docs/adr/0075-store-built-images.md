@@ -605,6 +605,43 @@ for it, the receipt line would read `master`'s newest digest and its attestation
 against the pin. A bot that Discord breaks in the meantime is seen: its health check turns
 `hosts_msa2` red ([[craig-bot-row]]).
 
+## Amendment (2026-11-24): every image recipe takes the images' own package set
+
+ADR-0080's amendment of 2026-11-23 decided that the estate's nix-built images leave the hosts' NixOS
+release: a release bump should change the hosts and leave the services alone (Daniel). Until then an
+image built from the package set took the host's `pkgs`, so a release bump rebuilt every one of them.
+[[images-own-pin]] built the split:
+
+- **The set.** A flake input of the images' own, `nixpkgs-images`, on the hosts' branch
+  (`nixos-26.05`) and locked at the hosts' revision, and one binding, `imagePkgs` in `flake.nix`, with
+  the overlay the hosts take (whisper's decoder is built in the set it is loaded into) and
+  `modules/images-overlay.nix`. The hosts get it as an argument. While both inputs ask for one branch
+  the press decides them as one and they hold one revision (`gather` in `hosts/msa2/press/prepare.py`,
+  ADR-0102's amendment of 2026-11-16); it never moves either onto another release, so the images
+  follow the hosts onto a new one by one change by hand (`update-guide.md`, «Moved by hand»).
+- **One rule, no list.** Every image recipe is called with `{ pkgs = imagePkgs; }`: pod images, the CI
+  tool images, the Kestra sandbox's task image, the gate images — and the vendor recipes too, where it
+  moves nothing, since a fixed-output pull is the same path from either set. Beside them: the store
+  paths a pod binds from its unit (silverbullet's git-lfs, silverbullet-sync's settings and fence,
+  imagegen's ComfyUI tree and wheels), silverbullet-sync's reporter, which runs the package the
+  worker's image carries, and every check of what a pod or an image runs. A check left on the hosts'
+  set would test a build that does not ship, and a hosts' release bump would red it — the "on the run
+  fixes" the split exists to keep out of that bump.
+- **The refusal.** At one revision an image is the same build from either set, so no store path can
+  tell a recipe called with the hosts' `pkgs`. The overlay marks every image `imagePkgs` builds — an
+  attribute of the nix value, not of the derivation, which changes no path — and the pod module, the
+  CI image loader and the Kestra loader refuse an image without the mark at eval, by name.
+  `checks.image-set-refusals` forces one in a pod and one among the CI images on every pipeline, the
+  page rule's way (`checks.nginx-page-revalidate-refusals`).
+
+The landing moved no image: every box's system, every service path and every check of an image
+evaluated byte-identical before and after, and with the hosts' nixpkgs moved to a newer revision of
+their branch every image stayed where it was while the hosts' packages moved ([[images-own-pin]]'s
+Log). What stays on the hosts' set by decision: the lane-1 containers' own systems, obsidianai's agent
+box guest beside the monitor that boots it, and the code of the containers that are little more than
+nginx (ADR-0080's amendment of 2026-11-23). obsidianai's own app follows in its own change
+([[obsidianai-app-images-pin]]).
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

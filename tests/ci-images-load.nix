@@ -37,8 +37,11 @@
 */
 { pkgs, lib, ... }:
 let
+  # The images' set as flake.nix makes it (modules/images-overlay.nix): the module refuses an
+  # image without its mark, so the stand-ins are built from it, and the fake below carries it.
+  imagePkgs = pkgs.extend (import ../modules/images-overlay.nix);
   # One name, one fixed tag, two images: a recipe that moved.
-  tool = marker: pkgs.dockerTools.streamLayeredImage {
+  tool = marker: imagePkgs.dockerTools.streamLayeredImage {
     name = "t-tool";
     tag = "ci";
     contents = [ pkgs.busybox (pkgs.writeTextDir "marker" "${marker}\n") ];
@@ -47,14 +50,14 @@ let
   toolA = tool "a";
   toolB = tool "b";
   # The same name under a second tag.
-  twin = pkgs.dockerTools.streamLayeredImage {
+  twin = imagePkgs.dockerTools.streamLayeredImage {
     name = "t-tool";
     tag = "twin";
     contents = [ pkgs.busybox ];
     config.Cmd = [ "${pkgs.busybox}/bin/true" ];
   };
   # A plain archive, the pullImage body: not executable, so `docker load -i`.
-  tarball = pkgs.dockerTools.buildLayeredImage {
+  tarball = imagePkgs.dockerTools.buildLayeredImage {
     name = "t-tarball";
     tag = "ci";
     contents = [ pkgs.busybox ];
@@ -64,6 +67,7 @@ let
   broken = (pkgs.writeText "t-broken.tar" "not an image archive\n") // {
     imageName = "t-broken";
     imageTag = "ci";
+    packageSet = "images";
   };
 in
 {

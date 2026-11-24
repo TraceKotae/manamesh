@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, imagePkgs, ... }:
 # authentik-declarations — Authentik's declarations, applied and asserted (ADR-0090; app/authentik/).
 #
 # WHAT IT DOES: builds one bundle from the repo — every blueprint in app/authentik/blueprints/ plus the
@@ -63,7 +63,7 @@ let
   walk = ../../app/authentik/tools/flow-walk.py;
   # the image the pod runs — the same derivation hosts/msa2/services.nix hands the pod, so a version move
   # changes the walk's unit and re-runs it
-  authentikImage = import ../../app/authentik/image.nix { inherit pkgs; };
+  authentikImage = import ../../app/authentik/image.nix { pkgs = imagePkgs; };
 
   # One lock for everything that runs inside the worker from here: the check (both units) and the walk.
   workerLock = "/run/authentik-worker.lock";

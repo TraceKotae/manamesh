@@ -26,6 +26,14 @@
     # the `LOCK_MESH_INPUT`-style coupling the retired train carried (git history:
     # app/kestra-flows/update-train.yaml).
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # The images' own NixOS release ([[images-own-pin]], ADR-0080's amendment of 2026-11-23): every
+    # image recipe, the store paths a pod binds, obsidianai's app and the checks of all of them build
+    # from this input (`imagePkgs` below), never from the hosts' `nixpkgs`, so a release bump of the
+    # hosts leaves the services where they are. While both ask for one branch the press decides them
+    # as one input and they hold one revision (hosts/msa2/press/prepare.py, `gather`); it never moves
+    # either onto another release. The hosts move first, a session per repo, and this input follows
+    # in one change by hand once they have landed (update-guide.md, «Moved by hand»).
+    nixpkgs-images.url = "github:NixOS/nixpkgs/nixos-26.05";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
     # The code this repo shares with the boxes in repos of their own — one copy, on the forge,
@@ -33,7 +41,7 @@
     # moves it with every other input.
     estate-lib = { url = "git+https://forge.manamesh.org/architecture/estate-lib?ref=main"; flake = false; };
   };
-  outputs = { self, nixpkgs, nixpkgs-unstable, disko, sops-nix, estate-lib, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, nixpkgs-images, disko, sops-nix, estate-lib, ... }:
     let
       # Overlay from unstable, by NAME and nothing else (ADR-0019): `netbird` (not
       # netbird-ui — the stable module is kept; netbird-host.nix sets ui.enable = false so
@@ -83,6 +91,17 @@
             rocmGpuTargets = [ "gfx1201" ];
           };
         };
+      # The images' package set ([[images-own-pin]], ADR-0080's amendment of 2026-11-23): the
+      # `nixpkgs-images` input with fromUnstable as the hosts take it (whisper's decoder is
+      # unstable's recipe built in the set it is loaded into, above) and the overlay that marks
+      # every image it builds (modules/images-overlay.nix). Every image recipe, the store paths a
+      # pod binds, obsidianai's app and the checks of all of them take this set; the hosts get it as
+      # an argument (specialArgs below). Its `config` is the default: no image takes an unfree
+      # package, and one that did would be refused here by name.
+      imagePkgs = import nixpkgs-images {
+        system = "x86_64-linux";
+        overlays = [ fromUnstable (import ./modules/images-overlay.nix) ];
+      };
       mkHost = name: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         # sops-nix reaches host modules as an ARGUMENT, not only as an import, because a
@@ -90,8 +109,9 @@
         # app/vaultwarden/container.nix imports sops-nix.nixosModules.sops INSIDE the
         # container so the vault decrypts its own secret with its own age identity
         # ([[service-shape-migrate-vaultwarden]]). estate-lib likewise: the publishers import
-        # the restart check from it (ADR-0096).
-        specialArgs = { inherit sops-nix estate-lib; };
+        # the restart check from it (ADR-0096); and imagePkgs, the set every image recipe takes
+        # (above).
+        specialArgs = { inherit sops-nix estate-lib imagePkgs; };
         modules = [
           { nixpkgs.overlays = [ fromUnstable ]; }
           disko.nixosModules.disko
@@ -254,7 +274,7 @@
         # runs upstream's image unchanged since v3).
         nextcloud-image-config-parity =
           let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            pkgs = imagePkgs;
             stream = import ./app/nextcloud/image.nix { inherit pkgs; };
           in
           pkgs.runCommand "nextcloud-image-config-parity"
@@ -279,7 +299,7 @@
         # check holds instead is in its file's header. The file to test is read from msa2's own unit,
         # so this is what the pod binds; a unit that stops setting it fails here, by name.
         silverbullet-git-lfs = import ./app/silverbullet/git-lfs-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = imagePkgs;
           gitLfs =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS
               or (throw "checks.silverbullet-git-lfs: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_GIT_LFS, which app/silverbullet/compose.yaml binds into two seats (hosts/msa2/services.nix)");
@@ -292,7 +312,7 @@
         # that a `..` walked past; this one is fired at a real nginx, shape by shape, and takes the
         # names from netbird/dns.tf. What it holds is in its file's header.
         silverbullet-proxy-refusal = import ./app/silverbullet/proxy-refusal-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = imagePkgs;
           conf = ./app/silverbullet/config/nginx.conf;
           test = ./app/silverbullet/tools/proxy-refusal-test.sh;
           readme = ./app/silverbullet/README.md;
@@ -305,7 +325,7 @@
         # real nginx with the pod's own config, every method and spelling, with a no-fence contrast that
         # must open the hole. What it holds is in its file's header.
         silverbullet-fs-refusal = import ./app/silverbullet/fs-refusal-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = imagePkgs;
           conf = ./app/silverbullet/config/nginx.conf;
           test = ./app/silverbullet/tools/fs-refusal-test.sh;
         };
@@ -315,7 +335,7 @@
         # nothing else — never the app's own pages. Fired at the config the pod mounts, both nginx lines,
         # with two contrasts; what it holds is in app/silverbullet/tools/page-policy-test.sh.
         silverbullet-page-policy = import ./app/silverbullet/page-policy-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = imagePkgs;
           conf = ./app/silverbullet/config/nginx.conf;
           test = ./app/silverbullet/tools/page-policy-test.sh;
         };
@@ -328,8 +348,8 @@
         # derivation (nothing copied, nothing to rewrite), and the pod's unit is held to it by name. What
         # it holds is in its file's header and in tools/image-check.sh.
         silverbullet-image = import ./app/silverbullet/image-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          pkgs = imagePkgs;
+          image = import ./app/silverbullet/image.nix { pkgs = imagePkgs; };
           podImage =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
               or (throw "checks.silverbullet-image: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE, which app/silverbullet/compose.yaml runs two seats from (hosts/msa2/services.nix)");
@@ -350,8 +370,8 @@
         # the rig's server opens each address and the page says which file it shows, as checks.quartz-fixture
         # holds the site's addresses to Quartz. What it holds is in its file's header.
         silverbullet-addresses = import ./app/silverbullet/address-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          pkgs = imagePkgs;
+          image = import ./app/silverbullet/image.nix { pkgs = imagePkgs; };
           podImage =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
               or (throw "checks.silverbullet-addresses: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE (hosts/msa2/services.nix)");
@@ -375,8 +395,8 @@
         # and that the worker would have carried into a twin fails the check. What it holds, and what
         # it cannot see, is in its file's header.
         silverbullet-code = import ./app/silverbullet/code-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          pkgs = imagePkgs;
+          image = import ./app/silverbullet/image.nix { pkgs = imagePkgs; };
           podImage =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
               or (throw "checks.silverbullet-code: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE (hosts/msa2/services.nix)");
@@ -398,8 +418,8 @@
         # and browser run a member's actions over one note per spelling, and a note that fetched or gave a
         # command and that the worker would have carried into a twin fails the check.
         silverbullet-fetch = import ./app/silverbullet/fetch-check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          pkgs = imagePkgs;
+          image = import ./app/silverbullet/image.nix { pkgs = imagePkgs; };
           podImage =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
               or (throw "checks.silverbullet-fetch: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE (hosts/msa2/services.nix)");
@@ -422,7 +442,7 @@
         # the pod (the silverbullet-git-lfs shape above): a unit that stops setting it fails
         # here, by name.
         silverbullet-sync = import ./app/silverbullet-sync/check.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = imagePkgs;
           shippedConfig =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_CONFIG
               or (throw "checks.silverbullet-sync: msa2's manamesh-pod-silverbullet-sync unit sets no SILVERBULLET_SYNC_CONFIG, which app/silverbullet-sync/compose.yaml binds into the worker seat (hosts/msa2/services.nix)");
@@ -605,6 +625,50 @@
             touch $out
           '';
 
+        # The images' package set's refusals ([[images-own-pin]], ADR-0080's amendment of 2026-11-23;
+        # modules/images-overlay.nix). The happy path is the real estate: every image msa2 loads is
+        # marked, or `msa2` above would not evaluate. What is forced here is an image built from the
+        # hosts' set — in a pod, and among the CI images — and each must be refused by name; without
+        # the refusal a recipe called with `{ inherit pkgs; }` passes every gate, and no store path
+        # shows it until the hosts' next release moves that image with them.
+        image-set-refusals =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            base = self.nixosConfigurations.msa2;
+            fromHostsSet = name: base.pkgs.dockerTools.streamLayeredImage {
+              inherit name;
+              tag = "ci";
+              contents = [ base.pkgs.busybox ];
+            };
+            forced = base.extendModules {
+              modules = [{
+                manamesh.pods.hosts-set-image = {
+                  enable = true;
+                  dir = ./tests/pod-image-load/shared;
+                  images = [ (fromHostsSet "t-shared") ];
+                };
+                manamesh.ciImages = [ (fromHostsSet "t-hosts-ci") ];
+              }];
+            };
+            refused = prefix: lib.any
+              (a: !a.assertion && lib.hasPrefix prefix a.message)
+              forced.config.assertions;
+            verdict = prefix: if refused prefix then "refused" else "PASSED";
+          in
+          pkgs.runCommand "image-set-refusals"
+            {
+              env.POD = verdict "manamesh.pods.hosts-set-image: image t-shared is not built from the images' package set";
+              env.CI = verdict "manamesh.ciImages: t-hosts-ci:ci is not built from the images' package set";
+            } ''
+            echo "a pod's image from the hosts' set: $POD; a CI image from the hosts' set: $CI"
+            [ "$POD" = refused ] && [ "$CI" = refused ] || {
+              echo "an image built from the hosts' package set would pass the gate and move with their next release" >&2
+              exit 1
+            }
+            touch $out
+          '';
+
         # Every flake host's LAN side (modules/base.nix, ADR-0068 #6): the mesh's port and
         # nothing else. Walked over each host's RENDERED firewall, the egress test's way — the
         # accept set is what the firewall module emits, so a door another module opens (an
@@ -750,8 +814,10 @@
               env.PYTHONDONTWRITEBYTECODE = "1";
               env.PYTHONPATH = "${./hosts/msa2/lan-gear-doors}";
               env.OBSIDIANAI_DOORS_CHECK_ARGS = self.nixosConfigurations.msa2.config.manamesh.obsidianaiDoors.checkArgs;
-              env.SQUID_PKG = "${pkgs.squid}";
-              env.NGINX_PKG = "${pkgs.nginx}";
+              # the squid and the nginx the two doors' images ship, from the images' set like the
+              # images themselves; the rest drives the test from the hosts' set
+              env.SQUID_PKG = "${imagePkgs.squid}";
+              env.NGINX_PKG = "${imagePkgs.nginx}";
               env.PYTHON_PKG = "${pkgs.python3}";
               env.OPENSSL_PKG = "${pkgs.openssl.bin}";
               env.CURL_PKG = "${pkgs.curl.bin}";
@@ -852,9 +918,7 @@
         # that does not declare it.
         sidecar-stop = import ./ci/sidecar-stop.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          sidecarImage = import ./modules/netbird-sidecar-image.nix {
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          };
+          sidecarImage = import ./modules/netbird-sidecar-image.nix { pkgs = imagePkgs; };
           dockerInit = "${self.nixosConfigurations.msa2.config.virtualisation.docker.package.moby}/libexec/docker/docker-init";
         };
 
@@ -1388,7 +1452,7 @@
         # Byte-compatibility oracle for the two workers' API contract + the Phase-7
         # queue semantics. Model never loads (faked); httpx is the test-only dep.
         whisper-tests =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          let pkgs = imagePkgs;
           in pkgs.runCommand "whisper-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
@@ -1403,15 +1467,15 @@
 
         # Craig's exporter (app/craig/exporter/check.nix): every way a recording can go, one sweep
         # at a time on the image's own tools, against a stand-in for kitchen's job API — the
-        # archive read back the way the pipeline reads it. On msa2's package set, the image's.
+        # archive read back the way the pipeline reads it. On the images' package set, the image's.
         craig-exporter = import ./app/craig/exporter/check.nix {
-          pkgs = self.nixosConfigurations.msa2.pkgs;
+          pkgs = imagePkgs;
         };
 
         # Craig's bot health check (app/craig/bot-health-check.nix): every verdict of
         # config/bot-health.cjs against a stand-in for the bot's control API ([[craig-bot-row]]).
         craig-bot-health = import ./app/craig/bot-health-check.nix {
-          pkgs = self.nixosConfigurations.msa2.pkgs;
+          pkgs = imagePkgs;
         };
 
         # dnd-worker unit tests ([[ci-tool-images-nix]], ADR-0075): the suite that gated
@@ -1420,7 +1484,7 @@
         # ships. Hermetic with real git (local bare origins); whisper and GitLab mocked.
         dnd-worker-tests =
           let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            pkgs = imagePkgs;
             image = import ./app/dnd-worker/image.nix { inherit pkgs; };
           in pkgs.runCommand "dnd-worker-tests"
             {
@@ -1529,7 +1593,7 @@
         #      address given a redirect page to its folder's page.
         quartz-fixture =
           let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            pkgs = imagePkgs;
             image = import ./app/quartz/image.nix { inherit pkgs; };
             p = image.passthru;
           in assert nixpkgs.lib.assertMsg p.caDeclared
@@ -2187,7 +2251,7 @@
         # green pipeline and a dead morning briefing otherwise.
         kestra-task-image =
           let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            pkgs = imagePkgs;
             image = import ./app/kestra/task-images.nix { inherit pkgs; };
           in
           assert nixpkgs.lib.assertMsg image.passthru.caDeclared
@@ -2237,7 +2301,7 @@
         # call is an httpx.MockTransport, so nothing here reaches for Kokoro.
         tts-tests =
           let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            pkgs = imagePkgs;
             # Each target's folder, on the box that holds it, with the age of every tmpfiles rule
             # that box declares on it (app/tts/app/test_retention.py holds them to the registry,
             # ADR-0043 as amended 2026-11-15). The host paths are the pod's binds in compose.yaml,
@@ -2293,7 +2357,7 @@
         # bare 500 (a latin-1 header, an unwrapped take()) — so they are fired through the
         # real ASGI app rather than reasoned about. Nothing here imports torch either way.
         tts-engine-tests =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          let pkgs = imagePkgs;
           in pkgs.runCommand "tts-engine-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
@@ -2317,7 +2381,7 @@
         # from the image or the wheel tree in the pod: same API, and nothing in the suite imports
         # torch or needs a card. Loopback only — the sandbox has it.
         imagegen-supervisor-tests =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          let pkgs = imagePkgs;
           in pkgs.runCommand "imagegen-supervisor-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
@@ -3633,12 +3697,12 @@
               pod.images;
           in
           import ./app/ntfy/door-check.nix {
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            pkgs = imagePkgs;
             nginxImage = image "nginx";
             ntfyImage = image "ntfy";
             podNginx = pod.dir + "/config/nginx.conf";
             podServer = pod.dir + "/config/server.yml";
-            pageRule = msa2.manamesh.nginxPageRevalidate;
+            pageRule = msa2.manamesh.nginxPageRevalidatePods; # the copy the pod's seat mounts
             # The press's pages: the address its roster declares, where the reporter pages a
             # hold (hosts/msa2/press/report.py, A HOLD'S PAGE). The old press's unit carried it
             # until 2026-11-15, and the door was held open for the parts that would page.

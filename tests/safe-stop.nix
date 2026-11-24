@@ -78,6 +78,9 @@ let
       ../modules/stop-pods.nix
       ../modules/safe-stop.nix
     ];
+    # the pod module takes the images' set (flake.nix), and the sidecar it appends must carry its
+    # mark (modules/images-overlay.nix)
+    _module.args.imagePkgs = pkgs.extend (import ../modules/images-overlay.nix);
     # msa2 runs `Storage=persistent`; the receipt on tmpfs dies with the box, so the
     # journal is the durable record and T1 reads it back across the reboot.
     services.journald.storage = "persistent";

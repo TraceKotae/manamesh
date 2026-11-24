@@ -73,10 +73,10 @@
 #     timeout in app/kestra-flows/ is 15 minutes, so a 24-hour-old stopped container cannot
 #     be one whose logs the worker is still streaming, and a RUNNING container is never a
 #     prune candidate at any age.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, imagePkgs, ... }:
 
 let
-  image = import ../../app/kestra/task-images.nix { inherit pkgs; };
+  image = import ../../app/kestra/task-images.nix { pkgs = imagePkgs; };
   ref = "${image.imageName}:${image.imageTag}";
 
   load = pkgs.writeShellScript "manamesh-kestra-task-images-load" ''
@@ -124,6 +124,13 @@ let
   '';
 in
 {
+  # From the images' package set, like every image (modules/images-overlay.nix; ADR-0080's amendment
+  # of 2026-11-23): the sandbox's python must not move with a release bump of the hosts.
+  assertions = [{
+    assertion = (image.packageSet or null) == "images";
+    message = "hosts/msa2/kestra-task-images.nix: ${ref} is not built from the images' package set — app/kestra/task-images.nix takes `{ pkgs = imagePkgs; }` (flake.nix, modules/images-overlay.nix)";
+  }];
+
   systemd.services.manamesh-kestra-task-images = {
     description = "manamesh Kestra task image: load ${ref} into the exec sandbox (ADR-0075)";
     wantedBy = [ "multi-user.target" ];

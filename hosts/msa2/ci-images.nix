@@ -132,6 +132,12 @@ in
     assertions = map (drv: {
       assertion = builtins.match "[0-9a-z]{32}" drv.imageTag == null;
       message = "manamesh.ciImages: ${drv.imageName} has a content-derived tag (${drv.imageTag}) — a CI image declares a fixed `tag` (app/dnd-worker/image.nix), or the templates name an image that vanishes at the next rebuild";
+    }) cfg ++ map (drv: {
+      # The images' package set ([[images-own-pin]], ADR-0080's amendment of 2026-11-23): a CI
+      # image built from another set would move with the hosts' next release
+      # (modules/images-overlay.nix).
+      assertion = (drv.packageSet or null) == "images";
+      message = "manamesh.ciImages: ${drv.imageName}:${drv.imageTag} is not built from the images' package set — its recipe takes `{ pkgs = imagePkgs; }` (flake.nix, modules/images-overlay.nix; ADR-0080's amendment of 2026-11-23), or a release bump of the hosts moves it with them";
     }) cfg ++ [{
       assertion = sharedEnvNames == [ ];
       message = "manamesh.ciImages: ${lib.concatStringsSep ", " sharedEnvNames} named by more than one image — the unit's Environment= keeps the first, and the estate GC's keep-set (modules/estate-gc/estate_gc.py) would never name the others (hosts/msa2/ci-images.nix)";

@@ -5,9 +5,9 @@
 # edgewalk's dotnet-test roots both shells per pipeline, under gcroots/gate/<sha>/. A failed run is a failed
 # unit, and hosts/msa2/health-publisher.nix reads the timer and the receipt: both on `hosts_msa2`, no row of
 # their own.
-{ lib, pkgs, estate-lib, ... }:
+{ lib, imagePkgs, estate-lib, ... }:
 let
-  image = import "${estate-lib}/gate-image.nix" { inherit pkgs; };
+  image = import "${estate-lib}/gate-image.nix" { pkgs = imagePkgs; };
   volume = "edgewalk-nix";
 in
 {

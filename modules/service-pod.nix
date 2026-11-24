@@ -27,7 +27,7 @@
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, imagePkgs, ... }:
 
 let
   cfg = config.manamesh;
@@ -42,7 +42,7 @@ let
   # its first user (an option with no user is scaffolding) and got it on 2026-10-23: the
   # obsidianai agent's two doors (ADR-0095 §4), pods with no mesh identity at all, which
   # only msa2's own host reaches. The default keeps every other pod's unit as it was.
-  sidecarImage = import ./netbird-sidecar-image.nix { inherit pkgs; };
+  sidecarImage = import ./netbird-sidecar-image.nix { pkgs = imagePkgs; };
 
   # A pod's images, and the <NAME>_IMAGE each renders: the name compose interpolates and the
   # estate GC reads its keep-set from. One rule for the unit's env (`imageEnv` in mkPod) and for
@@ -230,7 +230,7 @@ let
         allImages);
       # The page rule's store path, only for a pod whose compose mounts it (`nginxSeats`).
       pageEnv = lib.optionalAttrs (pageRuleMounts pod > 0) {
-        NGINX_PAGE_REVALIDATE = "${config.manamesh.nginxPageRevalidate}";
+        NGINX_PAGE_REVALIDATE = "${config.manamesh.nginxPageRevalidatePods}";
       };
       podEnv = imageEnv // pageEnv;
       # ⚠ loadImages SKIPS WHAT DOCKER ALREADY HAS. It used to load unconditionally, on the
@@ -739,6 +739,19 @@ in {
           '';
         }
       ])
+      enabledPods)
+    # Every image a pod loads, its sidecar's included, is built from the images' package set
+    # (`imagePkgs`, flake.nix; [[images-own-pin]], ADR-0080's amendment of 2026-11-23), so a release
+    # bump of the hosts leaves the pod where it is. The mark is modules/images-overlay.nix's: no store
+    # path tells the two sets apart while they stand on one revision, so this is the only place a
+    # recipe called with the hosts' set can be caught before their next release moves it.
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: map
+        (drv: {
+          assertion = (drv.packageSet or null) == "images";
+          message = "manamesh.pods.${name}: image ${drv.imageName or drv.name} is not built from the images' package set — its recipe takes `{ pkgs = imagePkgs; }` (flake.nix, modules/images-overlay.nix; ADR-0080's amendment of 2026-11-23), or a release bump of the hosts moves the pod with them";
+        })
+        (podImages pod))
       enabledPods)
     # A pod with no sidecar (`sidecar = false`) is asked for nothing of a mesh identity.
     ++ lib.concatLists (lib.mapAttrsToList

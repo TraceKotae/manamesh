@@ -30,7 +30,7 @@
 #     journal and in no backup (the pods hold nothing else, so Kopia has no source here).
 #   * THE CHECK. obsidianai-doors-check every 15 minutes, pushing services_obsidianai-doors
 #     (./obsidianai-doors/doors_check.py says what it asks and what it cannot see).
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, imagePkgs, ... }:
 let
   pi = "100.94.182.150"; # Gatus on the Pi (:8080 on wt0); no DNS record -> by IP, as every reporter here
 
@@ -65,7 +65,7 @@ let
   authTemplate = "obsidianai-gateway-auth.conf";
   todoistSecret = "obsidianai-gateway-todoist-token";
   todoistTemplate = "obsidianai-gateway-todoist-auth.conf";
-  sidecar = import ../../modules/netbird-sidecar-image.nix { inherit pkgs; };
+  sidecar = import ../../modules/netbird-sidecar-image.nix { pkgs = imagePkgs; };
   docker = "${pkgs.docker}/bin/docker";
 
   scripts = pkgs.runCommand "obsidianai-doors"
