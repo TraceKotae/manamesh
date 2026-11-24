@@ -256,20 +256,23 @@ class Suite(unittest.TestCase):
         self.stand(staged=staged, main="closed")
         self.assertEqual(feed.answer(3, False, self.state), feed.live_answer(self.state, False))
         self.assertEqual(feed.answer(3, False, self.state)["why"],
-                         "part 3 is built as far as the reboots before its own box, so the wall "
-                         "does not start it")
-        # …and the box it is built as far as, by its name, where the module hands the roster's
-        # boxes over: the reboot of the last box before the press's own.
+                         "part 3 is built as far as the estate turning green, so the wall does not "
+                         "start it")
+        # …and where it was built as far as the boxes before the press's own, the box by its
+        # name, where the module hands the roster's boxes over (D4 of #55).
         boxes = {feed.BOXES_ENV: "nas kopia msa2 nixci wallbee forgebee", feed.OWN_ENV: "msa2"}
         with mock.patch.dict(os.environ, boxes):
-            self.assertEqual(feed.answer(3, False, self.state)["why"],
+            self.assertEqual(feed.live_answer(self.state, False, feed.BEFORE_OWN)["why"],
                              "part 3 is built as far as kopia's reboot, so the wall does not start it")
             self.assertEqual(feed.compose(self.state)["parts"][2]["why"],
-                             "part 3 is built as far as kopia's reboot, so the wall does not start it")
+                             "part 3 is built as far as the estate turning green, so the wall does "
+                             "not start it")
 
     def test_the_rows_words_for_how_far_part_3_is_built_never_name_a_wrong_box(self):
         cases = [
             ("a station by its id", "backup", {}, "its backup"),
+            ("a station whose id says nothing, in walk.py's words", "green", {},
+             "the estate turning green"),
             ("the boxes before the press's own", feed.BEFORE_OWN,
              {feed.BOXES_ENV: "nas kopia msa2 nixci", feed.OWN_ENV: "msa2"}, "kopia's reboot"),
             ("nothing handed over", feed.BEFORE_OWN, {}, "the reboots before its own box"),
@@ -885,6 +888,70 @@ class Suite(unittest.TestCase):
         self.assertEqual((got["run"]["part"], got["run"]["outcome"], got["run"]["why"]),
                          (2, "died", [feed.DIED]))
         self.assertEqual(got["parts"][1]["last"], {"at": "2026-11-15T19:31:00Z", "outcome": "died"})
+
+    # -- a run that carries on after the press's own box rebooted ---------------------------
+
+    def carry(self, until="2099-01-01T00:00:00Z", **change):
+        """The file part 3 writes right before it sends msa2's own reboot (live.py)."""
+        carry = dict(run="20261124T230000Z", box="msa2", boot_id="boot-1",
+                     since="2026-11-24T23:10:00Z", until=until)
+        carry.update(change)
+        feed.write_carry(self.state, **carry)
+
+    def test_a_run_that_carries_on_after_the_press_s_own_reboot_is_a_part_that_runs(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.leave_part(3, run_of("20261124T230000Z", "running"))
+        self.carry()
+        # Nothing holds the kernel's lock — the run went down with msa2 — and part 3 runs all
+        # the same: every answer says so, and the wall shows the run in flight, never died.
+        self.assertEqual(feed.held(self.state),
+                         (True, "part 3, run 20261124T230000Z, carries on after msa2's reboot"))
+        self.assertEqual(feed.held(self.state, carry=False), (False, ""))
+        self.assertEqual(feed.ask(self.state), 3)
+        got = feed.compose(self.state)
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"]), (3, "running"))
+        self.assertEqual([(p["live"], p["why"]) for p in got["parts"]],
+                         [(False, "part 3 is running")] * 3)
+        # Every start is turned away in a running part's words — part 1's timer that catches up
+        # after the boot among them — and the lock is left free for part 3's own start.
+        fd, holder = feed.claim(self.state)
+        self.assertEqual((fd, feed.running_words(feed.part_of(holder))), (None, "part 3 is running"))
+        fd, holder = feed.claim(self.state, carry_on=True)
+        self.addCleanup(os.close, fd)
+        self.assertIsNotNone(fd)
+        self.assertIsNone(holder)
+
+    def test_a_run_whose_time_to_carry_on_has_passed_holds_nothing(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.leave_part(3, run_of("20261124T230000Z", "running"))
+        self.carry(until="2026-11-01T00:00:00Z")
+        self.assertEqual(feed.held(self.state), (False, ""))
+        got = feed.compose(self.state)
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"]), (3, "died"))
+        fd, holder = feed.claim(self.state)
+        self.addCleanup(os.close, fd)
+        self.assertIsNotNone(fd)
+        # Gone, it is no run at all.
+        feed.drop_carry(self.state)
+        feed.drop_carry(self.state)
+        self.assertIsNone(feed.read_carry(self.state))
+
+    def test_a_carry_on_file_that_cannot_be_read_is_a_lock_that_could_not_be_asked(self):
+        for what, text in (("half a file", "{half"), ("another schema", json.dumps({"schema": "x"})),
+                           ("no time", json.dumps({"schema": feed.CARRY_SCHEMA, "run": "20261124T230000Z",
+                                                   "box": "msa2", "boot_id": "b", "since": "s",
+                                                   "until": "soon"}))):
+            with self.subTest(what):
+                with open(feed.carry_path(self.state), "w") as f:
+                    f.write(text)
+                with self.assertRaises(OSError):
+                    feed.held(self.state)
+                self.assertIsInstance(feed.ask(self.state), OSError)
+                self.assertFalse(feed.answer(1, feed.ask(self.state))["live"])
+                fd, holder = feed.claim(self.state)
+                self.assertEqual((fd, feed.part_of(holder)), (None, 3))
+        with self.assertRaises(ValueError):
+            feed.write_carry(self.state, run="20261124T230000Z", box="msa2")
 
     def test_of_two_runs_that_say_running_the_one_that_started_last_holds_the_lock(self):
         self.leave(FLYING, finished=MORNING, prepared=MORNING)   # started 13:00, never ended

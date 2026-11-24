@@ -2825,3 +2825,83 @@ first service 8 s after nas's NFS server, none before. msa2 did not reboot, and 
 back over a hard mount whose server had rebooted beneath it. As at #54, the outage met obsidianai's
 hourly self-test, the mesh's handshake canary, and the update ticks of nixci and forgebee, which
 take their repos from msa2's GitLab.
+
+## Amendment (2026-11-24): part 3 reboots msa2 itself and carries the run on after its boot — and whether the estate is green is asked in one place ([[pi-consolidation]] #56)
+
+Shown #56 with nine calls and a recommendation each, Daniel answered *"D0 56 alone"*, *"D1 as
+recommended"*, *"D2 A as recommended"*, *"D3 50min"*, *"D4 ok"*, *"D5 lets keep it simple. A boot
+always starts the same services, regardless of what was on."*, *"D6 B"*, *"D7 ok"*, *"D8 A"*, then
+*"Go"*.
+
+- **#56 alone, in two landings** (D0): the change, then the records with the proof.
+- **One unit, and a trigger at msa2's boot** (D1). Part 3's run sends msa2 its reboot through its
+  safe stop and goes down with it; once msa2 is back a timer at the boot — on `OnActiveSec`,
+  never `OnBootSec`, which a switch long after the boot would fire inside the switch — starts
+  part 3's own unit again where a run waits to be carried on, and does nothing anywhere else.
+  Any start of part 3 that finds such a run carries it on — the same run, record, lock and
+  stop step — and starts no other. It is the agent's proposal of 2026-11-11 that the
+  Consequences above left to the build, with the correction said to him: a trigger at the boot
+  is still needed, one that knows nothing of the press. Put beside it: the old press's shape, a
+  unit wanted by `multi-user.target` that runs the carry-on itself — a second unit of part 3
+  with its own stop step and timeouts, and a boot that systemd does not count finished until
+  that unit has ended.
+- **Whether the estate is green is one function** (D2, A; Daniel's *"yes"* of 2026-11-14 to the
+  one place every caller goes through, so that the day Gatus is replaced only it changes):
+  every row's newest result on the watch-tower's Gatus, one a row, read from msa2's host at the
+  address its reporter already pushes to — the old press's read — with three answers, green,
+  red by the rows' keys, and unread with why, never taken for green. The reboot debt of a box
+  part 3 has still to reboot (`reboot_nixci`) is not waited on: only that box's own reboot,
+  after `green`, clears it. Put beside it: every row, no exception.
+- **The green wait is 50 minutes, asked every 30 s** (D3, his number; offered 30, 45 and 60):
+  msa2's GitLab is away from part 3's stop until msa2's boot, nixci and forgebee take their
+  repos from it, and a tick of theirs inside the absence keeps its row red until the next —
+  forgebee's 27 minutes on 2026-11-23. msa2's services are back at its boot, so the wait costs
+  no downtime, only the boxes after msa2 and `main`.
+- **Not green by the bound ends the run `not live` at `green`, the red rows named** (D4), as a
+  bad reboot does since #55; the hold for it joins [[press-holds-at-a-box]]'s (#57). Put beside
+  it: a hold written in #56.
+- **After msa2's reboot part 3 starts nothing** (D5, his words above): msa2's boot starts what
+  it starts, and a game pod or a Foundry world that was up before the run is down after it.
+  Put beside it: part 3 starting exactly the units its stop stopped once msa2 is back, as its
+  stop step does after a run that ends before msa2's reboot.
+- **Its proof is two runs on the live estate** (D6, B): one whole run by hand to `green`, nothing
+  staged, and a second killed while its carry-on waits for green, its stop step seen after
+  msa2's boot; every sad path in the suite, and the trigger seen doing nothing on msa2 after
+  the landing itself starts it.
+- **The words** (D7, as offered): under msa2 `safe stop and reboot`, the wall's own calm line,
+  then `back in <n> s`; when it goes wrong `reboot refused`, `never went down`, `not back in 20
+  min`, `booted another system`. Under `green`, `<n> rows red — hosts_forgebee, …`, then
+  `green in <n> s`; when it goes wrong `still red at 50 min — <rows>`, `Gatus unread`. The
+  wall's third row: `part 3 is built as far as the estate turning green, so the wall does not
+  start it`.
+- **The press's note of msa2's absence is a task of its own** (D8, A;
+  [[press-note-from-the-stop]], unscheduled). estate-lib's `press-note.nix` lets a box skip its
+  red while a press has said its source is away; the old press wrote it, the rebuilt one does
+  not, and it would have to reach nixci and forgebee at a tick before the stop. Put beside it:
+  built in #56, and no task.
+
+What the build settled, the agent's:
+
+- **A run that waits to be carried on is a file in the press's state folder**, `carry-on.json`,
+  written right before msa2's send: the run, the box, the boot it was sent from, the send and
+  the 20 minutes any box is given to come back. While it stands and its time has not passed, the
+  press's lock counts part 3 as running though msa2's reboot took the run's process and its
+  lock: every answer and the wall say `part 3 is running`, every other start is refused so,
+  part 1's timer catching up after the boot among them, and part 3's own start takes the lock
+  past it. Past its time it is no answer, and the run is one that ended without a word.
+- **The run stays alive until msa2 goes down**, asking systemd, so that a box that is not on its
+  way down the safe stop's own bound and a minute after the send is named `never went down`, and
+  its services come back as after any run that ends before msa2's reboot. msa2's shutdown's
+  stop of the unit ends the run clean, its record still `running`, and the stop step leaves it
+  so: it starts nothing while the box goes down, and does not write the run `died`.
+- **msa2 is asked and held as any box**, through its lane — the lane's status script on msa2,
+  started with no login — and goes down only through `manamesh-safe-reboot.service`, which the
+  module names once and `checks.safe-stop-invariants` now holds the box the press runs on to,
+  as it holds every box the lane reboots. Its boot is read in the carry-on as any box's is
+  after its reboot: a new boot id, the system it was to boot, its pool where it had one. A box
+  first read back past its 20 minutes is `not back in 20 min`, and the run is not carried on.
+- **The record stays a `press-live/v1`**, `parked`, `carried` and `green` added; `estate.py` is
+  the one file of the press that knows Gatus.
+
+Nothing else of the part is built: the hold at a box is #57, forgebee's own unit #58, the boxes
+after msa2 and `main`'s opening #59.

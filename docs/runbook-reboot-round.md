@@ -106,7 +106,8 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
      Read the receipt, never the exit code: `journalctl -b -1 -u manamesh-safe-<verb>`
      after the box is back. **A programmatic caller** — the old press at 5.8 from 2026-09-06
      ([[press-stop-pods-batch]]), and since 2026-11-24 the rebuilt press's part 3 on nas and
-     kopia, through its lane's `reboot` ([[press-reboots-nas-and-kopia]]) — starts the unit
+     kopia, through its lane's `reboot` ([[press-reboots-nas-and-kopia]]), and on msa2 itself
+     ([[press-carries-on-after-msa2]]) — starts the unit
      with `--no-block`, as the estate's shutdown does (`off`), and the old press's resume
      tail read the receipt back by BOOT
      ID once the box returns: `journalctl -b <id>` with the id's hyphens stripped — the
@@ -140,7 +141,9 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    The press's part 3 walks steps 1–3 itself since 2026-11-24 — msa2's services stopped and
    the snapshots taken, then nas and kopia, each through the safe stop its lane's `reboot`
    starts and read back on a new boot, its system and its pool ([[press-reboots-nas-and-kopia]];
-   `hosts/msa2/press/README.md`, «A run of part 3»).
+   `hosts/msa2/press/README.md`, «A run of part 3») — and step 4 too: it reboots msa2 through
+   its safe stop, carries itself on after msa2's boot and waits for every Gatus row to turn
+   green ([[press-carries-on-after-msa2]]).
 4. **Reboot msa2**: `ssh root@msa2 manamesh-safe-stop reboot` — pods start on boot with
    `/tank` available. (If msa2 ever boots while nas is down, tank-backed pods strand with
    partial stacks: remedy = `ls /tank` to re-trigger the automount, then restart the

@@ -101,6 +101,20 @@ part 1 writes `run <id>, pid <n>`, as it has since before another part could hol
 and a later part begins its line with `part <n>` — so a start that is turned away is told
 the part that runs, never `part 1` for a part 2 (`part_of`).
 
+A RUN THAT CARRIES ON AFTER THE PRESS'S OWN BOX REBOOTS. Part 3 reboots msa2, the box it runs
+on, and its run goes down with it — the lock with it — and carries on after msa2's boot
+(live.py, THE PRESS'S OWN REBOOT; Daniel, 2026-11-24, D1 of [[pi-consolidation]] #56). Right
+before it sends that reboot the run writes <state>/carry-on.json, renamed into place: `run`,
+`box`, the boot it was sent from (`boot_id`), `since` and `until` — the send and the time a box
+is given to come back from it. For as long as that file stands and `until` has not passed, a
+part runs: `held` says so, with the line `part 3, run <id>, carries on after msa2's reboot`,
+so every answer and the entry show part 3 in flight — never a run that died — and `claim`
+turns every start away in the words a running part gets, part 1's timer that catches up
+after the boot included. Part 3's own start takes the lock past it (`carry_on`): that start
+carries the run on, or writes what became of it, and the file goes. A file whose `until` has
+passed is no answer: the run is then one that ended without a word, which part 3's next start
+writes down. A file that is there and cannot be read is a lock that could not be asked.
+
 EACH PART'S ANSWER is the check its start runs, so the wall shows before a tap what the start
 says after it (ADR-0102's amendments of 2026-11-14 and 2026-11-15):
     live     whether the part would start now
@@ -156,7 +170,9 @@ the row says how far it is built (`LIVE_BUILT`), and takes no tap. A run that wa
 the part is a hand's, never a tap's, as for part 2 (Daniel, 2026-11-23, D4 of #53). Where
 part 3 is built as far as the reboots of the boxes before the press's own, the row names the
 last of them by the roster's boxes, which the module hands over beside `through`
-(PRESS_BOXES, PRESS_OWN_BOX): `part 3 is built as far as kopia's reboot` (D4 of #55).
+(PRESS_BOXES, PRESS_OWN_BOX): `part 3 is built as far as kopia's reboot` (D4 of #55). Since
+#56 it is built as far as `green`, the estate turning green once the press's own box is back:
+`part 3 is built as far as the estate turning green` (D7 of #56).
 
 HOW IT ENDS. `--answer`: exit 0 with the answer on stdout; exit 1 when the lock could not be
 read, and nothing on stdout — whoever asked must not take silence for "would start".
@@ -210,9 +226,17 @@ RUNNING = RUNNING_FMT % 1
 # #55, BEFORE_OWN: the reboots of every box the roster has before the press's own, whose
 # stations are named after those boxes, so that no file of the press spells one (press/
 # roster.nix). Here and not in walk.py, since this file is handed out by itself and imports
-# nothing of its folder (update-control's suite).
+# nothing of its folder (update-control's suite). Since #56, `green`: the press's own box
+# rebooted, and the estate turning green after it.
 BEFORE_OWN = "the boxes before its own"
-LIVE_BUILT = BEFORE_OWN
+LIVE_BUILT = "green"
+# A station whose id says nothing to a reader, in the row's words: walk.py's own `say` for it.
+BUILT_SAY = {"green": "the estate turning green"}
+# A run that carries on after the press's own box reboots (A RUN THAT CARRIES ON, in the
+# header): its file in the state folder, and the line `held` says for it.
+CARRY_SCHEMA = "press-carry-on/v1"
+CARRY_KEYS = ("run", "box", "boot_id", "since", "until")
+CARRY_LINE = "part 3, run %s, carries on after %s's reboot"
 NOTHING_STAGED = "no update is staged — part 2 stages one"
 LIVE_PARTIAL = "part 3 is built as far as %s, so the wall does not start it"
 # The roster's boxes, in its order, and the box the press runs on: handed over by the module
@@ -295,39 +319,128 @@ def stands_path(state):
     return os.path.join(state, "stands.json")
 
 
-def claim(state):
+def claim(state, carry_on=False):
     """Take the press's lock for a start: (fd, None), or (None, who holds it) when a part is
-    running. The caller keeps the fd open for as long as its part runs."""
+    running — a run that carries on after the press's own box rebooted among them (A RUN THAT
+    CARRIES ON, in the header). Part 3's own start says `carry_on` and takes the lock past such
+    a run, which it then carries on itself (live.py). The caller keeps the fd open for as long
+    as its part runs."""
     fd = os.open(lock_path(state), os.O_RDWR | os.O_CREAT, 0o644)
     for attempt in range(CLAIM_TRIES):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return fd, None
+            break
         except BlockingIOError:
             if attempt + 1 < CLAIM_TRIES:
                 time.sleep(CLAIM_WAIT_S)
-    holder = os.pread(fd, 200, 0).decode("utf-8", "replace").strip()
+    else:
+        holder = os.pread(fd, 200, 0).decode("utf-8", "replace").strip()
+        os.close(fd)
+        return None, holder
+    if carry_on:
+        return fd, None
+    try:
+        waiting = carrying(state)
+    except Unread as e:
+        waiting = "part 3 — %s" % e
+    if waiting is None:
+        return fd, None
+    fcntl.flock(fd, fcntl.LOCK_UN)
     os.close(fd)
-    return None, holder
+    return None, waiting
 
 
-def held(state):
+def held(state, carry=True):
     """Is a part running? (whether, who holds the lock) — asked of the lock itself and without
-    keeping it. A state folder in which no part has ever started holds no lock. Raises OSError
+    keeping it, and of a run that carries on after the press's own box rebooted (A RUN THAT
+    CARRIES ON, in the header), unless `carry` is False: the unit's stop step asks the kernel's
+    lock alone. A state folder in which no part has ever started holds no lock. Raises OSError
     when the lock could not be asked: that is not an answer, and no caller may take it for one."""
     try:
         fd = os.open(lock_path(state), os.O_RDONLY)
     except FileNotFoundError:
+        fd = None
+    if fd is not None:
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True, os.pread(fd, 200, 0).decode("utf-8", "replace").strip()
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+    if not carry:
         return False, ""
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True, os.pread(fd, 200, 0).decode("utf-8", "replace").strip()
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return False, ""
-    finally:
-        os.close(fd)
+        waiting = carrying(state)
+    except Unread as e:
+        raise OSError(str(e)) from None
+    return (True, waiting) if waiting is not None else (False, "")
+
+
+# ---------------------------------------------------------------- a run that carries on
+
+def carry_path(state):
+    return os.path.join(state, "carry-on.json")
+
+
+def read_carry(state):
+    """The run that carries on after the press's own box rebooted, as part 3 wrote it — a dict
+    of CARRY_KEYS — or None where no such file is there. Unread where one is there and cannot
+    be read, or is not one: never taken for no run."""
+    try:
+        with open(carry_path(state)) as f:
+            carry = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        raise Unread("the file of a run that carries on after a reboot was not read: %s"
+                     % clip(e, 160))
+    if not (isinstance(carry, dict) and carry.get("schema") == CARRY_SCHEMA
+            and all(isinstance(carry.get(key), str) and carry[key] for key in CARRY_KEYS)
+            and RUN_RE.match(carry["run"]) and moment(carry["until"]) is not None):
+        raise Unread("%s is no %s: %s" % (carry_path(state), CARRY_SCHEMA, clip(repr(carry), 160)))
+    return carry
+
+
+def carrying(state, when=None):
+    """The holder's line of a run that carries on and whose time has not passed — None where
+    none does (A RUN THAT CARRIES ON, in the header); Unread as `read_carry`."""
+    carry = read_carry(state)
+    if carry is None:
+        return None
+    now_ = when or datetime.datetime.now(UTC)
+    if moment(carry["until"]) <= now_:
+        return None
+    return CARRY_LINE % (carry["run"], carry["box"])
+
+
+def write_carry(state, **carry):
+    """Write the file of a run that carries on, renamed into place (CARRY_KEYS, all of them)."""
+    missing = [key for key in CARRY_KEYS if not (isinstance(carry.get(key), str) and carry[key])]
+    if missing:
+        raise ValueError("a run that carries on names its %s" % ", ".join(missing))
+    tmp = carry_path(state) + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(dict(carry, schema=CARRY_SCHEMA), f, indent=1)
+        f.write("\n")
+    os.replace(tmp, carry_path(state))
+
+
+def drop_carry(state):
+    """The run no longer waits to be carried on: its file goes. None was there, nothing to do."""
+    try:
+        os.remove(carry_path(state))
+    except FileNotFoundError:
+        pass
+
+
+def moment(text):
+    """An ISO second, `2026-11-24T21:00:00Z`, as an aware time — None where it is no such."""
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return None
 
 
 def part_of(holder):
@@ -410,7 +523,11 @@ def built_words(built, environ=None):
     """How far part 3 is built, in the row's words (D4 of [[pi-consolidation]] #55): `its stop`,
     `its backup` — and for BEFORE_OWN the reboot of the last box before the press's own, by the
     name the module hands over (`kopia's reboot`), or, where it handed none that says it, `the
-    reboots before its own box`: words that name no box, never a wrong one."""
+    reboots before its own box`: words that name no box, never a wrong one. A station whose id
+    says nothing to a reader is said in walk.py's words for it (BUILT_SAY): `the estate turning
+    green` (D7 of #56)."""
+    if built in BUILT_SAY:
+        return BUILT_SAY[built]
     if built != BEFORE_OWN:
         return "its %s" % built
     env = os.environ if environ is None else environ

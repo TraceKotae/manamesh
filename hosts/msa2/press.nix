@@ -1,6 +1,6 @@
 # hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1,
 # part 2's four stations — of which a run on this box walks two — and part 3's start and its
-# stations as far as the reboots of nas and kopia.
+# stations as far as the estate turning green after msa2's own reboot.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -50,10 +50,14 @@
 # services through the estate's one stop (modules/stop-pods.nix), judges the stop's own receipt,
 # takes every snapshot the nightly jobs take but the forge's — by those jobs' own units — then
 # reboots each box the roster has before this one, nas and then kopia, through the press's lane,
-# which starts their safe stop, each read back on the system it was to boot, and ends there; its
-# stop step starts the services again once no snapshot runs and every box it sent a reboot is
-# back, however the run ended. It walks every station that is built, and the wall starts it only
-# once all are and an update is staged (press/feed.py, PART 3'S ANSWER).
+# which starts their safe stop, each read back on the system it was to boot; then this box
+# through its own safe stop, which ends the run waiting to be carried on. Once msa2 is back,
+# `manamesh-press-carry-on.timer` starts the unit again for that run, which reads msa2 back,
+# waits for the estate to turn green — asked of press/estate.py, the one place that knows how —
+# and ends there. Its stop step starts the services again once no snapshot runs and every box it
+# sent a reboot is back, however a run that ended before msa2's reboot ended; after msa2's
+# reboot its boot has started them. It walks every station that is built, and the wall starts it
+# only once all are and an update is staged (press/feed.py, PART 3'S ANSWER).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -368,6 +372,30 @@ let
   rebootBoundS = 20 * 60;
   rebootPollS = 15;
   rebootTurnS = rebootBoundS + 10 * (rebootPollS + stageAskS);
+
+  # PART 3'S OWN REBOOT (press/live.py, THE PRESS'S OWN REBOOT; [[pi-consolidation]] #56): this
+  # box goes down through its safe stop, which part 3 starts itself — by the unit's name in
+  # modules/safe-stop.nix, which checks.safe-stop-invariants holds the press to (`ownRebootUnit`,
+  # an option below) — and is given that unit's own start bound and a minute to be on its way
+  # down: past it the run says it never went down. Its turn before the shutdown takes the run is
+  # its asks and that wait (`ownTurnS`). The run is carried on after the boot in its own unit
+  # (THE CARRY-ON), whose run reads this box back within the reboots' bound and then waits for
+  # the estate to turn green (`carryOnS`).
+  ownRebootUnit = "manamesh-safe-reboot.service";
+  ownDownS = 60 + spanS ownRebootUnit
+    config.systemd.services.${lib.removeSuffix ".service" ownRebootUnit}.serviceConfig.TimeoutStartSec;
+  ownTurnS = 10 * (rebootPollS + stageAskS) + ownDownS;
+  carryOnS = rebootBoundS + 10 * (rebootPollS + stageAskS) + greenBoundS + greenPollS + 60;
+
+  # PART 3'S GREEN (press/live.py, THE ESTATE TURNING GREEN; press/estate.py, the one place that
+  # knows how): every row's newest result on the watch-tower's Gatus, one a row, at the address
+  # its reporter pushes to (`gatus`, above), asked every thirty seconds — the old press's cadence
+  # for the same wait — for fifty minutes (Daniel, 2026-11-24, D3 of #56: «50min»). msa2's GitLab
+  # is away from part 3's stop until msa2's boot, and forgebee's half-hourly update that fails
+  # inside the absence keeps its row red until its next tick: 27 minutes on 2026-11-23.
+  gatusStatuses = "http://${gatus}:8080/api/v1/endpoints/statuses?page=1&pageSize=1";
+  greenBoundS = 50 * 60;
+  greenPollS = 30;
   ownAt = lib.lists.findFirstIndex (b: b.name == config.networking.hostName) null roster.boxes;
   rebootsBefore = if ownAt == null then 0 else ownAt;
 
@@ -559,19 +587,21 @@ let
       cp ${./press/live.py} $out/lib/press/live.py
       cp ${./press/gitlab.py} $out/lib/press/gitlab.py
       cp ${./press/boxes.py} $out/lib/press/boxes.py
+      cp ${./press/estate.py} $out/lib/press/estate.py
       cp ${./press/report.py} $out/lib/press/report.py
       cp ${./press/pins.py} $out/lib/press/pins.py
       cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
       cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
         $out/lib/press/stage.py $out/lib/press/live.py $out/lib/press/gitlab.py $out/lib/press/boxes.py \
-        $out/lib/press/report.py $out/lib/press/pins.py \
+        $out/lib/press/estate.py $out/lib/press/report.py $out/lib/press/pins.py \
         $out/lib/press/image-paths.nix $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
       cp ${./press/test_stage.py} suite/test_stage.py
       cp ${./press/test_live.py} suite/test_live.py
+      cp ${./press/test_estate.py} suite/test_estate.py
       cp ${./press/test_report.py} suite/test_report.py
       cp ${./press/test_pins.py} suite/test_pins.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${pinsPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -585,6 +615,8 @@ let
         ${pkgs.python3}/bin/python3 suite/test_prepare.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_stage.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
+        ${pkgs.python3}/bin/python3 suite/test_estate.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_live.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -608,8 +640,9 @@ let
         --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName} \
         --prefix PATH : ${lib.makeBinPath pressTools}
       # Part 3 is handed the estate's one stop as this box declares it, its own unit's name, the
-      # backup jobs it takes and its reboots' two numbers (`liveStopWaitS`, `backupJobs` and
-      # `rebootBoundS`, above, say the rest; press/live.py, WHAT IT IS HANDED).
+      # backup jobs it takes, its reboots' two numbers, this box's own way down and where it asks
+      # whether the estate is green (`liveStopWaitS`, `backupJobs`, `rebootBoundS`, `ownRebootUnit`
+      # and `gatusStatuses`, above, say the rest; press/live.py, WHAT IT IS HANDED).
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-live \
         --add-flags $out/lib/press/live.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
@@ -632,6 +665,11 @@ let
         --set PRESS_KOPIA ${config.manamesh.kopiaClient.package}/bin/kopia-mesh \
         --set PRESS_REBOOT_BOUND_S ${toString rebootBoundS} \
         --set PRESS_REBOOT_POLL_S ${toString rebootPollS} \
+        --set PRESS_OWN_REBOOT_UNIT ${ownRebootUnit} \
+        --set PRESS_OWN_DOWN_S ${toString ownDownS} \
+        --set PRESS_GATUS ${lib.escapeShellArg gatusStatuses} \
+        --set PRESS_GREEN_BOUND_S ${toString greenBoundS} \
+        --set PRESS_GREEN_POLL_S ${toString greenPollS} \
         --prefix PATH : ${lib.makeBinPath [ config.systemd.package ]}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
@@ -760,6 +798,14 @@ in
     readOnly = true;
     default = [ "${press-prepare}/bin/press-feed" "--state" stateDir "--answer" ];
     description = "The command that prints a part's answer to \"would you start now\"; the part's number is its last argument.";
+  };
+  # The unit part 3 starts to take this box down when it reboots it itself (press/live.py, THE
+  # PRESS'S OWN REBOOT): checks.safe-stop-invariants holds it to the box's prepared reboot.
+  options.manamesh.press.ownRebootUnit = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = ownRebootUnit;
+    description = "The unit part 3 starts to reboot the box it runs on: its prepared reboot.";
   };
   options.manamesh.press.partUnits = lib.mkOption {
     type = lib.types.attrsOf lib.types.str;
@@ -1053,41 +1099,71 @@ in
     };
 
     # Part 3, as far as it is built (press/live.py; `stop` since 2026-11-23, [[pi-consolidation]]
-    # #53, `backup` since #54, and the reboots of the boxes before this one — nas and kopia,
-    # through their safe stop — since #55). No timer starts it, and the wall does not until it is
-    # built whole and an update is staged (`partUnits` above); a hand does: `systemctl start
-    # manamesh-press-live`. A run asks the backup box, stops msa2's services through the
-    # estate's one stop, takes the snapshots, reboots nas and then kopia and ends there; its STOP
-    # STEP starts the services again however the run ended (Daniel, 2026-11-23, D3 of #53), once
-    # no snapshot job runs (D4 of #54) and every box it sent a reboot is back — they stay dark
-    # while one is not (D1 of #55). The order of the two lines is the point — measured on systemd
+    # #53, `backup` since #54, the reboots of the boxes before this one — nas and kopia, through
+    # their safe stop — since #55, and since #56 this box's own reboot, the run carried on after
+    # its boot, and the estate turning green). No timer starts a run, and the wall does not until
+    # it is built whole and an update is staged (`partUnits` above); a hand does: `systemctl start
+    # manamesh-press-live`. A run asks the backup box, stops msa2's services through the estate's
+    # one stop, takes the snapshots, reboots nas and then kopia, then this box through its safe
+    # stop — and msa2's shutdown ends it, waiting to be carried on; once msa2 is back the
+    # carry-on's trigger (below) starts this unit again, whose run reads msa2 back, waits for the
+    # estate to turn green and ends there. Its STOP STEP starts the services again however a run
+    # that ended before msa2's reboot ended (Daniel, 2026-11-23, D3 of #53), once no snapshot job
+    # runs (D4 of #54) and every box it sent a reboot is back — they stay dark while one is not
+    # (D1 of #55); after msa2's reboot it starts nothing, msa2's boot having started them (D5 of
+    # #56). The order of the two lines is the point — measured on systemd
     # 260.5 on 2026-11-23: a failing ExecStopPost line
     # fails the unit and skips every line after it, and a killed run's stop step still runs,
     # told SERVICE_RESULT=signal. So the reporter's poke comes first, and hears of every
     # ending; the start-back comes last with no `-`, so that a service that did not come back
     # fails the unit and reds hosts_msa2. Its waits are the stop's, the units' own, the
-    # snapshots' and the reboots' (`liveStopWaitS`, `backupBoundS` and `rebootTurnS`, above):
-    # the run's start timeout is the backup box's patience and one more asking, the stop's wait,
-    # the snapshots' bound, a turn for each box it reboots and a minute for the writes; its stop
-    # timeout bounds the start-back too — which may first wait for a stop the run left going,
-    # then for the snapshot jobs, then for the boxes it sent a reboot, then for the starts.
+    # snapshots' and the reboots' (`liveStopWaitS`, `backupBoundS`, `rebootTurnS` and `ownTurnS`,
+    # above): the run's start timeout is the backup box's patience and one more asking, the
+    # stop's wait, the snapshots' bound, a turn for each box it reboots before this one, this
+    # box's own turn and a minute for the writes — or, for the run carried on after msa2's boot,
+    # its read of msa2 and the green wait (`carryOnS`), whichever is longer; its stop timeout
+    # bounds the start-back too — which may first wait for this box to go down (`ownDownS`), for
+    # a stop the run left going, then for the snapshot jobs, then for the boxes it sent a reboot,
+    # then for the starts.
     systemd.services.manamesh-press-live = {
-      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop, take the snapshots and reboot nas and kopia through their safe stop; its stop step starts the services again (ADR-0102)";
+      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop, take the snapshots, reboot nas, kopia and msa2 through their safe stop, carry on after msa2's boot and wait for the estate to turn green; its stop step starts the services again (ADR-0102)";
       # A landing that changes this unit must not end a run under way (part 1's rule).
       restartIfChanged = false;
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-live --roster ${rosterFile}";
         StateDirectory = stateName;
-        TimeoutStartSec = "${toString (backupAskS + 120 + liveStopWaitS + backupBoundS
-          + rebootsBefore * rebootTurnS + 60)}s";
-        TimeoutStopSec = "${toString (liveStopWaitS + backupBoundS
+        TimeoutStartSec = "${toString (lib.max (backupAskS + 120 + liveStopWaitS + backupBoundS
+          + rebootsBefore * rebootTurnS + ownTurnS + 60) carryOnS)}s";
+        TimeoutStopSec = "${toString (ownDownS + liveStopWaitS + backupBoundS
           + rebootBoundS + 2 * (stageAskS + rebootPollS) + liveStartWaitS + 60)}s";
         ExecStopPost = [
           reporterPoke
           "${press-prepare}/bin/press-live --roster ${rosterFile} --start-back"
         ];
       };
+    };
+
+    # THE CARRY-ON'S TRIGGER (press/live.py, THE CARRY-ON; Daniel, 2026-11-24, D1 of
+    # [[pi-consolidation]] #56: «as recommended»). Once after a boot it asks whether a run of
+    # part 3 waits to be carried on — one that sent this box its reboot in an earlier boot — and
+    # starts part 3's own unit for it, which carries the run on; it does nothing anywhere else,
+    # and fails its unit, so that hosts_msa2 reds, only where it cannot tell or cannot start it.
+    # OnActiveSec, NOT OnBootSec — modules/deploy-poke.nix's lesson: an OnBootSec long past
+    # fires at once when a switch starts the timer, inside that switch. Thirty seconds: it reads
+    # this box's own lane, which needs no network, and the run it starts waits for the mesh in
+    # its green wait. A switch that changes this timer re-arms it: one read that finds nothing.
+    systemd.services.manamesh-press-carry-on = {
+      description = "Start the press's part 3 again where its run waits to be carried on after msa2's own reboot (ADR-0102)";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${press-prepare}/bin/press-live --roster ${rosterFile} --after-boot";
+      };
+    };
+    systemd.timers.manamesh-press-carry-on = {
+      description = "Once after a boot: carry on a run of the press's part 3 that msa2's own reboot ended";
+      wantedBy = [ "timers.target" ];
+      timerConfig.OnActiveSec = "30s";
     };
 
     # Part 1 by itself, on the roster's one schedule line. Persistent: a time that passed

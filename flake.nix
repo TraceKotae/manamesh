@@ -1037,7 +1037,12 @@
                   "${name}: the press's lane reboots this host ${if lane.rebootUnit == null then "with a plain systemctl reboot" else "through ${lane.rebootUnit}"}, not through the prepared reboot (manamesh-safe-reboot.service) — the estate's one way to take a flake host down, which stops its services and flushes before the verb"
                 ++ lib.optional (laneSudo != [ "${lane.scripts.status}" laneReboot ])
                   "${name}: sudo allows the press's lane user ${toString laneSudo}, not exactly its status read and the prepared reboot's start (${laneReboot}) — any other reboot it may run skips the safe stop"
-              );
+              )
+              # The box the press runs on is rebooted by part 3 itself, not through the lane
+              # (hosts/msa2/press.nix, `ownRebootUnit`; [[press-carries-on-after-msa2]]).
+              ++ lib.optional ((cfg.manamesh.press.enable or false)
+                && cfg.manamesh.press.ownRebootUnit != "manamesh-safe-reboot.service")
+                "${name}: the press's part 3 reboots this host, the one it runs on, through ${cfg.manamesh.press.ownRebootUnit}, not through the prepared reboot (manamesh-safe-reboot.service) — the estate's one way to take a flake host down";
             problems = lib.concatLists (lib.mapAttrsToList check hosts);
           in
           pkgs.runCommand "safe-stop-invariants"
@@ -1047,7 +1052,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and on all three hosts the shutdown's user takes the runner's key from the order, off is the prepared poweroff and the one command sudo allows it, the reaper's user is gone, and every host the press's lane reaches is rebooted through its prepared reboot and nothing else"
+            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and on all three hosts the shutdown's user takes the runner's key from the order, off is the prepared poweroff and the one command sudo allows it, the reaper's user is gone, and every host the press's lane reaches is rebooted through its prepared reboot and nothing else, as is the host the press itself runs on"
             touch $out
           '';
 
