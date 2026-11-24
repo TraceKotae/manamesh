@@ -2557,9 +2557,10 @@
           '';
 
         # obsidianai unit tests (ADR-0080, lane 1 — [[service-shape-migrate-obsidianai]]): the
-        # suite that gated the retired obsidianai:test CI job, run against the SAME nixpkgs env
-        # the container's two units run (app/obsidianai/app.nix — one definition, two consumers)
-        # plus pytest. The CI lane ran it on python:3.11 while the image ran 3.14; this runs it
+        # suite that gated the retired obsidianai:test CI job, run against the SAME env the
+        # container's two units run (app/obsidianai/app.nix — one definition, two consumers, from
+        # the images' package set since [[obsidianai-app-images-pin]]) plus pytest; git and
+        # git-lfs stay the hosts', as on the worker's PATH. The CI lane ran it on python:3.11 while the image ran 3.14; this runs it
         # on the interpreter the box runs. Hermetic: NO network, NO model — the whisper
         # anti-hallucination filter, the box's hand-back rules (what a run's copy may bring back
         # into the clone), vault-profile validation, prompt assembly, the usage-gate verdicts, the
@@ -2570,7 +2571,7 @@
         obsidianai-tests =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
-            app = import ./app/obsidianai/app.nix { inherit pkgs; };
+            app = import ./app/obsidianai/app.nix { pkgs = imagePkgs; };
             worker = self.nixosConfigurations.msa2.config.containers.obsidianai.config.systemd.services.obsidianai-worker;
           in pkgs.runCommand "obsidianai-tests"
             {

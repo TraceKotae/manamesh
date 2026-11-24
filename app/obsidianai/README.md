@@ -829,7 +829,10 @@ no list to keep (ADR-0095 §4), and the old way left the worker with the second 
 
 ## Build & ops
 
-- **No image.** `app.nix` is the one definition of the Python env and the app root;
+- **No image.** `app.nix` is the one definition of the Python env and the app root, built from
+  the images' package set (`imagePkgs`, `flake.nix`), not the hosts': a NixOS release bump of
+  msa2 moves the container's system and leaves the app's python and libraries where they are,
+  until the images' own move onto the new release ([[obsidianai-app-images-pin]]);
   `container.nix` runs it and `flake.nix`'s `obsidianai-tests` check runs the
   hermetic suite against that SAME env in the forge gate (`cd src && PYTHONPATH=.:worker
   pytest tests/`). The CLI is `pkgs.claude-code` from the unstable overlay (ADR-0019) — its

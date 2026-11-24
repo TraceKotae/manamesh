@@ -56,6 +56,12 @@
 #     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark sysctl.
 #   * nixpkgs.pkgs = host pkgs — mandatory (the nested-eval RAM tax); per-container stateVersion.
+#   * the app is not the container's: its python, its libraries and its code come from the images'
+#     package set (`imagePkgs`, flake.nix; [[obsidianai-app-images-pin]], ADR-0080's amendment of
+#     2026-11-23), so a release bump of the hosts moves this NixOS and leaves the app where it is —
+#     on 26.11's parent python 3.14 and FastAPI 0.141 failed two of its door tests. A program from
+#     another set inside this system, as the unstable overlay's claude-code is (ADR-0019): its own
+#     interpreter and libraries, nothing loaded into a process of the container's.
 #   * no mesh DNS for the public names: the three the pod pinned via extra_hosts are
 #     networking.hosts here — matrix, gitlab, and ntfy (one of [[service-shape-migrate-ntfy]]'s
 #     five sites; it moved here, it did not disappear). TLS still verifies the names.
@@ -63,9 +69,9 @@
 #     S2S, no DNS record, stable via each target's identity; re-resolve only on a re-enrolment.
 #   * hand-run commands inside: `systemd-run -M obsidianai --collect …` with ABSOLUTE paths, or the
 #     failed transient unit pages hosts_msa2 ([[health-publisher-transient-units]]).
-{ config, lib, pkgs, sops-nix, ... }:
+{ config, lib, pkgs, imagePkgs, sops-nix, ... }:
 let
-  app = import ./app.nix { inherit pkgs; };
+  app = import ./app.nix { pkgs = imagePkgs; };
   tie = import ./units-tie.nix;
   # From the unstable overlay in flake.nix (ADR-0019); a bun-compiled binary nixpkgs wraps with
   # DISABLE_AUTOUPDATER=1 and its runtime PATH — no node, no npm. Moves on every press.
