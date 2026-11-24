@@ -322,7 +322,10 @@ in
           '';
 
           # The board page's feed — /var/lib/board-stats/latest.json, the estate's own
-          # task queue read out of the deploy checkout every host already keeps.
+          # task queue read out of the deploy checkout every host already keeps. Its
+          # access_log fires a .path unit on the host, so opening the board page reads the
+          # queue at once — and the page, answered with the board from before that run, looks
+          # again 2, 4 and 8 s later (board.js).
           locations."= /api/board".extraConfig = ''
             access_log /srv/demand/board.log demand;
             alias /srv/data/board/latest.json;

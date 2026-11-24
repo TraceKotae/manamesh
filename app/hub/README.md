@@ -2041,6 +2041,16 @@ from (`modules/deploy-pull.nix`). No network, no credential, no forge dependency
 page therefore shows the board the estate is **running**, which lags `main` by the
 fast-forward gap, and the source line says so rather than implying it is current.
 
+**Opening the page reads the board.** A tap on the board button is a page load, and its
+first fetch is the demand signal (§demand): msa2's collector reads the queue on it in about
+a quarter of a second — but that fetch is answered with the board from before the run, so
+the page looks again 2, 4 and 8 s later and stops at the first other one (the wall waking
+and a tab coming back do the same). A fetch the gate turns away wakes no run: a board read
+less than 280 s ago is shown as it is, its age in the corner. Until 2026-11-24 a tapped
+board showed the last look's board for a minute — once a session closed the night before,
+still running ([[board-fresh-on-open]]). `check.py --scenario board` fires the looks both
+ways: a run that lands between two looks, and a board that never moves.
+
 **Read-only, and there is no verb anywhere on it.** The hub's two write routes close a
 task in Todoist and press the update; this board lives in git and changes by merge
 request. A tap opens a task, never edits one.
@@ -2103,7 +2113,11 @@ own files change (any merge lands one) and a JS-only state would close the reade
 mid-sentence on somebody else's merge. Prose takes a **measure** (~940 px; 1828 px of
 14 px text is ~230 characters a line, which nobody reads) and the space beside it takes
 a section index built from the file's own `##`/`###` headings — free, because the
-renderer has already parsed them.
+renderer has already parsed them. Every fetch repaints the open task, since its body may
+have changed, and **leaves the reader where it was**; only opening another task starts at
+the top. Until 2026-11-24 every repaint went to the top, so a long file jumped back to its
+first line at each minute's poll; the board pass holds both, through a fetch and onto
+another task.
 
 `[[wiki-links]]` are the reader's whole navigation: 252 occurrences across 109 distinct
 targets, of which **76 are closed**. So a dead link would be the common case, not the

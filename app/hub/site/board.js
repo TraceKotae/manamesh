@@ -1,6 +1,7 @@
 // app/hub/site/board.js — the board page's whole runtime (ADR-0058 mold: vanilla).
 //
-// One poller, /api/board every 60 s, plus a 1 s clock. No spawn queue, no area queue,
+// One poller, /api/board every 60 s — and 2, 4 and 8 s after the fetch that starts a view
+// (`viewBoard`, below) — plus a 1 s clock. No spawn queue, no area queue,
 // no syncList: the home screen's machinery exists because its data changes every ten
 // seconds, and a task board changes when a merge lands. The only continuous motion on
 // this page is a RUNNING session's orbiting arc, which app.css already owns.
@@ -577,9 +578,21 @@ function showReader(slug) {
   });
 }
 
+// The task the reader shows, or null while the board does. Every fetch repaints the open task,
+// because its body may have changed; a repaint of the task already shown leaves the reader where
+// it is, and only opening another one starts it at the top. Until 2026-11-24 every repaint went to
+// the top, so a long file jumped back to its first line at each minute's poll
+// ([[board-fresh-on-open]]).
+let shown = null;
+function toTopFor(slug) {
+  if (slug !== shown) scrollTop();
+  shown = slug;
+}
+
 function setArea(reader) {
   $("board-area").classList.toggle("hidden", reader);
   $("reader-area").classList.toggle("hidden", !reader);
+  if (!reader) shown = null;
 }
 
 function paintLoading(slug) {
@@ -589,7 +602,7 @@ function paintLoading(slug) {
   $("r-fields").textContent = "";
   $("r-body").innerHTML = '<p class="rwait">reading the chronicle…</p>';
   $("r-nav").textContent = "";
-  scrollTop();
+  toTopFor(slug);
 }
 
 function paintMissing(slug, offline) {
@@ -668,7 +681,7 @@ function paintReader(slug, meta, body, isClosed) {
     a.textContent = "open on the forge";
     nav.appendChild(a);
   }
-  scrollTop();
+  toTopFor(slug);
 }
 
 function scrollTop() {
@@ -712,6 +725,31 @@ async function pollBoard() {
   refreshBanner();
 }
 
+// The fetch that starts a view — the page opening (a tap on the board button is a page load), the
+// wall waking, the tab coming back — is the one that wakes the collector on msa2 (its demand byte
+// fires board-stats.path), and it is answered with the board from the last time anyone looked,
+// before that run has begun. The run takes about a quarter of a second (0.20–0.28 s in msa2's
+// journal, 2026-11-23 to -24), so the page looks again 2, 4 and 8 s later and stops at the first
+// snapshot other than the one the view started on; left to the minute's poll, a tapped board
+// showed the last look's board for a minute ([[board-fresh-on-open]]). A fetch the gate turns
+// away wakes no run (hosts/msa2/board-stats.nix says when), and three looks find nothing new:
+// three skips on msa2, then the minute's poll as before. Told apart by snapshot, never by clock,
+// and a newer view supersedes the looks of an older one — agenda.js's viewAgenda, the same shape.
+const FOLLOW_MS = [2_000, 2_000, 4_000];
+let viewGen = 0;
+async function viewBoard() {
+  if (!hubWall.mayAsk()) return;
+  const gen = ++viewGen;
+  await pollBoard();
+  const seen = snap?.collected_at ?? null;
+  for (const ms of FOLLOW_MS) {
+    await new Promise((r) => setTimeout(r, ms));
+    if (gen !== viewGen || !hubWall.mayAsk()) return;
+    await pollBoard();
+    if ((snap?.collected_at ?? null) !== seen) return;
+  }
+}
+
 // Same rule as app.js and agenda.js: watch every file this page is made of. Polling
 // only the HTML meant a change to board.js alone never reached the wall. wall.js is one
 // of them on every page (check.py's static pass reds a list without it).
@@ -732,14 +770,17 @@ async function pollVersion() {
 // ---------------------------------------------------------------- cadences
 //
 // ⭐⭐ This poll is the DEMAND SIGNAL for the board feed — /api/board is fetched by this
-// page and nothing else, so a closed page stops the collector dead. DO NOT poll while
+// page and nothing else, so opening the page reads the queue — shown by the looks after the
+// opening fetch (viewBoard) — and a closed page stops the collector dead. DO NOT poll while
 // nobody can see it: a backgrounded tab, or the wall with its screen switched off, would
 // keep re-reading every task file for nobody — `hubWall.mayAsk()` (wall.js) answers both.
 const pollIfAsked = () => { if (hubWall.mayAsk()) pollBoard(); };
 tickClock();
 setInterval(tickClock, 1000);
-pollIfAsked(); pollVersion();
+viewBoard(); pollVersion();
 setInterval(pollIfAsked, 60_000);
-addEventListener("visibilitychange", pollIfAsked);
-hubWall.onChange(pollIfAsked);
+// Coming back to the page, or the wall waking, starts a view: a fetch at once rather than up
+// to a minute later, and the looks after it.
+addEventListener("visibilitychange", viewBoard);
+hubWall.onChange(viewBoard);
 setInterval(pollVersion, 300_000);

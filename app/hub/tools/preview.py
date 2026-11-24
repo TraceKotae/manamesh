@@ -780,6 +780,19 @@ def scenario_boardstale(fx):
     return fx
 
 
+def scenario_boardfollow(fx):
+    """The fetch that opens the board is answered before the run it wakes on msa2 — with the
+    board from the last time anyone looked, two hours old — and the page looks again 2, 4 and
+    8 s later ([[board-fresh-on-open]]). Here the run lands between the first look and the
+    second: the page shows it, and looks no more."""
+    b = fx.get("board")
+    if isinstance(b, dict):
+        old = copy.deepcopy(b)
+        old["collected_at"] = _iso(_now() - 2 * 3600)
+        fx["_board_seq"] = [old, old, b]
+    return fx
+
+
 def scenario_gpu(fx):
     """The GPU meter loaded — the state a healthy estate almost never shows.
 
@@ -2959,14 +2972,15 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "boardunread": scenario_boardunread,
              "boardstale": scenario_boardstale,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
-             "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow}
+             "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow,
+             "boardfollow": scenario_boardfollow}
 
 
 # ---------------------------------------------------------------- server
 
 
 def build_handler(fixtures: dict, csp: str):
-    hits = {"host": 0, "agenda": 0}
+    hits = {"host": 0, "agenda": 0, "board": 0}
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -3000,12 +3014,13 @@ def build_handler(fixtures: dict, csp: str):
                     hits["host"] += 1
                     if hits["host"] > fixtures.get("_flip_after", 2):
                         payload = fixtures["_host2"]
-                # The agenda feed as a sequence: poll N answers with the Nth snapshot,
-                # and the last one from then on (scenario_agenda says why).
-                if route == "agenda" and "_agenda_seq" in fixtures:
-                    seq = fixtures["_agenda_seq"]
-                    payload = seq[min(hits["agenda"], len(seq) - 1)]
-                    hits["agenda"] += 1
+                # The agenda and board feeds as a sequence: fetch N answers with the Nth
+                # snapshot, and the last one from then on (scenario_agenda and
+                # scenario_boardfollow say why).
+                if route in ("agenda", "board") and f"_{route}_seq" in fixtures:
+                    seq = fixtures[f"_{route}_seq"]
+                    payload = seq[min(hits[route], len(seq) - 1)]
+                    hits[route] += 1
                 # The reel (--scenario reel) rewrites the payload per poll, off a
                 # wall clock. Deep-copied first: the reel mutates, and mutating the
                 # loaded fixture would make every lap start from the last one.

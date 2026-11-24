@@ -903,30 +903,64 @@ function readReader() {
   return o;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const readAge = () => ({ age: document.getElementById("board-age").textContent.trim(),
+                         ageBad: document.getElementById("board-age").classList.contains("bad") });
+async function until(test, what) {
+  for (let i = 0; i < 100; i++) {
+    if (test()) return;
+    await sleep(30);
+  }
+  throw new Error("never happened: " + what);
+}
+
 // The board first, then the reader on the same page — the reader is a state of this
 // page, not another one, so measuring it anywhere else would measure a different
 // thing.
-setTimeout(() => {
+(async () => {
+  const t0 = performance.now();
   try {
+    // What the fetch that opened the page drew, before any look after it (board.js, viewBoard).
+    await until(() => readAge().age !== "", "the opening fetch");
+    out.rest = readAge();
+    await sleep(2200 - (performance.now() - t0));
     out.board = readBoard();
+    // The looks after the opening fetch: wait them out, then count what reached the feed — the
+    // opening fetch and every look after it. The page's own schedule; a page without looks has
+    // none to wait for, and fails the count rather than the probe.
+    const looks = typeof FOLLOW_MS === "undefined" ? [] : FOLLOW_MS;
+    await sleep(looks.reduce((a, b) => a + b, 0) + 1500);
+    out.gets = await (await fetch("/_board_gets", { cache: "no-store" })).json();
+    out.followed = readAge();
     const slug = new URLSearchParams(location.search).get("open");
     if (!slug) { emit(out); return; }
     location.hash = slug;
-    setTimeout(() => {
-      try {
-        out.reader = readReader();
-      } catch (e) {
-        out.ok = false;
-        out.error = String(e);
-      }
-      emit(out);
-    }, 1200);
+    await sleep(1200);
+    out.reader = readReader();
+    // ⭐ Every fetch repaints the open task. Read off the window's scroll — the reader's
+    // scroller, since the panel is not one: where it stands after a fetch through the page's
+    // own path, and where another task opens — the longest other one, which could stay low.
+    scrollTo(0, 1500);
+    await sleep(100);
+    out.reader.scrolledTo = Math.round(scrollY);
+    await pollBoard();
+    await sleep(100);
+    out.reader.afterFetch = Math.round(scrollY);
+    const len = (s) => (snap.bodies[s] ?? "").length;
+    out.reader.other = Object.keys(snap.bodies).filter((s) => s !== slug)
+      .sort((a, b) => len(b) - len(a))[0] ?? null;
+    if (out.reader.other) {
+      location.hash = out.reader.other;
+      await sleep(600);
+      out.reader.otherAt = Math.round(scrollY);
+      out.reader.otherCould = document.documentElement.scrollHeight - innerHeight;
+    }
   } catch (e) {
     out.ok = false;
     out.error = String(e);
-    emit(out);
   }
-}, 2200);
+  emit(out);
+})();
 """
 
 
@@ -1147,7 +1181,7 @@ def build_handler(fixtures, csp):
     closes = []        # every task id a page asked to close, in the order it asked
     asked = []         # every camera a page asked to watch, in the order it asked
     starts = []        # every part of the press a page asked to start, in the order it asked
-    gets = {"agenda": 0}  # every fetch of /api/agenda, the page's own and the probe's
+    gets = {"agenda": 0, "board": 0}  # every fetch of /api/agenda and /api/board, a page's and its probe's
 
     class Handler(base):
         def _send(self, code, ctype, body):
@@ -1171,11 +1205,12 @@ def build_handler(fixtures, csp):
             if route == "/_asked":
                 self._send(200, "application/json", json.dumps(asked).encode())
                 return
-            if route == "/_agenda_gets":
-                self._send(200, "application/json", json.dumps(gets["agenda"]).encode())
+            if route in ("/_agenda_gets", "/_board_gets"):
+                feed = route.removeprefix("/_").removesuffix("_gets")
+                self._send(200, "application/json", json.dumps(gets[feed]).encode())
                 return
-            if route == "/api/agenda":
-                gets["agenda"] += 1
+            if route in ("/api/agenda", "/api/board"):
+                gets[route.removeprefix("/api/")] += 1
             # bambu-cams stood in for, finitely: one picture drawn by hand, then the line ends — a
             # stream that stayed open would hold the browser's virtual clock still — and the page asks
             # again two seconds later, as for a camera it is still watching.
@@ -3444,6 +3479,17 @@ def assert_reader(m, r, kind):
             f"board hidden={d['hidden']['board']} reader hidden={d['hidden']['reader']}")
     r.check("the file's identity is its header", bool(d["slug"]) and bool(d["title"])
             and d["fields"] >= 4, f"slug={d['slug']!r} {d['fields']} fields")
+    # ⭐ Every fetch repaints the open task, whose body may have changed. The reader stays where
+    # it was through one, and opening another task starts at the top — until 2026-11-24 every
+    # repaint went to the top, so a long file jumped back to its first line at each minute's poll
+    # ([[board-fresh-on-open]]). Each read needs a page that could have gone the other way, or
+    # the assertion had nothing to look at and must not pass.
+    r.check("a fetch leaves the open reader where it was",
+            (d.get("scrolledTo") or 0) >= 600 and d.get("afterFetch") == d.get("scrolledTo"),
+            f"scrolled to {d.get('scrolledTo')} px, at {d.get('afterFetch')} px after a fetch")
+    r.check("opening another task starts at the top",
+            (d.get("otherCould") or 0) >= 600 and d.get("otherAt") == 0,
+            f"{d.get('other')} opened at {d.get('otherAt')} px, with {d.get('otherCould')} px to scroll")
     if kind == "closed":
         # ⭐ The chronicle is a SECOND route, fetched lazily on the first follow of a
         # [[wiki-link]] into a closed task — and 76 of the 109 link targets are closed,
@@ -3852,7 +3898,28 @@ def run_press_close(fixtures_dir, chromium) -> int:
 LIVE_TARGET = object()
 BOARD_SCENARIOS = (("live", LIVE_TARGET, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
-                   ("boardunread", None, "unread"))
+                   ("boardunread", None, "unread"),
+                   ("boardfollow", None, "follow"))
+
+
+def assert_board_follow(m, r, scenario):
+    """The looks after the fetch that opens the page ([[board-fresh-on-open]]). That fetch is
+    answered before the run it wakes on msa2, so the page looks again 2, 4 and 8 s later and
+    stops at the first snapshot that is not the one it opened on — both ways out fired: a run
+    that lands between two looks (boardfollow), and a feed that never moves (every other pass)."""
+    gets, first, then = m.get("gets"), m.get("rest") or {}, m.get("followed") or {}
+    if scenario == "boardfollow":
+        r.check("the opening fetch shows the board from the last look, marked old",
+                first.get("age") == "2 h" and first.get("ageBad") is True,
+                f"age={first.get('age')!r} bad={first.get('ageBad')}")
+        r.check("a look after it shows the run the opening woke",
+                bool(re.fullmatch(r"\d+s", then.get("age") or "")) and then.get("ageBad") is False,
+                f"age={then.get('age')!r} bad={then.get('ageBad')}")
+        r.check("…and the page looks no more once it has it", gets == 3,
+                f"{gets} fetches of /api/board, want the opening one and two looks")
+        return
+    r.check("a board that never moves is looked at three times, then left to the minute's poll",
+            gets == 4, f"{gets} fetches of /api/board, want the opening one and three looks")
 
 
 def board_live_target(fixtures):
@@ -3895,7 +3962,8 @@ def run_board(fixtures_dir, chromium) -> int:
             url = f"http://127.0.0.1:{port}/_board.html"
             if open_slug:
                 url += f"?open={open_slug}"
-            m = render(chromium, url)
+            # The probe waits out the looks after the opening fetch (8 s) before the reader.
+            m = render(chromium, url, budget_ms=20000)
         finally:
             srv.shutdown()
         print(f"  board    {scenario}"
@@ -3904,6 +3972,7 @@ def run_board(fixtures_dir, chromium) -> int:
         if not m.get("ok", True):
             r.check("the probe ran without throwing", False, m.get("error", "?"))
         assert_board(m, r, scenario)
+        assert_board_follow(m, r, scenario)
         if open_slug:
             assert_reader(m, r, kind)
         failed += r.failed
