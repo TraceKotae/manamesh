@@ -45,6 +45,12 @@
 # unit: 30 s and 24 tries of up to 10 s stay inside the reporter's TimeoutStartSec of 5 min, where
 # the pods' 120 s would not. A sidecar still not stopped after 30 s is a fault, and reds that row
 # as it should. Fired on msa2 the same day, by holding the stop for 10.75 s: app/meshcanary/README.md.
+# A NETBIRD OUTAGE IS ANOTHER MATTER, AND NO NUMBER HERE COVERS IT (2026-11-24,
+# [[sidecar-stop-in-netbird-outage]]). While NetBird's management does not answer, the image's
+# entrypoint sits in a foreground `netbird up` that does not return, and bash holds docker's SIGTERM
+# until it does: five of these restarts were forced at 30 s that day. That is fixed where every
+# sidecar starts — docker's init hands the stop to the whole seat (modules/service-pod.nix, "the
+# sidecar's stop") — so the 30 s is again only the leash for a stop that is slow.
 #
 # THE SEAM: MESHCANARY_TRIES and MESHCANARY_SLEEP_S override the 24 x 5 s; the suite beside
 # this file (./meshcanary-probe-tests.nix, checks.meshcanary-probe-tests) fires every branch

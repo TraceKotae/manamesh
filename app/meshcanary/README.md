@@ -21,6 +21,14 @@ every established tunnel stayed green and every ordinary probe with it.
   of 2026-11-01 does not end in docker's force-kill and `hosts_msa2`'s `container-force-killed`
   ([[meshcanary-force-kill-row]]; the measurement is in `hosts/msa2/meshcanary-probe.nix`). A
   sidecar that takes longer than that is a fault, and reds that row by design.
+- **A NetBird outage does not hold the stop either** (since 2026-11-24,
+  [[sidecar-stop-in-netbird-outage]]). NetBird's entrypoint runs `netbird up` in the foreground,
+  and bash acts on docker's SIGTERM only once that returns, which it does not while NetBird's
+  management does not answer. So each restart that found the last one still logging in was forced
+  at 30 s, five times in NetBird's outage of 2026-11-24, and `hosts_msa2` stayed red until the next
+  switch. The sidecar now runs under docker's own init with `TINI_KILL_PROCESS_GROUP`, as every
+  sidecar does (`modules/service-pod.nix`, "the sidecar's stop"): the stop reaches `netbird up`
+  too, and takes about 2 s whatever NetBird is doing.
 - **That limit was fired on 2026-11-01**, and this is how to fire it again, right after a tick
   (`systemctl list-timers meshcanary-reporter.timer`). Hold the daemon so its stop runs long, the
   thaw armed first: the host pid from `docker top meshcanary-sidecar -eo pid,args`, then

@@ -20,6 +20,8 @@
 #   * the STOP LEASH: how long a container gets to stop before docker forces it.
 #     One number for the estate, raised per pod by its own compose file, and the
 #     unit's TimeoutStopSec derived from it — see `stopLeash` below.
+#   * the SIDECAR'S STOP: every sidecar seat runs under docker's own init, which hands
+#     docker's stop to every process of the seat — see `sidecarSeats` below.
 #   * the PAGE RULE: every nginx seat that serves pages mounts the estate's page rule
 #     (modules/nginx-page-revalidate.nix) — see `nginxSeats` below.
 #
@@ -454,6 +456,44 @@ let
       (file: !(declaresHttp (builtins.readFile (pod.dir + "/${file}"))))
       (map builtins.head (builtins.filter builtins.isList (builtins.split
         "-[[:space:]]+\\./([^:[:space:]]+):/etc/nginx/nginx\\.conf" (composeText pod))));
+
+  # ── the sidecar's stop (2026-11-24, [[sidecar-stop-in-netbird-outage]]) ──
+  #
+  # WHAT WAS WRONG. The netbird image's entrypoint, PID 1 of every sidecar seat, runs `netbird up`
+  # in the FOREGROUND, and bash runs its SIGTERM trap only once a foreground command has returned.
+  # `netbird up` returns when the client has logged in at NetBird's management, so while that does
+  # not answer, a sidecar that started in the meantime ignores docker's stop until its leash runs
+  # out and docker forces it. On 2026-11-24, in NetBird's "Signal service instability" (msa2's
+  # clients failed from 15:18Z, NetBird's incident 15:32–17:11Z), the mesh canary — restarted every
+  # five minutes with 30 s to stop — was forced five times, and `hosts_msa2`'s
+  # `container-force-killed` held that row red until the next switch; it did the same on 2026-10-12.
+  # A pod whose sidecar starts in such an outage and is stopped before it ends (a landing, a backup,
+  # a press) waits out its whole leash the same way. No leash can cover it: the wait lasts as long
+  # as the outage.
+  #
+  # THE FIX IS DOCKER'S OWN. `init: true` puts docker's init (tini) in as PID 1, and
+  # TINI_KILL_PROCESS_GROUP has it hand the stop to the seat's whole process group, so `netbird up`
+  # gets the SIGTERM as well, ends, and the vendor's trap runs at once — its entrypoint runs as
+  # shipped. Measured on msa2 with the image and `netbird up` waiting on a management that never
+  # answers: `docker stop` in 2.15 s, against 20 s and a force-kill without the two lines.
+  # ci/sidecar-stop.nix fires both branches in the gate: NetBird's entrypoint from the pinned image,
+  # under the docker-init msa2's docker runs, stopped while a stand-in `netbird up` waits.
+  #
+  # Declared in each compose file, the runnable truth (ADR-0007), and refused below for a sidecar
+  # seat that lacks either line. A seat is a service block that runs ${NETBIRD_IMAGE} with the
+  # image's own entrypoint, read as text: what follows each two-space key, up to the next. A
+  # service that borrows the image and runs a command of its own (`entrypoint:`) is no seat —
+  # silverbullet-sync's fence takes it for its iptables and never runs `netbird up`. A pod with a
+  # sidecar and no seat this can read fails too, so a spelling it cannot read is never a pass.
+  sidecarSeats = pod:
+    builtins.filter
+      (block: builtins.match ".*\n    image:[[:space:]]*[$][{]NETBIRD_IMAGE.*" block != null
+        && builtins.match ".*\n    entrypoint:.*" block == null)
+      (builtins.filter builtins.isString
+        (builtins.tail (builtins.split "\n  [A-Za-z0-9_.-]+:[^\n]*" (composeText pod))));
+  stopsWhole = block:
+    builtins.match ".*\n    init:[[:space:]]+true([[:space:]].*)?" block != null
+    && builtins.match ".*\n      TINI_KILL_PROCESS_GROUP:[[:space:]]+\"1\"([[:space:]].*)?" block != null;
 in {
   imports = [ ./gpu.nix ./nginx-page-revalidate.nix ];
 
@@ -711,6 +751,29 @@ in {
         {
           assertion = builtins.match ".*[$][{]NETBIRD_IMAGE.*" (composeText pod) == null;
           message = "manamesh.pods.${name}: sidecar = false, but its compose.yaml names \${NETBIRD_IMAGE} — that image is not loaded for this pod, so the seat could never start (modules/service-pod.nix).";
+        }
+      ])
+      enabledPods)
+    # Every sidecar seat stops when docker asks, also while `netbird up` waits on NetBird
+    # (`sidecarSeats` above).
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: lib.optionals pod.sidecar [
+        {
+          assertion = sidecarSeats pod != [ ] && lib.all stopsWhole (sidecarSeats pod);
+          message = ''
+            manamesh.pods.${name}: its compose.yaml has ${toString (builtins.length (sidecarSeats pod))} sidecar seat(s) (a service
+            whose image is ''${NETBIRD_IMAGE…}, with the image's own entrypoint), and every one
+            must declare, in that service:
+
+                init: true
+                environment:
+                  TINI_KILL_PROCESS_GROUP: "1"
+
+            Without them docker's stop reaches the image's entrypoint alone, which holds it while
+            `netbird up` waits on NetBird's management — the whole leash, then a force-kill, in
+            every NetBird outage (modules/service-pod.nix, "the sidecar's stop"). A pod with a
+            sidecar and no seat read here fails too: write the image line as `image: ''${NETBIRD_IMAGE…}`.
+          '';
         }
       ])
       enabledPods)

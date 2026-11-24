@@ -22,7 +22,9 @@ services:
     image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
     container_name: manyfold-sidecar
     hostname: manyfold                   # mesh peer name -> the netbird_peer "manyfold" data source (DNS record)
+    init: true                           # docker's tini as PID 1 (modules/service-pod.nix, "The sidecar's stop")
     environment:
+      TINI_KILL_PROCESS_GROUP: "1"       # tini hands docker's stop to every process here, `netbird up` too
       NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
       NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
       NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)

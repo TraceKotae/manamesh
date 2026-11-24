@@ -845,6 +845,19 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # Every sidecar stops when docker asks, also while `netbird up` waits on NetBird
+        # ([[sidecar-stop-in-netbird-outage]]): NetBird's entrypoint from the pinned image, under
+        # the docker-init msa2's docker runs, stopped with TINI_KILL_PROCESS_GROUP, without it and
+        # on an ordinary day (ci/sidecar-stop.nix). modules/service-pod.nix refuses a sidecar seat
+        # that does not declare it.
+        sidecar-stop = import ./ci/sidecar-stop.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          sidecarImage = import ./modules/netbird-sidecar-image.nix {
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          };
+          dockerInit = "${self.nixosConfigurations.msa2.config.virtualisation.docker.package.moby}/libexec/docker/docker-init";
+        };
+
         # manamesh-stop-pods (session 2 of [[estate-safe-shutdown]]): the unit that
         # switches every service off, for the press, the estate's shutdown and a hand shutdown. Its
         # failure modes are all silent and all land while the estate is going down — a
