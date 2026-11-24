@@ -63,8 +63,9 @@ in
         unit, so without a matching `--min-interval` this feed would rebuild five
         times more often than it wants to.
 
-        Five minutes is generous on purpose — the board only changes when a commit
-        lands on `deploy`, and the deploy loop itself runs slower than this.
+        Five minutes is how old the board grows while nothing lands. A landing does not
+        wait for it: deploy-pull moves the checkout within seconds of the forge's poke, and
+        the gate's `--source` (below) reads the board again at the first fetch after that.
       '';
     };
   };
@@ -87,7 +88,15 @@ in
         # ExecCondition, never ExecStartPre: systemd records a failed condition as a
         # clean SKIP, so a board nobody is looking at never appears in
         # `systemctl --failed` (agenda-stats.nix carries the same note).
-        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due board --demand-ttl ${toString demand.ttl.board} --output /var/lib/board-stats/latest.json --min-interval ${toString (cfg.intervalSeconds - 20)}";
+        #
+        # ⭐ `--source` is the checkout's HEAD, which deploy-pull rewrites only when a landing
+        # reaches this host (measured 2026-11-24: written at the checkout, and left alone by a
+        # tick that moved nothing). A board read before it moved is out of date however young
+        # it is, so the first fetch after a landing reads it again — a tap shows the landing
+        # seconds later — while the minimum interval still spares the re-reads when nothing has
+        # moved ([[board-fresh-on-open]], Daniel's call). Before it, a tap within 280 s of the
+        # last read showed that read, whatever had landed since.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due board --demand-ttl ${toString demand.ttl.board} --output /var/lib/board-stats/latest.json --min-interval ${toString (cfg.intervalSeconds - 20)} --source ${cfg.repo}/.git/HEAD";
         ExecStart = "${board-stats}/bin/board-stats --repo ${cfg.repo} --branch ${config.manamesh.deployPull.branch} --output /var/lib/board-stats/latest.json";
       };
     };

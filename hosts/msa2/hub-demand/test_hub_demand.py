@@ -137,6 +137,63 @@ class TestDue(Base):
         self.assertTrue(ok)
 
 
+class TestSource(Base):
+    """`--source`: a payload read before its source last changed is out of date however young
+    it is ([[board-fresh-on-open]]) — and demand still decides whether anything runs at all."""
+
+    def aged(self, name, age_s, text="{}"):
+        path = os.path.join(self.dir, name)
+        with open(path, "w") as fh:
+            fh.write(text)
+        when = time.time() - age_s
+        os.utime(path, (when, when))
+        return path
+
+    def due(self, payload_age, **kw):
+        return hd.is_due(self.dir, "board", 180, self.aged("latest.json", payload_age),
+                         min_interval=280, **kw)
+
+    def test_a_source_moved_after_the_payload_runs_inside_the_minimum(self):
+        self.touch("board", 0)
+        ok, why = self.due(100, source=self.aged("HEAD", 30, "67c8ee3\n"))
+        self.assertTrue(ok)
+        self.assertIn("source moved", why)
+
+    def test_a_source_not_moved_since_the_payload_keeps_the_minimum(self):
+        self.touch("board", 0)
+        ok, why = self.due(100, source=self.aged("HEAD", 500, "67c8ee3\n"))
+        self.assertFalse(ok)
+        self.assertIn("(< 280s), its source not moved since", why)
+
+    def test_a_source_that_cannot_be_read_runs_and_says_so(self):
+        # Could not look is not "not moved": the collector reads the checkout itself and names
+        # what it cannot read, which a skip here would hide behind a young payload.
+        self.touch("board", 0)
+        ok, why = self.due(100, source=os.path.join(self.dir, "gone", "HEAD"))
+        self.assertTrue(ok)
+        self.assertIn("could not be read", why)
+
+    def test_a_moved_source_runs_nothing_with_nobody_looking(self):
+        # A landing nobody looks at reads nothing; the next tap does.
+        self.touch("board", 999)
+        ok, why = self.due(100, source=self.aged("HEAD", 30, "67c8ee3\n"))
+        self.assertFalse(ok)
+        self.assertIn("last wanted", why)
+
+    def test_an_old_payload_runs_whatever_the_source(self):
+        self.touch("board", 0)
+        ok, _ = self.due(400, source=self.aged("HEAD", 9999, "67c8ee3\n"))
+        self.assertTrue(ok)
+
+    def test_the_flag_reaches_the_gate(self):
+        # Through main(), as the unit calls it: 0 on a moved source, 1 on one that has not moved.
+        self.touch("board", 0)
+        argv = ["--dir", self.dir, "due", "board", "--demand-ttl", "180",
+                "--output", self.aged("latest.json", 100), "--min-interval", "280", "--source"]
+        self.assertEqual(hd.main(argv + [self.aged("HEAD", 30, "67c8ee3\n")]), 0)
+        self.assertEqual(hd.main(argv + [self.aged("HEAD", 500, "67c8ee3\n")]), 1)
+
+
 class TestExitCodes(Base):
     """ExecCondition treats 1-254 as a clean SKIP and 0 as go. A skip must never look
     like a failure — a gated-off collector in `systemctl --failed` would page the

@@ -17,11 +17,20 @@ through one. Nothing else changes shape.
 
 Two verbs:
 
-  hub-demand due <feed> --output PATH --demand-ttl S --min-interval S
+  hub-demand due <feed> --output PATH --demand-ttl S --min-interval S [--source PATH]
       The collectors' ExecCondition. Exit 0 = do the work. Exit 1 = skip, which systemd
       records as a clean skip and NOT a failure (that is the whole reason this is an
       ExecCondition and not an ExecStartPre — a gated-off collector must never show up
       in `systemctl --failed` or page the health publisher).
+
+      A payload that is a reading of one file can name it with `--source`: while the
+      feed is wanted, a source changed after the payload was written makes the run due
+      however young the payload is. The board's is the deploy checkout's HEAD, which
+      moves only when a landing reaches msa2 ([[board-fresh-on-open]]): the first fetch
+      after a landing reads the board again, and the minimum interval still spares the
+      re-reads while nothing has moved. Demand comes first all the same — a source that
+      moves with nobody looking runs nothing — and a source that cannot be read runs the
+      collector, which then names what it could not read rather than a skip hiding it.
 
   hub-demand poke <feed>
       Demand from a MACHINE. The speedtest quiet gate needs a fresh Omada sample at
@@ -74,6 +83,14 @@ def age_of(path: str) -> float | None:
         return None
 
 
+def mtime_of(path: str) -> float | None:
+    """When `path` was last written, or None if it cannot be read."""
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
 def truncate_if_large(path: str, limit: int = MAX_LOG_BYTES) -> None:
     """Keep the log small WITHOUT touching the clock it carries.
 
@@ -94,7 +111,7 @@ def truncate_if_large(path: str, limit: int = MAX_LOG_BYTES) -> None:
 
 def is_due(directory: str, feed: str, ttl: float,
            output: str | None = None, min_interval: float = 0.0,
-           stale_floor: float = 0.0) -> tuple[bool, str]:
+           stale_floor: float = 0.0, source: str | None = None) -> tuple[bool, str]:
     """(should the collector run, why). The `why` is what lands in the journal."""
     # ⭐ The staleness FLOOR outranks demand ([[train-landing-evidence]], 2026-08-12):
     # a feed with a MACHINE consumer that cannot poke must never starve. Found live
@@ -119,14 +136,28 @@ def is_due(directory: str, feed: str, ttl: float,
     if output and min_interval > 0:
         data_age = age_of(output)
         if data_age is not None and data_age < min_interval:
+            # ⭐ A payload read before its source last changed is out of date however young
+            # it is (module docstring, `--source`). Compared as two mtimes, never as two ages
+            # each taken at its own instant. What it cannot see: a read that overlaps the
+            # source's change is written after it, so it is trusted until the minimum passes.
+            if source:
+                src, out = mtime_of(source), mtime_of(output)
+                if src is None:
+                    return True, (f"{feed} wanted {demand_age:.0f}s ago, and its source "
+                                  f"{source} could not be read")
+                if out is None or src > out:
+                    return True, (f"{feed} wanted {demand_age:.0f}s ago, and its source moved "
+                                  f"{max(0.0, time.time() - src):.0f}s ago, after its data "
+                                  f"({data_age:.0f}s old)")
             return False, (f"{feed} is wanted, and its data is {data_age:.0f}s old "
-                           f"(< {min_interval:.0f}s)")
+                           f"(< {min_interval:.0f}s)"
+                           + (", its source not moved since" if source else ""))
     return True, f"{feed} wanted {demand_age:.0f}s ago"
 
 
 def cmd_due(args: argparse.Namespace) -> int:
     ok, why = is_due(args.dir, args.feed, args.demand_ttl,
-                     args.output, args.min_interval, args.stale_floor)
+                     args.output, args.min_interval, args.stale_floor, args.source)
     truncate_if_large(demand_path(args.dir, args.feed), args.max_log)
     # Journalled either way: "why is this collector not running" must be answerable
     # without reading this file.
@@ -181,6 +212,10 @@ def main(argv: list[str] | None = None) -> int:
     due.add_argument("--stale-floor", type=float, default=0.0,
                      help="run REGARDLESS of demand once the payload is older than this"
                           " — for feeds with a machine consumer that cannot poke")
+    due.add_argument("--source", metavar="PATH",
+                     help="the file the payload is a reading of: while the feed is wanted, run"
+                          " once it changed after the payload was written, however young the"
+                          " payload is")
     due.add_argument("--max-log", type=int, default=MAX_LOG_BYTES,
                      help=argparse.SUPPRESS)
     due.set_defaults(func=cmd_due)

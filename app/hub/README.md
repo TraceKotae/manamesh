@@ -340,6 +340,14 @@ Notes that are easy to get wrong, all of them silent when wrong:
   collector. The alternative — a feed of its own for the chronicle — would let the
   collector be gated off at exactly the moment the reader follows a `[[wiki-link]]`
   into it, because nobody had polled *that* route in three minutes.
+- **The board's gate also asks the checkout.** The board is a reading of one tree, so its
+  gate names that tree's `.git/HEAD` as its source (`hub-demand due … --source`), which
+  deploy-pull rewrites only when a landing arrives: a board read before the checkout last
+  moved is out of date however young it is, and the next fetch reads it again, while the
+  280 s minimum still spares the re-reads when nothing has moved. Demand comes first all
+  the same — a landing nobody is looking at reads nothing — and a source the gate cannot
+  read runs the collector, which names an unreadable checkout itself
+  ([[board-fresh-on-open]]).
 - ⚠ **A NEW feed collects once at the switch that introduces it, before any browser
   asks.** tmpfiles *creates* `<feed>.log`, and creating a file is a `PathModified`, so
   the path unit fires and the gate sees demand 0 s old. Measured on the board's first
@@ -2035,7 +2043,8 @@ rule for pictographs anyway.
 ### the board page (`board.html`)
 
 The **third** full page: the estate's own task queue, on the wall. One collector,
-`/api/board` (`hosts/msa2/board-stats.nix`, 5 min), and the source is a **local
+`/api/board` (`hosts/msa2/board-stats.nix`, 5 min, and at the first fetch after a landing),
+and the source is a **local
 checkout** — `/var/lib/manamesh/repo`, the deploy tree every host already converges
 from (`modules/deploy-pull.nix`). No network, no credential, no forge dependency; the
 page therefore shows the board the estate is **running**, which lags `main` by the
@@ -2046,7 +2055,8 @@ first fetch is the demand signal (§demand): msa2's collector reads the queue on
 a quarter of a second — but that fetch is answered with the board from before the run, so
 the page looks again 2, 4 and 8 s later and stops at the first other one (the wall waking
 and a tab coming back do the same). A fetch the gate turns away wakes no run: a board read
-less than 280 s ago is shown as it is, its age in the corner. Until 2026-11-24 a tapped
+less than 280 s ago, with nothing landed since, is shown as it is, its age in the corner,
+and the first fetch after a landing reads it again (§demand). Until 2026-11-24 a tapped
 board showed the last look's board for a minute — once a session closed the night before,
 still running ([[board-fresh-on-open]]). `check.py --scenario board` fires the looks both
 ways: a run that lands between two looks, and a board that never moves.
