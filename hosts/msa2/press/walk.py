@@ -53,7 +53,8 @@ still waiting. Part 3's list is what the design sitting's stills drew (2026-11-1
 [[press-on-the-wall]]), here so that the band is built and checked against a list the
 part will write, and its own to change as each station is built: a station added, dropped
 or renamed here needs no change on the page. live.py walks `stop` since 2026-11-23
-([[press-stops-the-services]]) and `backup` since #54 ([[press-takes-its-snapshots]]), and
+([[press-stops-the-services]]), `backup` since #54 ([[press-takes-its-snapshots]]) and the
+reboot of each box before the press's own since #55 ([[press-reboots-nas-and-kopia]]), and
 ends there, every station after it waiting: it walks the list up to the station feed.py
 says the part is built as far as (`LIVE_BUILT`).
 """

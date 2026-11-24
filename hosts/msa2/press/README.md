@@ -38,7 +38,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
 | 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
-| 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built as far as its first station since 2026-11-23: a run started by hand stops msa2's services through the estate's one stop and ends there, and its unit's stop step starts them again ([[press-stops-the-services]]; «A run of part 3, as far as it is built», below). The wall's third row says whether the part would start and why not, and takes no tap until the part is built whole. The rest is laid out along its walk — [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[press-holds-at-a-box]], [[forgebee-in-the-press]], [[press-boxes-after-msa2]] — and [[press-backup-and-reboot]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-22). |
+| 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built as far as kopia's reboot since 2026-11-24: a run started by hand stops msa2's services through the estate's one stop, takes the snapshots, reboots nas and then kopia through their safe stop, each read back on a new boot, its system and its pool, and ends there; its unit's stop step starts the services again once no snapshot runs and every box it sent a reboot is back ([[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]]; «A run of part 3, as far as it is built», below). The wall's third row says whether the part would start and why not, and takes no tap until the part is built whole. The rest is laid out along its walk — [[press-carries-on-after-msa2]], [[press-holds-at-a-box]], [[forgebee-in-the-press]], [[press-boxes-after-msa2]] — and [[press-backup-and-reboot]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-22). |
 
 ## A run of part 1
 
@@ -687,26 +687,32 @@ roster's `through` is not `stage` («How far a run walks»):
     journalctl -u manamesh-press-live -f         # what it is doing — the run, then its stop step
     jq . /run/manamesh-stop-pods.json            # the stop's own receipt, as it goes and after
     journalctl -u 'kopia-backup-*' -b            # each snapshot job, in its own words
+    manamesh-press boxes                         # what each box booted, and boots next
 
 Part 3 takes a staged update live: msa2's services stop, the snapshots are taken, every box
 reboots in the roster's order and `main` opens ([`live.py`](live.py); ADR-0102's amendments
-of 2026-11-22 and 2026-11-23). It is built along its walk, a session a station, and **is built
-as far as its second station, `backup`**: the stop since 2026-11-23
+of 2026-11-22, 2026-11-23 and 2026-11-24). It is built along its walk, a session a station,
+and **is built as far as kopia's reboot**: the stop since 2026-11-23
 ([[press-stops-the-services]]), the snapshots since the same evening
-([[press-takes-its-snapshots]]). No timer starts it, and the wall does not until it is built
-whole («What part 3's start is refused for», below); a hand does.
+([[press-takes-its-snapshots]]), and the reboots of the boxes the roster has before msa2 —
+nas, then kopia — since 2026-11-24 ([[press-reboots-nas-and-kopia]]). No timer starts it, and
+the wall does not until it is built whole («What part 3's start is refused for», below); a
+hand does.
 
 **A run walks every station that is built, and ends there** (Daniel, 2026-11-23: no knob
-says where a run stops). Today that is the stop and the snapshots: a run asks the backup box,
-stops msa2's services, takes every snapshot the nightly jobs take but the forge's, and ends;
-its unit's stop step starts the services again once no snapshot runs. `feed.py` holds how far
-the part is built (`LIVE_BUILT`), and the program refuses a start that would walk a station it
-has no code for. Each later build session is proven by the first run after its landing,
+says where a run stops). Today that is the stop, the snapshots and the reboots of nas and
+kopia: a run asks the backup box, stops msa2's services, takes every snapshot the nightly jobs
+take but the forge's, reboots nas and then kopia, and ends; its unit's stop step starts the
+services again once no snapshot runs and every box it sent a reboot is back. `feed.py` holds
+how far the part is built (`LIVE_BUILT`) — since #55 `BEFORE_OWN`, the reboots of every box
+before msa2, whose stations are named after the roster's boxes — and the program refuses a
+start that would walk a station it has no code for, or reboot a box the roster hands no
+`reboot` command for. Each later build session is proven by the first run after its landing,
 ending at its own station.
 
 **It needs no update staged** (Daniel, 2026-11-22, D2 of [[pi-consolidation]] #52). With
-nothing staged a run by hand walks all the same — each box, once the reboots are built, onto
-what it runs — and its record says it carried nothing. With an update staged it carries that
+nothing staged a run by hand walks all the same — each box rebooted onto what it runs, its own
+next boot — and its record says it carried nothing. With an update staged it carries that
 one, by the run that prepared it. There is never a second for a start to name, so the unit
 is a plain one, not a template like part 2's.
 
@@ -756,8 +762,35 @@ A run:
    #54): the run ends there, before any reboot. The job's own unit stays failed, which reds
    hosts_msa2 and pages, and `backups_nightly` at 07:10 UTC; a job still running at the
    bound goes on in systemd;
-5. **writes its record** after every step, and its walk to the wall as the other parts do;
-6. **ends** `not live`, its unit clean: as far as the part is built.
+5. **reboots each box the roster has before msa2, in its order — nas, then kopia** — through
+   the press's lane ([[press-reboots-nas-and-kopia]]; ADR-0102's amendment of 2026-11-24).
+   msa2 holds nas's storage as a hard mount, so nas goes only once msa2's services are off,
+   and the walk puts every reboot after the stop and the snapshots. A box is first asked
+   through its lane: its boot id, the system it boots next, its pool — up to eight times, 15 s
+   apart, for a blip of the mesh. It is held to **the system it is to boot**: with an update
+   staged, the one msa2 built for it and part 2 read as staged — from that run of part 2's
+   record, read before anything stops, so that a record naming no system ends the run with
+   nothing stopped; with nothing staged, its own next boot. A box that cannot be read, would
+   boot another system, or whose pool is not ONLINE is **not rebooted**. Then it is sent
+   `reboot` through its lane, which starts the box's own way down without waiting — on nas and
+   kopia the estate's one stop, `manamesh-safe-reboot.service`, which sudo allows the lane's
+   user there and no plain reboot (`rebootUnit` in each host's `configuration.nix`, held by
+   `checks.safe-stop-invariants`; [[reboot-trigger-safe-stop]]) — and **asked every 15 s, up
+   to 20 minutes from the send** (Daniel, 2026-11-24, D2 of #55: *"20m is ok"*; the old press's
+   numbers), until it answers from a new boot: on the system it was to boot, with its pool
+   ONLINE where it was before. Daniel's rule at #52 holds it to those three and nothing more.
+   The station says `asking it before its reboot`, `safe stop and reboot`, `away — waiting for
+   its boot`, and is done with `back in <n> s`; else it is bad by name — `reboot refused`,
+   `never went down`, `not back in 20 min`, `booted another system`, `pool DEGRADED`, `pool not
+   there`, or, before the send, `unread — not rebooted`, `not staged`, `boots another system`
+   (D4 of #55) — and the run ends there, the boxes after it waiting. A box that comes back on
+   another system, or with its pool degraded, is named at once: neither mends by waiting. **A
+   hold at the box is #57's** ([[press-holds-at-a-box]]; D3 of #55): until then a reboot that
+   went wrong pages nothing of the press's own — the band, the record and the journal say it,
+   Gatus's `hosts_<box>` pages a box that stays away, and the stop step's failure, below,
+   pages one that is not back;
+6. **writes its record** after every step, and its walk to the wall as the other parts do;
+7. **ends** `not live`, its unit clean: as far as the part is built.
 
 **Its unit's stop step starts the services again** (Daniel, 2026-11-23, D3 of #53) — not a
 line at the program's end. The unit's ExecStopPost, `press-live --start-back`, runs however
@@ -768,9 +801,16 @@ first for a stop that is still going (a run stopped or killed under it), up to t
 bound; then **for every snapshot job that still runs or waits to start** — one a run left in
 its snapshots, or the night's own — up to the snapshots' bound, so that no snapshot reads a
 service while it starts (Daniel, 2026-11-23, D4 of #54: it waits, it does not cut them
-short); a start queued and not yet begun counts as running (`Job=` in `systemctl show`).
-Then it starts the units, reads each back, and writes what it did into the run's record and
-sentence: `· started again: <n> of <n> back in <s> s`. Its order with the reporter's poke is
+short); a start queued and not yet begun counts as running (`Job=` in `systemctl show`);
+then **for every box the run sent a reboot that was not refused**, until it answers from a new
+boot with its pool there where it had one — up to the reboots' 20 minutes from that box's send,
+or one asking where they have passed. **msa2's services stay dark while one is not back**
+(Daniel, 2026-11-24, D1 of #55: *"Services on msa2 stay dark if nas is down."*): they would
+start against storage that is not there. A box that still answers from its boot of before at
+the end never went down, and is up. With no record to read, what the run asked of the boxes is
+not known, and every box the roster has before msa2 must answer. Then it starts the units,
+reads each back, and writes what it did into the run's record and sentence: `· started again:
+<n> of <n> back in <s> s`. Its order with the reporter's poke is
 the point — measured on msa2's systemd 260.5, 2026-11-23, a failing ExecStopPost line fails
 the unit and skips every line after it — so the poke comes first and the start-back last,
 without a `-`:
@@ -786,6 +826,12 @@ without a `-`:
   5400 s on, the snapshots' bound: kopia-backup-nextcloud.service`). A nas-side snapshot is
   waited for through its job on msa2, whose client holds the forced command until nas's own
   unit ends.
+- **A box it sent a reboot that is not back fails the unit too**, and it starts nothing: the
+  services stay dark, the box is named, and a hand starts what the stop stopped once it is
+  back (`· not started again: nas not back`; in the journal, `nas not back 1205 s on — msa2's
+  services stay dark while nas: it does not answer: …`). msa2 does not reboot after nas in a
+  run that ends at kopia's reboot — that is #56's ([[press-carries-on-after-msa2]]) — so the
+  services come back over msa2's hard NFS mount, whose server rebooted beneath it.
 - **It starts nothing** for a run that never reached its stop, or whose stop did not run; for
   a run whose services it started already; while a run of part 3 is in flight — a hand that
   types it then is told so; and while the box goes down, whose boot starts every service
@@ -811,6 +857,7 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
     jq '.stop.receipt | {total, stopped, already_down, absent, survivors, failed, unread, forced, keep_up_down, wall_s}' <run>/record.json
     jq '.backup | {box, began, ended, took_s, left, after, ok, reason}' <run>/record.json
     jq '.backup.jobs | map_values({ok, exit, took_s, stamp, reason})' <run>/record.json
+    jq '.reboots | map_values({ok, reason, exit, taken, took_s, before, after})' <run>/record.json
     jq '.start_back' <run>/record.json                                          # what its stop step started again
 
 | In the record | What it holds |
@@ -819,12 +866,13 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
 | `update` | the update it carried — `run`, the run that prepared it; `staged`, when; `by`, the run of part 2 that staged it; `prepared`, when part 1 made it — or `null`, for a run by hand with nothing staged |
 | `stop` | the station: `began`, `ended`, `took_s`; `exit`, the stop client's exit — advisory, as the stop's own header says; `said`, its words; `receipt`, the stop's receipt as the run read it at the end; `keep_up`, each kept-up unit's state by the run's own read; `ok`, and `reason` where it is not |
 | `backup` | the backup box and the station: `box` — `asked`, `answered`, `tries`, `took_s`, `said`, kopia's last words; `began`, `ended`, `took_s`; `spacing_s`, `bound_s`; `left`, the jobs left to their own box's turn; `jobs`, per job its `unit`, `started`, `ended`, `took_s`, `exit` (its start's), `said`, `stamp`, `ok` and `reason`; `after` — `came_back`, the stop's units up again, and `keep_up`, each kept-up unit's state — `null` where unread; `ok`, and `reason` where it is not |
-| `start_back` | what the unit's stop step did: `asked`, the units it started; `back`, how many are active again; `not_back`, by name — `null` where their states were not read; `took_s`; `waited_s`, for a stop still going; `snapshots_waited_s`, for the snapshot jobs, and `snapshots_running`, those still running at the bound — `null` where unread; `said`, systemctl's words; `how` the unit ended; `reason`, where it started nothing. `null` until the stop step has run |
+| `reboots` | each box the run began to reboot, by name: `before`, what it said before its reboot — `boot_id`, `booted`, `profile`, `pool`; `want`, the system it was to boot; `asked`, when its reboot was sent, written before the send; `exit` and `said`, how the send ended, and `taken` — true, false where refused, `null` where only its boot could tell (ssh's 255); `away`, when it first did not answer; `back`, when it answered from its new boot, and `took_s` from the send; `after`, what it said last — `boot_id`, `booted`, `pool`; `ok`, and `reason` where it is not |
+| `start_back` | what the unit's stop step did: `asked`, the units it started; `back`, how many are active again; `not_back`, by name — `null` where their states were not read; `took_s`; `waited_s`, for a stop still going; `snapshots_waited_s`, for the snapshot jobs, and `snapshots_running`, those still running at the bound — `null` where unread; `boxes_waited_s`, for the boxes it sent a reboot, and `boxes_away`, those not back; `said`, systemctl's words; `how` the unit ended; `reason`, where it started nothing. `null` until the stop step has run |
 | `detail` | the run's sentence, which the band says under the walk: what it carried, how the stop went, and what its stop step started again |
 
 | `outcome` | What happened | The unit |
 |---|---|---|
-| `not live` | it walked every station that is built and ended there, or the backup box did not answer, or a station went bad — `why` says which | ends clean |
+| `not live` | it walked every station that is built and ended there, or the backup box did not answer, or the staged update's record named no system for a box, or a station went bad — a reboot among them — `why` says which | ends clean |
 | `stopped` | it was told to stop, or its unit's time ran out | fails |
 | `crashed` | it met something it has no name for | fails |
 | `died` | it ended without a word — written by its unit's stop step, with how the unit ended, or, where none ran, by the next start | fails |
@@ -832,8 +880,8 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
 
 **Part 3 has no Gatus row**, as part 2 has none (Daniel, 2026-08-18; ADR-0102 left it so for
 both). What says how a run ended is its journal, its record and the wall: the band draws any
-ending but `live` red for three minutes — every run, while the part is built as far as its
-snapshots — and a unit that failed, its stop step included, pages through `hosts_msa2`, and
+ending but `live` red for three minutes — every run, while the part is not built whole —
+and a unit that failed, its stop step included, pages through `hosts_msa2`, and
 keeps it red until a hand clears it, once it has read the record — `systemctl reset-failed
 manamesh-press-live` — or the next run ends clean: part 3 has no lift of its own yet. A
 snapshot job that failed is its own failed unit, paged the same way and cleared by its next
@@ -854,10 +902,15 @@ and a start by hand is held to it alone:
 - **Not near the hosts' quiet hours** (Daniel, 2026-11-23, D6 of #53: *"no quiet hours. The
   quiet hours will leave globally once we build the press."* — [[quiet-hours-removed]]).
 - **The wall is held to two things more** (`live_answer`; Daniel's D4 of #53), in this order
-  after those: `no update is staged — part 2 stages one`, and `part 3 is built as far as its
-  backup, so the wall does not start it`. A run that walks part of the part is a hand's, never
-  a tap's, as for part 2; until part 3 is built whole its row says one of the two and takes
-  no tap.
+  after those: `no update is staged — part 2 stages one`, and `part 3 is built as far as
+  kopia's reboot, so the wall does not start it` (D4 of #55). The box is named from the
+  roster's boxes, which the module hands every program that answers for a part beside
+  `through` (`PRESS_BOXES`, `PRESS_OWN_BOX`): no file of the press spells one, and a program
+  handed none says `the reboots before its own box`. A run that walks part of the part is a
+  hand's, never a tap's, as for part 2; until part 3 is built whole its row says one of the
+  two and takes no tap.
+- **A box it would reboot with no `reboot` command in the roster** is refused before
+  anything is touched, exit 2, as what the module hands over is.
 
 ## From the wall
 
@@ -879,7 +932,7 @@ page's side).
 - **A part that would not start is not started,** and the row says the part's own reason:
   `part 1 is running`, `part 2 is running`, part 2's own refusals («What a start is refused
   for») and the roster's word on it, and part 3's — its check, then `no update is staged —
-  part 2 stages one` and `part 3 is built as far as its backup, so the wall does not start it`
+  part 2 stages one` and `part 3 is built as far as kopia's reboot, so the wall does not start it`
   («What part 3's start is refused for»). The daemon keeps no rule of its own, so a tap,
   the timer and a hand on msa2 are told the same thing by the same check.
 - **Part 3 is started as a plain unit**, `manamesh-press-live`, once its row would start:
@@ -1834,7 +1887,9 @@ is handed the same roster and reads none.
   ssh onto the lane's user with the lane's key — `reboot_trigger_key`, which
   `../update-press.nix` declares — at the address msa2 pins that box's host key for
   (`programs.ssh.knownHosts.<box>-mesh`), asking `status`; for msa2 itself, the lane's own
-  status script. No address is typed for it, and the build refuses a box whose key msa2
+  status script. Beside it each box but msa2 has `reboot`, the same ssh saying `reboot`, which
+  part 3 sends; msa2's is `null`, its reboot being part 3's own (`rebootOf`; the roster is a
+  `press-roster/v10` since it took the key). No address is typed for it, and the build refuses a box whose key msa2
   does not pin under exactly one address. **A box that joins the press needs that pin**,
   the lane in its own repo (estate-lib's `reboot-lane.nix`) and the mesh's door for
   msa2 → box:22 (`netbird/policies.tf`, `srv_acc_<box>_ssh_tcp`). The command as msa2
@@ -1993,10 +2048,19 @@ is handed the same roster and reads none.
 - **A quarantine of msa2, nas or kopia that came from a deferral.** A box's hook that
   defers a landing (`deferred` in its state folder) leaves it not staged with nothing
   quarantined: the lane prints no line for it, so it reads as not there yet.
-- **The lane's own reboot.** The press sends no `reboot` yet: part 3 does
-  ([[press-backup-and-reboot]]). Until then a hand sends it, as for wallbee and forgebee
-  on 2026-11-21, or reboots by the runbook
+- **The lane's own reboot of nixci, wallbee and forgebee.** Part 3 sends `reboot` to the
+  boxes before msa2, nas and kopia, since 2026-11-24 ([[press-reboots-nas-and-kopia]]); the
+  boxes after it are [[press-boxes-after-msa2]]'s (#59). Until then a hand sends it, as for
+  wallbee and forgebee on 2026-11-21, or reboots by the runbook
   ([`docs/runbook-reboot-round.md`](../../../docs/runbook-reboot-round.md)).
+- **What a box's safe stop did.** Part 3 reads a box back by its boot id, its system and its
+  pool, not by the receipt its safe stop leaves in the boot before: the lane has no word for
+  it. A hand reads it on the box — `journalctl -b -1 -u manamesh-safe-reboot`, ending
+  `prepared in 0.1s — clean. Handing over to reboot.` on nas and kopia.
+- **A pool the lane cannot tell from none.** The lane prints `pool=none` for a box with no
+  pool and for one whose pool `zpool` did not list: a box is held to the pool it showed before
+  its reboot, and one that showed `none` there — nas or kopia with their pool already gone —
+  has its pool unasked.
 - **The four real tokens closing the four real `main`s.** The merge and the closing are
   proven on the two drill projects, each with a token of the drill's own — the same kind,
   on the same two GitLabs. The estate's own four have opened and read merge requests,
@@ -2255,9 +2319,19 @@ that cannot be read, a receipt and a record it cannot read, a run that never rea
 stop and a stop that never ran, a run in flight, a box going down, and a killed run recorded
 `died` by it, or by the next start where no stop step ran. Also a run outside its own unit,
 what the module hands over, a start that would walk a station the program has no code for,
-and the prune, which asks no repo. What no stand-in can show — the real stop under the real
-unit, and its stop step on msa2's systemd — is proven on msa2 («Proven on msa2
-(2026-11-23): part 3's start and its stop»).
+and the prune, which asks no repo. The reboots run on part 1's stand-in lane, which answers
+from a box's next boot once it took a reboot: a box rebooted and read back; one that cannot be
+read before, would boot another system, is not staged, or has its pool degraded or unread —
+none of them rebooted; a reboot the lane or sudo refuses; one whose send drops and is read
+back by the box's boot; a box that never goes down, one that does not come back, one back on
+another system, one back with its pool degraded, and one whose pool is not there at first and
+then is, or never is; a run killed, and one told to stop, while a box is away, and one killed
+as its reboot is sent, the box still on its boot of before; a staged update
+whose record names no system; a box with no `reboot` command; and the stop step waiting for
+every box it sent a reboot, starting nothing while one is away, its record unread included.
+What no stand-in can show — the real stop under the real unit, a box's real safe stop and boot,
+and its stop step on msa2's systemd — is proven on msa2 («Proven on msa2 (2026-11-23): part 3's
+start and its stop»).
 
 **Part 2's station** is drilled on a copy of the press's own state folder, so that it
 has a prepared update to take without a run of part 1, which would ask GitHub. Part 2

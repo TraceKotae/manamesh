@@ -1,6 +1,6 @@
 # hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1,
 # part 2's four stations — of which a run on this box walks two — and part 3's start and its
-# first station, the services' stop.
+# stations as far as the reboots of nas and kopia.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -46,12 +46,14 @@
 # (press/feed.py, PART 2'S ANSWER). A hand's start is not held to that.
 #
 # `manamesh-press-live.service` is part 3 as far as it is built (press/live.py; ADR-0102's
-# amendments of 2026-11-23): started by hand, it asks the backup box, stops msa2's services
-# through the estate's one stop (modules/stop-pods.nix), judges the stop's own receipt, takes
-# every snapshot the nightly jobs take but the forge's — by those jobs' own units — and ends
-# there; its stop step starts the services again once no snapshot runs, however the run
-# ended. It walks every station that is built, and the wall starts it only once all are and an
-# update is staged (press/feed.py, PART 3'S ANSWER).
+# amendments of 2026-11-23 and 2026-11-24): started by hand, it asks the backup box, stops msa2's
+# services through the estate's one stop (modules/stop-pods.nix), judges the stop's own receipt,
+# takes every snapshot the nightly jobs take but the forge's — by those jobs' own units — then
+# reboots each box the roster has before this one, nas and then kopia, through the press's lane,
+# which starts their safe stop, each read back on the system it was to boot, and ends there; its
+# stop step starts the services again once no snapshot runs and every box it sent a reboot is
+# back, however the run ended. It walks every station that is built, and the wall starts it only
+# once all are and an update is staged (press/feed.py, PART 3'S ANSWER).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -334,19 +336,46 @@ let
   # host whose key must match, with no question asked of anyone.
   laneKey = config.sops.secrets.reboot_trigger_key.path;
   pinOf = name: config.programs.ssh.knownHosts."${name}-mesh" or null;
+  # The lane says two words (estate-lib's reboot-lane.nix): `status`, and `reboot`, which part 3
+  # sends each box it reboots through the lane — every one but this box, whose reboot is part 3's
+  # own ([[press-carries-on-after-msa2]]). What the word does is the box's: on nas and kopia it
+  # starts their safe stop (`rebootUnit`, each host's configuration.nix; checks.safe-stop-invariants).
+  laneSays = name: word: [
+    "${pkgs.openssh}/bin/ssh"
+    "-o" "BatchMode=yes"
+    "-o" "StrictHostKeyChecking=yes"
+    "-o" "IdentitiesOnly=yes"
+    "-o" "ConnectTimeout=10"
+    "-i" laneKey
+    "reboottrigger@${builtins.head (pinOf name).hostNames}"
+    word
+  ];
   laneOf = name:
     if name == config.networking.hostName
     then [ "${config.manamesh.rebootTrigger.scripts.status}" ]
-    else [
-      "${pkgs.openssh}/bin/ssh"
-      "-o" "BatchMode=yes"
-      "-o" "StrictHostKeyChecking=yes"
-      "-o" "IdentitiesOnly=yes"
-      "-o" "ConnectTimeout=10"
-      "-i" laneKey
-      "reboottrigger@${builtins.head (pinOf name).hostNames}"
-      "status"
-    ];
+    else laneSays name "status";
+  rebootOf = name: if name == config.networking.hostName then null else laneSays name "reboot";
+
+  # PART 3'S REBOOTS (press/live.py, THE REBOOTS): how long a box may take to come back from the
+  # reboot part 3 sent it, and how often it is asked meanwhile — the old press's numbers for its
+  # nas and kopia reboots (update-press.py, WAVE_MAX_S and WAVE_POLL_S), kept by Daniel (2026-11-24,
+  # D2 of [[pi-consolidation]] #55: «20m is ok»). Both were dark about a minute in the hand round
+  # of 2026-11-21 (kopia 68 s, nas 49 s); the runbook budgets a watcher at twelve minutes, and a box
+  # that never comes back is a bound's end, named. A box is asked before its reboot eight times, a
+  # poll apart, before it is given up (live.py, BEFORE_TRIES); each ask is the lane's own bound,
+  # `stageAskS`. So a box's turn takes at most its bound and ten asks with their polls — the unit's
+  # time below counts it for every box part 3 reboots before this one.
+  rebootBoundS = 20 * 60;
+  rebootPollS = 15;
+  rebootTurnS = rebootBoundS + 10 * (rebootPollS + stageAskS);
+  ownAt = lib.lists.findFirstIndex (b: b.name == config.networking.hostName) null roster.boxes;
+  rebootsBefore = if ownAt == null then 0 else ownAt;
+
+  # The roster's boxes, in its order, and this box: handed to every program that answers for a
+  # part or writes the press's entry, beside `through`, so that the wall's third row can name the
+  # box part 3 is built as far as without a file of the press spelling one (press/feed.py,
+  # PART 3'S ANSWER).
+  feedBoxes = lib.concatStringsSep " " (map (b: b.name) roster.boxes);
 
   # A repo's GitLab, read off its address: `https://<host>/<group>/<project>.git` is asked
   # at `https://<host>/api/v4` about the project `<group>/<project>`. null for an address of
@@ -359,7 +388,7 @@ let
     };
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v9";
+    schema = "press-roster/v10";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -431,8 +460,10 @@ let
         attr = b.attr or "nixosConfigurations.${b.name}.config.system.build.toplevel";
         # The box whose store this is takes nothing from it, so it has no view to read.
         own_store = b.name == config.networking.hostName;
-        # The command that asks it what it booted, staged and applied (`laneOf`).
+        # The command that asks it what it booted, staged and applied (`laneOf`), and the one
+        # that sends it its reboot — none for this box (`rebootOf`).
         lane = laneOf b.name;
+        reboot = rebootOf b.name;
       })
       roster.boxes;
   });
@@ -561,21 +592,29 @@ let
       env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}
       # Every program that writes the press's entry, or answers for a part, is handed how far
       # part 2 walks on this box — the roster's `through`, resolved here once — since part 2's
-      # answer to the wall says no unless it is `stage` (press/feed.py, PART 2'S ANSWER).
+      # answer to the wall says no unless it is `stage` (press/feed.py, PART 2'S ANSWER); and the
+      # roster's boxes with this one, from which part 3's answer names the box it is built as far
+      # as (`feedBoxes`, above; PART 3'S ANSWER).
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-prepare \
         --add-flags $out/lib/press/prepare.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
+        --set PRESS_BOXES ${lib.escapeShellArg feedBoxes} \
+        --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName} \
         --prefix PATH : ${lib.makeBinPath pressTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-stage \
         --add-flags $out/lib/press/stage.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
+        --set PRESS_BOXES ${lib.escapeShellArg feedBoxes} \
+        --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName} \
         --prefix PATH : ${lib.makeBinPath pressTools}
-      # Part 3 is handed the estate's one stop as this box declares it, its own unit's name, and
-      # the backup jobs it takes (`liveStopWaitS` and `backupJobs`, above, say the rest;
-      # press/live.py, WHAT IT IS HANDED).
+      # Part 3 is handed the estate's one stop as this box declares it, its own unit's name, the
+      # backup jobs it takes and its reboots' two numbers (`liveStopWaitS`, `backupJobs` and
+      # `rebootBoundS`, above, say the rest; press/live.py, WHAT IT IS HANDED).
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-live \
         --add-flags $out/lib/press/live.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
+        --set PRESS_BOXES ${lib.escapeShellArg feedBoxes} \
+        --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName} \
         --set PRESS_STOP_UNIT ${stopUnit} \
         --set PRESS_STOP_PROGRESS ${lib.escapeShellArg config.manamesh.stopPods.progressFile} \
         --set PRESS_KEEP_UP ${lib.escapeShellArg (lib.concatStringsSep " " config.manamesh.stopPods.keepUpUnits)} \
@@ -591,14 +630,20 @@ let
         --set PRESS_BACKUP_BOUND_S ${toString backupBoundS} \
         --set PRESS_BACKUP_ASK_S ${toString backupAskS} \
         --set PRESS_KOPIA ${config.manamesh.kopiaClient.package}/bin/kopia-mesh \
+        --set PRESS_REBOOT_BOUND_S ${toString rebootBoundS} \
+        --set PRESS_REBOOT_POLL_S ${toString rebootPollS} \
         --prefix PATH : ${lib.makeBinPath [ config.systemd.package ]}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
         --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
+        --set PRESS_BOXES ${lib.escapeShellArg feedBoxes} \
+        --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName} \
         --prefix PATH : ${lib.makeBinPath reportTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-feed \
         --add-flags $out/lib/press/feed.py \
-        --set PRESS_THROUGH ${lib.escapeShellArg roster.through}
+        --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
+        --set PRESS_BOXES ${lib.escapeShellArg feedBoxes} \
+        --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-pins \
         --add-flags "$out/lib/press/pins.py --rules $out/lib/press/update-press.py" \
         --set RUNNER_KEYRING ${runnerKeyring} \
@@ -1008,31 +1053,36 @@ in
     };
 
     # Part 3, as far as it is built (press/live.py; `stop` since 2026-11-23, [[pi-consolidation]]
-    # #53, and `backup` since #54). No timer starts it, and the wall does not until it is built
-    # whole and an update is staged (`partUnits` above); a hand does: `systemctl start
+    # #53, `backup` since #54, and the reboots of the boxes before this one — nas and kopia,
+    # through their safe stop — since #55). No timer starts it, and the wall does not until it is
+    # built whole and an update is staged (`partUnits` above); a hand does: `systemctl start
     # manamesh-press-live`. A run asks the backup box, stops msa2's services through the
-    # estate's one stop, takes the snapshots and ends there; its STOP STEP starts them again
-    # however the run ended (Daniel, 2026-11-23, D3 of #53), once no snapshot job runs (D4 of
-    # #54). The order of the two lines is the point — measured on systemd 260.5 on 2026-11-23: a
-    # failing ExecStopPost line
+    # estate's one stop, takes the snapshots, reboots nas and then kopia and ends there; its STOP
+    # STEP starts the services again however the run ended (Daniel, 2026-11-23, D3 of #53), once
+    # no snapshot job runs (D4 of #54) and every box it sent a reboot is back — they stay dark
+    # while one is not (D1 of #55). The order of the two lines is the point — measured on systemd
+    # 260.5 on 2026-11-23: a failing ExecStopPost line
     # fails the unit and skips every line after it, and a killed run's stop step still runs,
     # told SERVICE_RESULT=signal. So the reporter's poke comes first, and hears of every
     # ending; the start-back comes last with no `-`, so that a service that did not come back
-    # fails the unit and reds hosts_msa2. Its waits are the stop's, the units' own and the
-    # snapshots' (`liveStopWaitS` and `backupBoundS`, above): the run's start timeout is the
-    # backup box's patience and one more asking, the stop's wait, the snapshots' bound and a
-    # minute for the writes; its stop timeout bounds the start-back too — which may first wait
-    # for a stop the run left going, then for the snapshot jobs, then for the starts.
+    # fails the unit and reds hosts_msa2. Its waits are the stop's, the units' own, the
+    # snapshots' and the reboots' (`liveStopWaitS`, `backupBoundS` and `rebootTurnS`, above):
+    # the run's start timeout is the backup box's patience and one more asking, the stop's wait,
+    # the snapshots' bound, a turn for each box it reboots and a minute for the writes; its stop
+    # timeout bounds the start-back too — which may first wait for a stop the run left going,
+    # then for the snapshot jobs, then for the boxes it sent a reboot, then for the starts.
     systemd.services.manamesh-press-live = {
-      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop and take the snapshots; its stop step starts them again (ADR-0102)";
+      description = "The press's part 3, as far as it is built: stop msa2's services through the estate's one stop, take the snapshots and reboot nas and kopia through their safe stop; its stop step starts the services again (ADR-0102)";
       # A landing that changes this unit must not end a run under way (part 1's rule).
       restartIfChanged = false;
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-live --roster ${rosterFile}";
         StateDirectory = stateName;
-        TimeoutStartSec = "${toString (backupAskS + 120 + liveStopWaitS + backupBoundS + 60)}s";
-        TimeoutStopSec = "${toString (liveStopWaitS + backupBoundS + liveStartWaitS + 60)}s";
+        TimeoutStartSec = "${toString (backupAskS + 120 + liveStopWaitS + backupBoundS
+          + rebootsBefore * rebootTurnS + 60)}s";
+        TimeoutStopSec = "${toString (liveStopWaitS + backupBoundS
+          + rebootBoundS + 2 * (stageAskS + rebootPollS) + liveStartWaitS + 60)}s";
         ExecStopPost = [
           reporterPoke
           "${press-prepare}/bin/press-live --roster ${rosterFile} --start-back"

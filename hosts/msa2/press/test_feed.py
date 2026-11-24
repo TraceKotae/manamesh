@@ -240,7 +240,7 @@ class Suite(unittest.TestCase):
             ("staged, and the part built as far as its stop", dict(staged=staged, main="closed"),
              False, "stop", "part 3 is built as far as its stop, so the wall does not start it"),
             ("staged, and the part built as far as feed.py says", dict(staged=staged, main="closed"),
-             False, feed.LIVE_BUILT, feed.LIVE_PARTIAL % feed.LIVE_BUILT),
+             False, feed.LIVE_BUILT, feed.LIVE_PARTIAL % feed.built_words(feed.LIVE_BUILT)),
             ("staged, the part built whole", dict(staged=staged, main="closed"), False, None, None),
         ]
         for what, stands, running, built, why in cases:
@@ -255,7 +255,34 @@ class Suite(unittest.TestCase):
         # The entry asks it as the part is built: the third row's answer is the one above.
         self.stand(staged=staged, main="closed")
         self.assertEqual(feed.answer(3, False, self.state), feed.live_answer(self.state, False))
-        self.assertEqual(feed.answer(3, False, self.state)["why"], feed.LIVE_PARTIAL % "backup")
+        self.assertEqual(feed.answer(3, False, self.state)["why"],
+                         "part 3 is built as far as the reboots before its own box, so the wall "
+                         "does not start it")
+        # …and the box it is built as far as, by its name, where the module hands the roster's
+        # boxes over: the reboot of the last box before the press's own.
+        boxes = {feed.BOXES_ENV: "nas kopia msa2 nixci wallbee forgebee", feed.OWN_ENV: "msa2"}
+        with mock.patch.dict(os.environ, boxes):
+            self.assertEqual(feed.answer(3, False, self.state)["why"],
+                             "part 3 is built as far as kopia's reboot, so the wall does not start it")
+            self.assertEqual(feed.compose(self.state)["parts"][2]["why"],
+                             "part 3 is built as far as kopia's reboot, so the wall does not start it")
+
+    def test_the_rows_words_for_how_far_part_3_is_built_never_name_a_wrong_box(self):
+        cases = [
+            ("a station by its id", "backup", {}, "its backup"),
+            ("the boxes before the press's own", feed.BEFORE_OWN,
+             {feed.BOXES_ENV: "nas kopia msa2 nixci", feed.OWN_ENV: "msa2"}, "kopia's reboot"),
+            ("nothing handed over", feed.BEFORE_OWN, {}, "the reboots before its own box"),
+            ("the own box not among the boxes", feed.BEFORE_OWN,
+             {feed.BOXES_ENV: "nas kopia", feed.OWN_ENV: "msa2"}, "the reboots before its own box"),
+            ("the own box first, with none before it", feed.BEFORE_OWN,
+             {feed.BOXES_ENV: "msa2 nas", feed.OWN_ENV: "msa2"}, "the reboots before its own box"),
+            ("an empty own box", feed.BEFORE_OWN,
+             {feed.BOXES_ENV: "nas kopia msa2", feed.OWN_ENV: " "}, "the reboots before its own box"),
+        ]
+        for what, built, environ, words in cases:
+            with self.subTest(what):
+                self.assertEqual(feed.built_words(built, environ), words)
 
     def test_a_lock_that_could_not_be_asked_is_never_a_part_that_would_start(self):
         with mock.patch.object(feed, "held", side_effect=PermissionError(13, "Permission denied")):

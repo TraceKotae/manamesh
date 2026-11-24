@@ -3144,9 +3144,13 @@ class Suite(unittest.TestCase):
                     pipe["script"], pipe["reads"] = [status], 0
 
     def waits_for_the_gate(self):
-        """Until the run in flight has merged one and says it waits for one's gate on main."""
+        """Until the run in flight has merged one, says it waits for one's gate on main, and has
+        read that gate once: the station says it waits a write before the first read is in the
+        record, and a test that reads the record between the two finds the gate `pending`
+        (seen in msa2's build on a loaded NixMain, 2026-11-24)."""
         self.rig.wait_for(lambda: self.rig.runs2()
-                          and self.rig.station("merge").get("doing") == "waiting for one's gate")
+                          and self.rig.station("merge").get("doing") == "waiting for one's gate"
+                          and self.rig.record2()["repos"]["one"]["main_gate"] != "pending")
 
     def finished(self, proc):
         """A run in flight, waited for to its end, as a finished process."""

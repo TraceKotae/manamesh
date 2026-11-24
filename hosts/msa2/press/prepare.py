@@ -251,7 +251,7 @@ import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 SCHEMA = "press-prepared/v8"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v9"
+ROSTER_SCHEMA = "press-roster/v10"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
 # file, is the home of both).
 PINS_PLAN_SCHEMA = "press-pins-plan/v3"
@@ -343,8 +343,10 @@ UPSTREAM_KEYS = {"url", "public_key"}
 REPO_KEYS = {"url", "branch", "token_user_file", "token_file", "api", "project",
              "merge_token_file", "open", "gated_main"}
 # A box: its name, its repo, what is built for it, whether it is the store itself — and, for
-# part 2, `lane`: the command that asks it what it booted, staged and applied (boxes.py).
-BOX_KEYS = {"name", "repo", "attr", "own_store", "lane"}
+# part 2, `lane`: the command that asks it what it booted, staged and applied (boxes.py); for
+# part 3, `reboot`: the command that sends it its reboot through the same lane, null for the
+# box the press runs on, whose reboot is part 3's own (live.py, THE REBOOTS).
+BOX_KEYS = {"name", "repo", "attr", "own_store", "lane", "reboot"}
 
 # What a view's record names of the paths left for the internet; the count is beside it.
 LEFT_NAMED = 20
@@ -566,6 +568,12 @@ def load_roster(path):
                 and os.path.isabs(lane[0])):
             raise Refusal("box %s names no lane to ask it through: its command is a list of "
                           "words, the first an absolute path" % box["name"])
+        reboot = box["reboot"]
+        if reboot is not None and not (isinstance(reboot, list) and reboot
+                                       and all(isinstance(word, str) and word for word in reboot)
+                                       and os.path.isabs(reboot[0])):
+            raise Refusal("box %s names no way to send it its reboot: its `reboot` is null or a "
+                          "list of words, the first an absolute path" % box["name"])
     holds = roster["holds"]
     if not isinstance(holds, dict) or set(holds) != HOLDS_KEYS:
         raise Refusal("holds is not {%s}" % ", ".join(sorted(HOLDS_KEYS)))

@@ -153,7 +153,10 @@ PART 3'S ANSWER — what the wall's third row says, and what its start is asked.
 first; then the wall starts part 3 only on an update every box has staged — `no update is
 staged — part 2 stages one` otherwise — and only once the part is built whole: until then
 the row says how far it is built (`LIVE_BUILT`), and takes no tap. A run that walks part of
-the part is a hand's, never a tap's, as for part 2 (Daniel, 2026-11-23, D4 of #53).
+the part is a hand's, never a tap's, as for part 2 (Daniel, 2026-11-23, D4 of #53). Where
+part 3 is built as far as the reboots of the boxes before the press's own, the row names the
+last of them by the roster's boxes, which the module hands over beside `through`
+(PRESS_BOXES, PRESS_OWN_BOX): `part 3 is built as far as kopia's reboot` (D4 of #55).
 
 HOW IT ENDS. `--answer`: exit 0 with the answer on stdout; exit 1 when the lock could not be
 read, and nothing on stdout — whoever asked must not take silence for "would start".
@@ -203,11 +206,19 @@ RUNNING_FMT = "part %d is running"
 RUNNING = RUNNING_FMT % 1
 # How far part 3 is built: the last station of walk.py's list of part 3 that its program walks
 # — live.py walks the list up to it, and will not load without code for each — or None once
-# it walks them all, when the wall may start it. Here and not in walk.py, since this file is
-# handed out by itself and imports nothing of its folder (update-control's suite).
-LIVE_BUILT = "backup"
+# it walks them all, when the wall may start it. A station is named by its id, or, since
+# #55, BEFORE_OWN: the reboots of every box the roster has before the press's own, whose
+# stations are named after those boxes, so that no file of the press spells one (press/
+# roster.nix). Here and not in walk.py, since this file is handed out by itself and imports
+# nothing of its folder (update-control's suite).
+BEFORE_OWN = "the boxes before its own"
+LIVE_BUILT = BEFORE_OWN
 NOTHING_STAGED = "no update is staged — part 2 stages one"
-LIVE_PARTIAL = "part 3 is built as far as its %s, so the wall does not start it"
+LIVE_PARTIAL = "part 3 is built as far as %s, so the wall does not start it"
+# The roster's boxes, in its order, and the box the press runs on: handed over by the module
+# as these two variables, as `through` is (PART 3'S ANSWER in the header), so that the row
+# can name the box part 3 is built as far as.
+BOXES_ENV, OWN_ENV = "PRESS_BOXES", "PRESS_OWN_BOX"
 # How far part 2 walks on this box: the roster's `through`, handed over by the module as this
 # variable (PART 2'S ANSWER in the header). The wall starts part 2 only where it is `stage`.
 THROUGH_ENV = "PRESS_THROUGH"
@@ -386,13 +397,27 @@ def live_answer(state, running, built=_AS_BUILT):
     if why is None and staged is None:
         why = NOTHING_STAGED
     if why is None and built is not None:
-        why = LIVE_PARTIAL % built
+        why = LIVE_PARTIAL % built_words(built)
     live = why is None
     run = staged.get("run") if live else None
     return {"part": 3, "live": live, "why": why, "does": DOES[3],
             "acts_on": ACTS_ON[3] % (run if isinstance(run, str) and run else "a run it does not name")
             if live else None,
             "update": None}
+
+
+def built_words(built, environ=None):
+    """How far part 3 is built, in the row's words (D4 of [[pi-consolidation]] #55): `its stop`,
+    `its backup` — and for BEFORE_OWN the reboot of the last box before the press's own, by the
+    name the module hands over (`kopia's reboot`), or, where it handed none that says it, `the
+    reboots before its own box`: words that name no box, never a wrong one."""
+    if built != BEFORE_OWN:
+        return "its %s" % built
+    env = os.environ if environ is None else environ
+    names, own = env.get(BOXES_ENV, "").split(), env.get(OWN_ENV, "").strip()
+    if own in names and names.index(own) > 0:
+        return "%s's reboot" % names[names.index(own) - 1]
+    return "the reboots before its own box"
 
 
 def through_of(environ=None):

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The suite of press-live (live.py, beside this file): part 3's start, its first two stations — the
-services' stop, judged from the stop's own receipt, and the snapshots, each judged by its job's own
-end and stamp, the backup box asked before either — and its unit's stop step, which starts the
-services again once no snapshot runs, with every ending fired once. It runs where msa2's system is built (hosts/msa2/press.nix),
+"""The suite of press-live (live.py, beside this file): part 3's start, its stations — the services'
+stop, judged from the stop's own receipt, the snapshots, each judged by its job's own end and stamp,
+the backup box asked before either, and the reboot of each box before the press's own, each read back
+through its lane — and its unit's stop step, which starts the services again once no snapshot runs
+and every box it sent a reboot is back, with every ending fired once. It runs where msa2's system is built (hosts/msa2/press.nix),
 on the unit's own PATH, so a broken ending fails the gate and the box's converge — never the
 first run that meets it. By hand: `python3 hosts/msa2/press/test_live.py`, with git on PATH
 (part 1's rig makes its repos and its roster).
@@ -12,9 +13,11 @@ from the client that started it — as systemd runs a unit, so a client that is 
 leaves the stop going — writing its receipt as modules/stop-pods/stop_pods.py writes one. The
 backup jobs run apart from their clients too, as hosts/msa2/backups.nix makes them: a job
 stops and starts again what it keeps up, and writes its stamp when it went through; and the
-backup box is a stand-in kopia-mesh (FAKE_KOPIA). What no stand-in can show — the real stop and
-the real jobs under the real unit, and its stop step on msa2's systemd — is proven on msa2 and
-recorded in the folder's README.
+backup box is a stand-in kopia-mesh (FAKE_KOPIA), and each box's lane part 1's stand-in
+(test_prepare.py, FAKE_LANE), which answers from its next boot once it took a reboot. What no
+stand-in can show — the real stop and the real jobs under the real unit, a real box's safe stop
+and boot, and its stop step on msa2's systemd — is proven on msa2 and recorded in the folder's
+README.
 """
 import fcntl
 import importlib.util
@@ -47,9 +50,27 @@ STOP_LIST = UP + DOWN
 JOBS_FIRST, JOBS_REST, JOBS_LEFT = ["ntfy"], ["craig", "gitlab"], ["forge"]
 JOB_FMT = "kopia-backup-%s.service"
 JOB_UNITS = [JOB_FMT % job for job in JOBS_FIRST + JOBS_REST]
-BUILT_HERE = ("part 3 is built as far as its backup, and a run ends there: its unit's stop step "
+BUILT_HERE = ("part 3 is built as far as a's reboot, and a run ends there: its unit's stop step "
               "starts the services again")
 STAGED = {"run": "20261123T124629Z", "at": "2026-11-23T14:44:47Z", "by": "20261123T140000Z"}
+# Box a, the one the rig's roster has before the press's own (b): what it booted, what it boots
+# next, and the update's commit and system where one is staged.
+SYS_BOOTED = "/nix/store/%s-nixos-system-a-booted" % ("b" * 32)
+SYS_NEXT = "/nix/store/%s-nixos-system-a-next" % ("n" * 32)
+SYS_OTHER = "/nix/store/%s-nixos-system-a-other" % ("o" * 32)
+UPDATE_COMMIT = "c" * 40
+
+
+def said(boot_id, booted=SYS_BOOTED, profile=SYS_NEXT, pool="ONLINE", **more):
+    """A box's answer through its lane, as estate-lib's reboot-lane.nix prints it."""
+    lines = {"booted": booted, "profile": profile, "boot_id": boot_id, "staged": "",
+             "staged_top": "", "applied": "a" * 40, "quarantined": "", "failed": "", "pool": pool}
+    lines.update(more)
+    return "".join("%s=%s\n" % (key, value) for key, value in lines.items())
+
+
+BEFORE = said("boot-1")
+AFTER = said("boot-2", booted=SYS_NEXT)
 
 FAKE_SYSTEMCTL = r'''#!%s
 """systemctl as part 3's suite has it: units in FAKE_UNITS, the stop's script in FAKE_STOP,
@@ -341,10 +362,14 @@ class Rig:
                         PRESS_BACKUP_LEFT=" ".join(JOBS_LEFT), PRESS_BACKUP_UNIT=JOB_FMT,
                         PRESS_BACKUP_STAMPS=self.stamps, PRESS_BACKUP_SPACING_S="0.05",
                         PRESS_BACKUP_BOUND_S="20", PRESS_BACKUP_ASK_S="1", PRESS_KOPIA=kopia,
-                        PRESS_LIVE_ASK_EVERY_S="0.05", PRESS_THROUGH="gates")
+                        PRESS_LIVE_ASK_EVERY_S="0.05", PRESS_THROUGH="gates",
+                        PRESS_REBOOT_BOUND_S="2", PRESS_REBOOT_POLL_S="0.02",
+                        PRESS_BOXES="a b c", PRESS_OWN_BOX="b")
         self.set_units(self.as_before())
         self.jobs()
         self.roster_file = self.part1.roster(boxes=self.part1.taking("a", "c"))
+        # Box a reboots and comes back on its next boot, its pool ONLINE, unless a test says so.
+        self.lane("a", before=BEFORE, after=[AFTER])
 
     @staticmethod
     def as_before():
@@ -352,6 +377,43 @@ class Rig:
         units = {u: "active" for u in UP + KEEP_UP}
         units.update({u: "inactive" for u in DOWN + [STOP_UNIT] + JOB_UNITS})
         return units
+
+    def lane(self, box, before=None, after=None, reboot=None):
+        """What a box's lane answers before its reboot and from its next boot after it — each an
+        answer, or a list of them, one per ask and the last for good — and what its reboot does
+        (part 1's FAKE_LANE): None leaves the box away there, and a reboot taken at once."""
+        for name, steps in ((box, before), (box + ".after", after), (box + ".reboot", reboot)):
+            path = os.path.join(self.part1.lanes, name)
+            if steps is None:
+                if os.path.exists(path):
+                    os.remove(path)
+                continue
+            with open(path, "w") as f:
+                f.write(steps if isinstance(steps, str) else "---\n".join(steps))
+        for name in (box + ".rebooted",):
+            if os.path.exists(os.path.join(self.part1.lanes, name)):
+                os.remove(os.path.join(self.part1.lanes, name))
+
+    def lane_log(self):
+        """Every ask of a lane and every reboot sent, in order: `a`, `reboot a`, `a.after`."""
+        try:
+            with open(os.path.join(self.part1.lanes, "asks.log")) as f:
+                return [line.strip() for line in f if line.strip()]
+        except FileNotFoundError:
+            return []
+
+    def rebooted(self, box="a"):
+        return os.path.exists(os.path.join(self.part1.lanes, box + ".rebooted"))
+
+    def staged_update(self, system=SYS_NEXT):
+        """An update staged on every box, with the record of the run of part 2 that staged it:
+        box a holds the commit as staged with `system`, which it boots next."""
+        self.stands(staged=dict(STAGED), main="closed")
+        folder = os.path.join(self.state, "runs-2", STAGED["by"])
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "record.json"), "w") as f:
+            json.dump({"id": STAGED["by"], "repos": {"one": {"commit": UPDATE_COMMIT}},
+                       "boxes": {"a": {"repo": "one", "system": system}}}, f)
 
     def jobs(self, **plans):
         """What each backup job does: ntfy's, as on msa2, stops and starts the pager it keeps up."""
@@ -506,15 +568,28 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = self.rig.record()
         self.assertEqual((rec["schema"], rec["outcome"], rec["why"], rec["update"], rec["built"]),
-                         ("press-live/v1", "not live", [BUILT_HERE], None, "backup"))
+                         ("press-live/v1", "not live", [BUILT_HERE], None, "reboot-a"))
         self.assertIsNotNone(rec["ended"])
         acts = self.rig.walk()
         self.assertEqual((acts["stop"]["st"], acts["stop"]["did"], acts["stop"]["k"], acts["stop"]["n"]),
                          ("done", "3 stopped", 3, 3))
         self.assertEqual((acts["backup"]["st"], acts["backup"]["did"], acts["backup"]["k"],
                           acts["backup"]["n"]), ("done", "3 taken", 3, 3))
+        self.assertEqual(acts["reboot-a"]["st"], "done")
+        self.assertRegex(acts["reboot-a"]["did"], r"^back in \d+ s$")
         self.assertTrue(all(act["st"] == "wait" for sid, act in acts.items()
-                            if sid not in ("stop", "backup")), acts)
+                            if sid not in ("stop", "backup", "reboot-a")), acts)
+        # Box a, the one before the press's own: asked, sent its reboot, read back from its next
+        # boot — and box c, after the press's own, never asked.
+        self.assertEqual(self.rig.lane_log()[:3], ["a", "reboot a", "a.after"])
+        self.assertFalse(any("c" in line.split() for line in self.rig.lane_log()), self.rig.lane_log())
+        boot = rec["reboots"]["a"]
+        self.assertEqual((boot["ok"], boot["reason"], boot["exit"], boot["taken"], boot["want"]),
+                         (True, None, 0, True, SYS_NEXT))
+        self.assertEqual(boot["before"], {"boot_id": "boot-1", "booted": SYS_BOOTED,
+                                          "profile": SYS_NEXT, "pool": "ONLINE"})
+        self.assertEqual(boot["after"], {"boot_id": "boot-2", "booted": SYS_NEXT, "pool": "ONLINE"})
+        self.assertTrue(boot["asked"] and boot["back"] and boot["back"] >= boot["asked"], boot)
         # The backup box asked once; the estate's one stop started once, then each job by its own
         # unit, ntfy's first — the forge's never. Nothing else is started by the run itself.
         self.assertEqual(self.rig.kopia_calls(), [["repository", "status"]])
@@ -533,8 +608,9 @@ class Suite(unittest.TestCase):
                         snap["jobs"])
         self.assertEqual(snap["after"], {"came_back": [], "keep_up": {u: "active" for u in KEEP_UP}})
         self.assertRegex(rec["detail"], r"1 already down, hub and ntfy up; the snapshots: 3 of 3 taken in "
-                                        r"\d+ s, forge left to its own box's turn; part 3 is built as far "
-                                        r"as its backup, and its unit's stop step starts them again$")
+                                        r"\d+ s, forge left to its own box's turn; the reboots: a back in "
+                                        r"\d+ s; part 3 is built as far as a's reboot, and its unit's stop "
+                                        r"step starts them again$")
         stop = rec["stop"]
         self.assertEqual((stop["ok"], stop["reason"], stop["receipt"]["total"], stop["exit"]),
                          (True, None, 3, 0))
@@ -546,7 +622,7 @@ class Suite(unittest.TestCase):
         status = self.rig.status()
         self.assertEqual((status["newest"]["id"], status["newest"]["outcome"], status["process"],
                           status["walk"]["run"], status["walk"]["point"]),
-                         (rec["id"], "not live", None, rec["id"], "backup"))
+                         (rec["id"], "not live", None, rec["id"], "reboot-a"))
         self.assertEqual(status["newest"]["update"], {"prepared": None, "staged": None, "live": None})
         entry = feed.compose(self.rig.state)
         self.assertEqual((entry["run"]["part"], entry["run"]["outcome"], entry["run"]["ok"],
@@ -575,7 +651,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(self.rig.status()["newest"]["outcome"], "not live")
 
     def test_a_run_carries_the_update_every_box_staged(self):
-        self.rig.stands(staged=dict(STAGED), main="closed")
+        self.rig.staged_update()
+        self.rig.lane("a", before=said("boot-1", staged=UPDATE_COMMIT, staged_top=SYS_NEXT),
+                      after=[said("boot-2", booted=SYS_NEXT, staged=UPDATE_COMMIT, staged_top=SYS_NEXT)])
         p = self.rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = self.rig.record()
@@ -585,8 +663,11 @@ class Suite(unittest.TestCase):
                                                  % STAGED["run"]), rec["detail"])
         self.assertEqual(self.rig.status()["newest"]["update"],
                          {"prepared": None, "staged": STAGED["at"], "live": None})
+        # Box a held to the system part 2 read it staged, and back on it.
+        self.assertEqual((rec["reboots"]["a"]["ok"], rec["reboots"]["a"]["want"]), (True, SYS_NEXT))
         # The wall's row: the part's own check passes, and the part is not built whole.
-        self.assertEqual(feed.compose(self.rig.state)["parts"][2]["why"], feed.LIVE_PARTIAL % "backup")
+        self.assertEqual(feed.compose(self.rig.state)["parts"][2]["why"],
+                         feed.LIVE_PARTIAL % feed.built_words(feed.LIVE_BUILT))
         # main stays as part 2 left it: part 3 opens it once it is built as far as `open`.
         self.assertEqual(feed.read_stands(feed.stands_path(self.rig.state))["main"], "closed")
 
@@ -908,6 +989,257 @@ class Suite(unittest.TestCase):
         self.assertNotIn("forge", rec["backup"]["jobs"])
         self.assertNotIn(["start", "--wait", "--", JOB_FMT % "forge"], self.rig.calls())
 
+    # -- the reboots --------------------------------------------------------------------------
+
+    def ended_at_a(self, brief, why_starts, sent=True, rig=None):
+        """A run that ended at box a's reboot: not live, the station bad with `brief`, the
+        boxes after it waiting, and its why — and whether a reboot was sent at all."""
+        rig = rig or self.rig
+        rec = rig.record()
+        acts = rig.walk()
+        self.assertEqual((rec["outcome"], acts["reboot-a"]["st"], acts["reboot-a"]["failed"]),
+                         ("not live", "bad", brief))
+        self.assertTrue(all(act["st"] == "wait" for sid, act in acts.items()
+                            if sid not in ("stop", "backup", "reboot-a")), acts)
+        self.assertEqual(len(rec["why"]), 1, rec["why"])
+        self.assertTrue(rec["why"][0].startswith("the reboots: a: " + why_starts), rec["why"])
+        self.assertIn("its unit's stop step starts the services again once every box it sent a "
+                      "reboot is back", rec["detail"])
+        self.assertEqual("reboot a" in rig.lane_log(), sent, rig.lane_log())
+        self.assertEqual(rec["reboots"]["a"]["ok"], False)
+        return rec
+
+    def test_a_box_that_cannot_be_read_before_its_reboot_is_not_rebooted(self):
+        self.rig.lane("a", before=None, after=[AFTER])
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.ended_at_a("unread — not rebooted", "it was not read before its reboot, asked 8 "
+                              "times: its lane ended 255", sent=False)
+        self.assertEqual(self.rig.lane_log(), ["a"] * 8)
+        self.assertEqual((rec["reboots"]["a"]["asked"], rec["reboots"]["a"]["before"]), (None, None))
+        # Nothing was sent, so its stop step waits for nothing and starts the services again.
+        p = self.rig.back()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.rig.starts(), [["start", "--"] + UP])
+        self.assertEqual(self.rig.record()["start_back"]["boxes_waited_s"], 0)
+
+    def test_a_box_that_would_not_boot_what_it_is_to_or_whose_pool_is_not_online_is_not_rebooted(self):
+        cases = [
+            ("its pool degraded", dict(before=said("boot-1", pool="DEGRADED")), False,
+             "pool DEGRADED", "its pool is DEGRADED before its reboot — it was not rebooted"),
+            ("no word of its pool", dict(before=BEFORE.replace("pool=ONLINE\n", "")), False,
+             "unread on the box", "it said nothing of its pool — it was not rebooted"),
+            ("a state file unread, with an update staged", dict(before=said("boot-1", staged="unread")),
+             True, "unread on the box", "its `staged` was not read on the box — it was not rebooted"),
+            ("staged, and booting another system next",
+             dict(before=said("boot-1", profile=SYS_OTHER, staged=UPDATE_COMMIT, staged_top=SYS_NEXT)),
+             True, "boots another system", "it does not stand staged on the update: it staged "),
+            ("the update not staged on it", dict(before=said("boot-1")), True, "not staged",
+             "it does not stand staged on the update: it runs aaaaaaaaaaaa"),
+        ]
+        for what, lane, staged, brief, why in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                if staged:
+                    rig.staged_update()
+                rig.lane("a", after=[AFTER], **lane)
+                p = rig.start()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                rec = self.ended_at_a(brief, why, sent=False, rig=rig)
+                self.assertIsNone(rec["reboots"]["a"]["asked"])
+                self.assertFalse(rig.rebooted())
+                p = rig.back()
+                self.assertEqual((p.returncode, rig.starts()), (0, [["start", "--"] + UP]), p.stdout)
+
+    def test_a_reboot_the_box_refuses_is_named_and_waited_for_by_nobody(self):
+        cases = [
+            ("the lane refuses the word", "!exit 2\nreboot-lane: rejected request 'reboot'\n",
+             "exit 2: reboot-lane: rejected request 'reboot'"),
+            ("sudo refuses the start", "!exit 1\nSorry, user reboottrigger is not allowed to execute "
+             "'/run/current-system/sw/bin/systemctl start --no-block x.service' as root.\n",
+             "exit 1: Sorry, user reboottrigger is not allowed to execute"),
+        ]
+        for what, script, said_ in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                rig.lane("a", before=BEFORE, after=[AFTER], reboot=script)
+                p = rig.start()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                rec = self.ended_at_a("reboot refused", "its lane refused the reboot, " + said_, rig=rig)
+                self.assertEqual((rec["reboots"]["a"]["taken"], rig.rebooted()), (False, False))
+                self.assertEqual(rig.lane_log(), ["a", "reboot a"])
+                # A refused reboot took nothing down: the stop step asks no box, and starts.
+                p = rig.back()
+                self.assertEqual((p.returncode, rig.starts()), (0, [["start", "--"] + UP]), p.stdout)
+                self.assertEqual(rig.lane_log(), ["a", "reboot a"])
+
+    def test_a_reboot_whose_send_drops_is_read_back_by_the_boxs_boot(self):
+        self.rig.lane("a", before=BEFORE, after=["!away\n", "!away\n", AFTER], reboot="!dropped\n")
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        boot = self.rig.record()["reboots"]["a"]
+        self.assertEqual((boot["ok"], boot["exit"], boot["taken"]), (True, 255, None))
+        self.assertIsNotNone(boot["away"])
+        self.assertEqual(self.rig.walk()["reboot-a"]["st"], "done")
+        self.assertEqual(self.rig.lane_log(), ["a", "reboot a", "a.after", "a.after", "a.after"])
+
+    def test_a_box_that_never_goes_down_is_named_at_the_bound_and_is_up_for_the_services(self):
+        # The send ends 255 with nothing taken: the box answers from its boot of before throughout.
+        self.rig.lane("a", before=BEFORE, after=[AFTER], reboot="!away\n")
+        t0 = time.monotonic()
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertGreaterEqual(time.monotonic() - t0, 2)
+        rec = self.ended_at_a("never went down", "it still answered from its boot of before 2 s after "
+                              "its reboot was sent")
+        self.assertEqual((rec["reboots"]["a"]["exit"], rec["reboots"]["a"]["taken"]), (255, None))
+        # Its stop step: past the bound, the box still answers from its boot of before — it never
+        # went down, and is up: the services start.
+        p = self.rig.back()
+        self.assertEqual((p.returncode, self.rig.starts()), (0, [["start", "--"] + UP]), p.stdout)
+        self.assertEqual(self.rig.record()["start_back"]["boxes_away"], [])
+
+    def test_a_box_that_does_not_come_back_keeps_msa2s_services_dark(self):
+        # Daniel, D1 of #55: «Services on msa2 stay dark if nas is down.»
+        self.rig.lane("a", before=BEFORE, after=["!away\n"])
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.ended_at_a("not back in 2 s", "it did not answer from a new boot within 2 s of its "
+                              "reboot: its lane ended 255")
+        self.assertIsNotNone(rec["reboots"]["a"]["away"])
+        p = self.rig.back(SERVICE_RESULT="success", EXIT_CODE="exited", EXIT_STATUS="0")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.rig.starts(), [])
+        self.assertEqual([self.rig.units()[u] for u in UP], ["inactive"] * 3)
+        back = self.rig.record()["start_back"]
+        self.assertEqual((back["boxes_away"], back["asked"], back["back"]), (["a"], None, None))
+        self.assertTrue(back["reason"].startswith("a not back "), back["reason"])
+        self.assertIn("msa2's services stay dark while a: it does not answer", back["reason"])
+        self.assertIn("· not started again: a not back", self.rig.record()["detail"])
+        self.assertIn("a hand starts what the stop stopped once it is back", p.stdout)
+
+    def test_a_box_that_boots_another_system_or_comes_back_degraded_is_named_at_once(self):
+        cases = [
+            ("another system", said("boot-2", booted=SYS_OTHER), "booted another system",
+             "it booted ooooooooo"),
+            ("its pool degraded", said("boot-2", booted=SYS_NEXT, pool="DEGRADED"), "pool DEGRADED",
+             "it booted nnnnnnnn"),
+        ]
+        for what, after, brief, why in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                rig.lane("a", before=BEFORE, after=[after])
+                t0 = time.monotonic()
+                p = rig.start()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                rec = self.ended_at_a(brief, why[:len("it booted ")], rig=rig)
+                self.assertLess(time.monotonic() - t0, 30)
+                self.assertEqual(rec["reboots"]["a"]["after"]["boot_id"], "boot-2")
+                # Up, on whatever it booted, its pool there: msa2's services start against it.
+                p = rig.back()
+                self.assertEqual((p.returncode, rig.starts()), (0, [["start", "--"] + UP]), p.stdout)
+
+    def test_a_pool_not_there_after_the_reboot_is_waited_for_and_keeps_the_services_dark(self):
+        none = said("boot-2", booted=SYS_NEXT, pool="none")
+        self.rig.lane("a", before=BEFORE, after=[none, none, AFTER])
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.rig.record()["reboots"]["a"]["ok"], True)
+        rig = self.fresh_rig()
+        rig.lane("a", before=BEFORE, after=[none])
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.ended_at_a("pool not there", "it booted nnnnnnnn", rig=rig)
+        p = rig.back()
+        self.assertEqual((p.returncode, rig.starts()), (1, []), p.stdout)
+        self.assertEqual(rig.record()["start_back"]["boxes_away"], ["a"])
+
+    def test_a_run_killed_while_a_box_is_away_has_its_stop_step_wait_for_the_box(self):
+        cases = [("the box comes back", ["!away\n"] * 8 + [AFTER], "10", 0),
+                 ("the box stays away", ["!away\n"], "2", 1)]
+        for what, after, bound, code in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                rig.lane("a", before=BEFORE, after=after)
+                proc = rig.spawn(env={"PRESS_REBOOT_BOUND_S": bound})
+                self.addCleanup(proc.kill)
+                rig.until(lambda: rig.runs() and (rig.record().get("reboots", {}).get("a") or {}).get("away"))
+                proc.kill()
+                proc.communicate(timeout=30)
+                self.assertEqual(rig.record()["outcome"], "running")
+                p = rig.back(SERVICE_RESULT="signal", EXIT_CODE="killed", EXIT_STATUS="KILL",
+                             PRESS_REBOOT_BOUND_S=bound)
+                self.assertEqual(p.returncode, code, p.stdout + p.stderr)
+                rec = rig.record()
+                self.assertEqual((rec["outcome"], rig.walk()["reboot-a"]["st"],
+                                  rig.walk()["reboot-a"]["failed"]), ("died", "bad", "ended without a word"))
+                if code == 0:
+                    # Every answer the box gave on its way back was asked before the first start.
+                    self.assertEqual(rig.lane_log().count("a.after"), len(after))
+                    self.assertEqual(rig.starts(), [["start", "--"] + UP])
+                    self.assertEqual(rec["start_back"]["boxes_away"], [])
+                else:
+                    self.assertEqual((rig.starts(), rec["start_back"]["boxes_away"]), ([], ["a"]))
+
+    def test_a_run_killed_as_its_reboot_is_sent_has_its_stop_step_wait_while_the_box_is_on_its_old_boot(self):
+        # The reboot is taken, and the box still answers from its boot of before for a while —
+        # its safe stop under way: a box on its old boot is not up for msa2's services.
+        after = [BEFORE, BEFORE, BEFORE, "!away\n", "!away\n", AFTER]
+        self.rig.lane("a", before=BEFORE, after=after, reboot="!sleep 0.3\n")
+        proc = self.rig.spawn(env={"PRESS_REBOOT_BOUND_S": "10"})
+        self.addCleanup(proc.kill)
+        self.rig.until(lambda: self.rig.rebooted())
+        proc.kill()
+        proc.communicate(timeout=30)
+        p = self.rig.back(SERVICE_RESULT="signal", EXIT_CODE="killed", EXIT_STATUS="KILL",
+                          PRESS_REBOOT_BOUND_S="10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        # Every answer of its way down and back was asked before a service started: none was
+        # started while it answered from its boot of before.
+        self.assertEqual(self.rig.lane_log().count("a.after"), len(after), self.rig.lane_log())
+        self.assertEqual(self.rig.starts(), [["start", "--"] + UP])
+        self.assertEqual(self.rig.record()["start_back"]["boxes_away"], [])
+
+    def test_a_run_told_to_stop_while_a_box_is_away_ends_stopped_and_its_stop_step_waits(self):
+        self.rig.lane("a", before=BEFORE, after=["!away\n"] * 6 + [AFTER])
+        proc = self.rig.spawn(env={"PRESS_REBOOT_BOUND_S": "10"})
+        self.addCleanup(proc.kill)
+        self.rig.until(lambda: self.rig.runs()
+                       and (self.rig.record().get("reboots", {}).get("a") or {}).get("away"))
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = self.rig.record()
+        self.assertEqual((rec["outcome"], self.rig.walk()["reboot-a"]["st"]), ("stopped", "bad"))
+        p = self.rig.back(SERVICE_RESULT="exit-code", EXIT_CODE="exited", EXIT_STATUS="1",
+                          PRESS_REBOOT_BOUND_S="10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.rig.starts(), [["start", "--"] + UP])
+
+    def test_a_stop_step_that_cannot_read_its_record_waits_for_every_box_before_the_presss_own(self):
+        self.rig.lane("a", before=BEFORE, after=["!away\n"])
+        self.rig.start()
+        with open(os.path.join(self.rig.state, "runs-3", self.rig.runs()[-1], "record.json"), "w") as f:
+            f.write("{not json")
+        p = self.rig.back()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.rig.starts(), [])
+        self.assertIn("a not back", p.stdout)
+
+    def test_an_update_whose_record_names_no_system_for_a_box_ends_the_run_with_nothing_stopped(self):
+        self.rig.stands(staged=dict(STAGED), main="closed")
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertEqual(rec["outcome"], "not live")
+        self.assertTrue(rec["why"][0].startswith("the staged update: the record of run %s of part 2, "
+                                                 "which staged the update, was not read" % STAGED["by"]),
+                        rec["why"])
+        self.assertEqual((self.rig.calls(), self.rig.kopia_calls(), self.rig.lane_log()), ([], [], []))
+        p = self.rig.back()
+        self.assertEqual((p.returncode, self.rig.starts()), (0, []), p.stdout)
+        self.assertIn("never reached its stop", p.stdout)
+
     # -- its unit's stop step ---------------------------------------------------------------
 
     def test_its_stop_step_starts_again_exactly_what_the_stop_stopped(self):
@@ -961,6 +1293,7 @@ class Suite(unittest.TestCase):
         first = self.rig.runs()[-1]
         self.rig.set_units(self.rig.as_before())
         self.rig.plan()
+        self.rig.lane("a", before=BEFORE, after=[AFTER])
         time.sleep(1.1)  # a run is named by its second
         p = self.rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -1192,7 +1525,10 @@ class Suite(unittest.TestCase):
                  dict(PRESS_BACKUP_UNIT="kopia-%d.service"), dict(PRESS_BACKUP_UNIT=None),
                  dict(PRESS_BACKUP_STAMPS="var/lib/stamps"), dict(PRESS_KOPIA=None),
                  dict(PRESS_BACKUP_SPACING_S="-1"), dict(PRESS_BACKUP_SPACING_S=None),
-                 dict(PRESS_BACKUP_BOUND_S="0"), dict(PRESS_BACKUP_ASK_S="x")]
+                 dict(PRESS_BACKUP_BOUND_S="0"), dict(PRESS_BACKUP_ASK_S="x"),
+                 dict(PRESS_REBOOT_BOUND_S="0"), dict(PRESS_REBOOT_BOUND_S=None),
+                 dict(PRESS_REBOOT_POLL_S="0"), dict(PRESS_REBOOT_POLL_S="-1"),
+                 dict(PRESS_REBOOT_POLL_S=None)]
         for env in cases:
             for args in ((), ("--start-back",)):
                 with self.subTest(env=env, args=args):
@@ -1209,15 +1545,32 @@ class Suite(unittest.TestCase):
         acts = walk.stations(3, self.rig.part1.taking("a", "c"))
         self.assertEqual(live.walked(acts, "stop"), ["stop"])
         self.assertEqual(live.walked(acts, "backup"), ["stop", "backup"])
-        for built in ("reboot-a", "nope", None):
+        self.assertEqual(live.walked(acts, "reboot-a"), ["stop", "backup", "reboot-a"])
+        self.assertEqual(live.walked(acts, feed.BEFORE_OWN), ["stop", "backup", "reboot-a"])
+        # Two boxes before the press's own, as msa2's roster has nas and kopia before msa2.
+        a, b, c, d = self.rig.part1.taking("a", "c", more=("d",))
+        two = walk.stations(3, [a, d, b, c])
+        self.assertEqual(live.walked(two, feed.BEFORE_OWN), ["stop", "backup", "reboot-a", "reboot-d"])
+        for built in ("reboot-b", "green", "reboot-c", "open", "nope", None):
             with self.subTest(built=built), self.assertRaises(ValueError):
                 live.walked(acts, built)
         # …and a start that would walk one is refused before anything is touched.
-        with mock.patch.object(feed, "LIVE_BUILT", "reboot-a"):
-            code, said = part1.in_process(self.rig.env, live.main, ["--roster", self.rig.roster_file])
-        self.assertEqual(code, 2, said)
-        self.assertIn("this program has no code for reboot-a", said)
-        self.assertEqual((self.rig.runs(), self.rig.calls()), ([], []))
+        with mock.patch.object(feed, "LIVE_BUILT", "reboot-b"):
+            code, words = part1.in_process(self.rig.env, live.main, ["--roster", self.rig.roster_file])
+        self.assertEqual(code, 2, words)
+        self.assertIn("this program has no code for reboot-b", words)
+        self.assertEqual((self.rig.runs(), self.rig.calls(), self.rig.lane_log()), ([], [], []))
+
+    def test_a_box_to_reboot_with_no_way_to_send_it_one_is_refused_before_anything_is_touched(self):
+        boxes = self.rig.part1.taking("a", "c")
+        boxes[0]["reboot"] = None
+        rig = self.rig
+        rig.roster_file = rig.part1.roster(boxes=boxes)
+        p = rig.start()
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("part 3 would reboot a, and the roster hands no `reboot` command to send it",
+                      p.stderr)
+        self.assertEqual((rig.runs(), rig.calls(), rig.lane_log()), ([], [], []))
 
     def test_runs_older_than_the_days_kept_go_and_no_repo_is_asked(self):
         old = os.path.join(self.rig.state, "runs-3", "20200101T000000Z")

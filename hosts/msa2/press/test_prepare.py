@@ -53,14 +53,17 @@ STAGE = {"poll_s": 0, "ask_s": 5, "ceiling_s": 6, "tries": 2, "boxes": "manamesh
 # `---` between them: one per ask, the last one for good. An answer whose first line is
 # `!away` is that box away for that ask; `!exit N` ends it with that code and the rest on
 # stderr; `!sleep N` answers late. Every ask is counted, by box.
+#
+# Its second word, `reboot` (part 3's, live.py): what the test wrote in `<box>.reboot` —
+# `!exit N` and its words, `!away` for ssh's 255 with nothing taken, `!dropped` for ssh's 255
+# with the reboot taken, `!sleep N` first — or, with nothing written, taken at once, exit 0.
+# A reboot taken makes the box answer from `<box>.after` from then on, its asks counted
+# afresh: what it says on its way down and back up.
 FAKE_LANE = r'''#!%s
 import os, sys, time
 folder, box = sys.argv[1], sys.argv[2]
+verb = sys.argv[3] if len(sys.argv) > 3 else "status"
 log = os.path.join(folder, "asks.log")
-with open(log, "a") as f:
-    f.write(box + "\n")
-with open(log) as f:
-    nth = sum(1 for line in f if line.strip() == box)
 
 
 def away():
@@ -68,8 +71,34 @@ def away():
     sys.exit(255)
 
 
+if verb == "reboot":
+    with open(log, "a") as f:
+        f.write("reboot " + box + "\n")
+    try:
+        with open(os.path.join(folder, box + ".reboot")) as f:
+            script = f.read()
+    except FileNotFoundError:
+        script = ""
+    first, _, rest = script.partition("\n")
+    if first.startswith("!sleep "):
+        time.sleep(float(first.split()[1]))
+        first, _, rest = rest.partition("\n")
+    if first.strip() == "!away":
+        away()
+    if first.startswith("!exit "):
+        sys.stderr.write(rest)
+        sys.exit(int(first.split()[1]))
+    open(os.path.join(folder, box + ".rebooted"), "w").close()
+    if first.strip() == "!dropped":
+        away()
+    sys.exit(0)
+key = box + ".after" if os.path.exists(os.path.join(folder, box + ".rebooted")) else box
+with open(log, "a") as f:
+    f.write(key + "\n")
+with open(log) as f:
+    nth = sum(1 for line in f if line.strip() == key)
 try:
-    with open(os.path.join(folder, box)) as f:
+    with open(os.path.join(folder, key)) as f:
         steps = f.read().split("\n---\n")
 except FileNotFoundError:
     away()
@@ -669,7 +698,7 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v9", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v10", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20, "build_ceiling_s": 60,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
@@ -698,7 +727,8 @@ class Rig:
                       for name in ("one", "two")},
             "boxes": [{"name": box, "repo": repo, "own_store": True,
                        "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box,
-                       "lane": [sys.executable, self.lane, self.lanes, box]}
+                       "lane": [sys.executable, self.lane, self.lanes, box],
+                       "reboot": [sys.executable, self.lane, self.lanes, box, "reboot"]}
                       for box, repo in (("a", "one"), ("b", "one"), ("c", "two"))],
         }
 
@@ -997,7 +1027,8 @@ class Suite(unittest.TestCase):
         roster["repos"]["three"] = dict(roster["repos"]["one"], url=rig.url("three"))
         roster["boxes"].append({"name": "d", "repo": "three", "own_store": True,
                                 "attr": "nixosConfigurations.d.config.system.build.toplevel",
-                                "lane": [sys.executable, rig.lane, rig.lanes, "d"]})
+                                "lane": [sys.executable, rig.lane, rig.lanes, "d"],
+                                "reboot": None})
         p = rig.start(rig.roster(repos=roster["repos"], boxes=roster["boxes"]))
         rec = rig.record()
         self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
@@ -3091,6 +3122,14 @@ class Suite(unittest.TestCase):
                 dict(box, lane=["ssh", "box", "status"]) for box in rig.default()["boxes"]]))),
             ("a lane with an empty word", dict(roster=rig.roster(boxes=[
                 dict(box, lane=[rig.lane, ""]) for box in rig.default()["boxes"]]))),
+            ("a box with no word on its reboot", dict(roster=rig.roster(boxes=[
+                {k: v for k, v in box.items() if k != "reboot"} for box in rig.default()["boxes"]]))),
+            ("a reboot that is one string", dict(roster=rig.roster(boxes=[
+                dict(box, reboot="ssh box reboot") for box in rig.default()["boxes"]]))),
+            ("a reboot found on PATH and not at a path", dict(roster=rig.roster(boxes=[
+                dict(box, reboot=["ssh", "box", "reboot"]) for box in rig.default()["boxes"]]))),
+            ("a reboot that is an empty list", dict(roster=rig.roster(boxes=[
+                dict(box, reboot=[]) for box in rig.default()["boxes"]]))),
         ]
         for label, how in cases:
             with self.subTest(label):

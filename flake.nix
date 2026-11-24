@@ -900,6 +900,12 @@
         # user's two words; these hold what this repo hands it. If the sudo rule and what
         # `off` runs ever drift, sudo refuses and a box that was sent its shutdown stays up —
         # forgebee's check asks every box `ready` for the same reason, on the live estate.
+        #
+        # And the press's lane onto a host that takes it (estate-lib's reboot-lane.nix: nas and
+        # kopia; msa2 imports it for its status script alone): its `reboot` starts the prepared
+        # reboot without waiting, and sudo allows the lane's user exactly its status read and that
+        # start — no plain `systemctl reboot`, which skips the stop and the flush
+        # ([[reboot-trigger-safe-stop]], [[pi-consolidation]] #55).
         safe-stop-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -922,6 +928,11 @@
                 sudoCmds = lib.concatMap (r: map (c: c.command) r.commands)
                   (lib.filter (r: (r.users or [ ]) == [ "estate-off" ])
                     cfg.security.sudo.extraRules);
+                lane = cfg.manamesh.rebootTrigger;
+                laneSudo = lib.concatMap (r: map (c: c.command) r.commands)
+                  (lib.filter (r: (r.users or [ ]) == [ "reboottrigger" ])
+                    cfg.security.sudo.extraRules);
+                laneReboot = "/run/current-system/sw/bin/systemctl start --no-block manamesh-safe-reboot.service";
                 perVerb = verb:
                   let
                     svc = cfg.systemd.services."manamesh-safe-${verb}";
@@ -956,7 +967,13 @@
               ++ lib.optional (!(lib.hasInfix "start --no-block manamesh-safe-poweroff.service" off.offCommand))
                 "${name}: `off` does not start the prepared poweroff without waiting — a dropped ssh session would kill the stop mid-way: ${off.offCommand}"
               ++ lib.optional (sudoCmds != [ off.offCommand ])
-                "${name}: sudo allows the shutdown's user ${toString sudoCmds}, and `off` runs ${off.offCommand} — they must be the same one command, or sudo refuses and the box stays up while the run counts its shutdown as sent";
+                "${name}: sudo allows the shutdown's user ${toString sudoCmds}, and `off` runs ${off.offCommand} — they must be the same one command, or sudo refuses and the box stays up while the run counts its shutdown as sent"
+              ++ lib.optionals lane.enable (
+                lib.optional (lane.rebootUnit != "manamesh-safe-reboot.service")
+                  "${name}: the press's lane reboots this host ${if lane.rebootUnit == null then "with a plain systemctl reboot" else "through ${lane.rebootUnit}"}, not through the prepared reboot (manamesh-safe-reboot.service) — the estate's one way to take a flake host down, which stops its services and flushes before the verb"
+                ++ lib.optional (laneSudo != [ "${lane.scripts.status}" laneReboot ])
+                  "${name}: sudo allows the press's lane user ${toString laneSudo}, not exactly its status read and the prepared reboot's start (${laneReboot}) — any other reboot it may run skips the safe stop"
+              );
             problems = lib.concatLists (lib.mapAttrsToList check hosts);
           in
           pkgs.runCommand "safe-stop-invariants"
@@ -966,7 +983,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and on all three hosts the shutdown's user takes the runner's key from the order, off is the prepared poweroff and the one command sudo allows it, and the reaper's user is gone"
+            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and on all three hosts the shutdown's user takes the runner's key from the order, off is the prepared poweroff and the one command sudo allows it, the reaper's user is gone, and every host the press's lane reaches is rebooted through its prepared reboot and nothing else"
             touch $out
           '';
 

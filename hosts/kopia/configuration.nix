@@ -84,5 +84,11 @@
     # Where the deploy loop writes what the lane reads: staged, staged_top, applied, quarantined.
     stateDir = "${config.manamesh.deployPull.workDir}/state";
     pool = "tank";
+    # The lane's `reboot` takes this box down the estate's one way (modules/safe-stop.nix): it
+    # starts the prepared reboot without waiting — here `sync` and the verb, the stop list being
+    # empty — and sudo allows that start and no plain reboot. The press's part 3 sends it
+    # (hosts/msa2/press/live.py, THE REBOOTS), and checks.safe-stop-invariants holds every flake
+    # host's lane to it ([[reboot-trigger-safe-stop]]).
+    rebootUnit = "manamesh-safe-reboot.service";
   };
 }

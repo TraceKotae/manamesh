@@ -28,7 +28,10 @@
 # ON EVERY HOST, on purpose — the same reason script 1 is. nas and kopia derive an empty
 # stop list, so their run is `sync` and the verb, which is exactly what
 # docs/runbook-reboot-round.md steps 3-4 do by hand. One shape on three boxes beats a real
-# one and a "cheap variant" that drifts from it.
+# one and a "cheap variant" that drifts from it. The press's part 3 takes nas and kopia down
+# through it too: the press's lane names manamesh-safe-reboot.service as its `rebootUnit`
+# there (each host's configuration.nix), and checks.safe-stop-invariants refuses a flake host
+# whose lane would reboot any other way ([[reboot-trigger-safe-stop]]).
 let
   stopCfg = config.manamesh.stopPods;
   host = config.networking.hostName;
@@ -136,7 +139,8 @@ let
   mkSafeUnit = verb: lib.nameValuePair "manamesh-safe-${verb}" {
     description = "Stop every service, flush, then ${verb} (manamesh-safe-stop)";
     # NOT wantedBy anything: started by a caller — a human, the estate's shutdown (`off`),
-    # the press at 5.8 — never by a target. Hooking a 26-service stop into the shutdown
+    # the press's lane on nas and kopia (`reboot`, started without waiting) — never by a
+    # target. Hooking a 26-service stop into the shutdown
     # transaction is how you get an ordering cycle, and systemd breaks those by DELETING
     # an arbitrary job (CLAUDE.md).
     serviceConfig = {

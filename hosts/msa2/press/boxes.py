@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""press-boxes — what the press asks a box, and the two judgments it takes from the answer
-(ADR-0102's amendments of 2026-11-17 and 2026-11-21 on the read of every box). Part 2
-imports it (stage.py); it is no program of its own.
+"""press-boxes — what the press asks a box, what it sends one, and the judgments it takes from
+the answers (ADR-0102's amendments of 2026-11-17 and 2026-11-21 on the read of every box, and
+of 2026-11-24 on part 3's reboots). Part 2 imports it (stage.py), and part 3 (live.py); it is
+no program of its own.
 
 A BOX IS ASKED THROUGH THE PRESS'S LANE, and only so (Daniel, 2026-11-17, against a feed of
 its own on each box). The roster hands each box the command that asks it — `lane`, a list
@@ -51,6 +52,28 @@ for it from that commit. Daniel's calls of 2026-11-20 and 2026-11-21:
 WHETHER A BOX HAS BOOTED THE UPDATE (`boot`), for the lift: it booted msa2's system and
 names the commit — as applied, or still as staged for the minutes between its reboot and
 its next tick, which is what turns a stage into `applied`.
+
+PART 3'S REBOOT (`send`, `ready`, `back`, `up`). The roster hands each box the press reboots
+through its lane a second command, `reboot` — the same ssh, saying `reboot` — and none for the
+box the press runs on, whose reboot is part 3's own. The lane answers it with the box's own
+way down: on nas and kopia the estate's one stop (`manamesh-safe-reboot.service`, started
+without waiting), which sudo allows there and no plain reboot (checks.safe-stop-invariants).
+    ready     before the reboot: whether the box may be sent it, and the system it is to boot
+              — with an update staged the one msa2 built, which the box must have staged as
+              part 2 read it (`stage`); with nothing staged, a run by hand, its own next boot
+              (Daniel, 2026-11-22, D2 of [[pi-consolidation]] #52). A box whose pool is not
+              ONLINE is not rebooted, nor one that cannot be read
+    back      after it: a new boot id, the system it was to boot, and its pool ONLINE where it
+              was before. Daniel's rule at #52 — part 3 judges no boot's health of its own
+              beyond those three. A box still on its boot of before has not gone down yet; a
+              pool the lane does not see yet is waited for, one with a health word but ONLINE
+              is not, nor another system: neither mends by waiting
+    up        whether msa2's services may start against a box the part sent a reboot (its
+              unit's stop step; Daniel, 2026-11-24, D1 of #55: «Services on msa2 stay dark if
+              nas is down.»): it answers from a new boot with its pool there, where it had one
+The lane prints `pool=none` for a box with no pool and for one whose pool `zpool` did not
+list: a box is held to the pool it showed before its reboot, and one that showed none there
+has its pool unasked.
 """
 import subprocess
 
@@ -64,6 +87,11 @@ ASK_S = 25
 
 STAGED, RUNNING, FAILED, WAITING, UNREAD = "staged", "running", "failed", "waiting", "unread"
 BOOTED, NOT_BOOTED = "booted", "not booted"
+READY, BACK = "ready", "back"
+# A pool's health as `zpool list -o health` says it when all is well, and what the lane prints
+# where it read no pool (estate-lib's reboot-lane.nix).
+POOL_OK = "ONLINE"
+NO_POOL = "none"
 
 
 class Unread(Exception):
@@ -260,3 +288,114 @@ def stands(said):
             got["kind"] or "apply", short(got["commit"]),
             times(got["tries"]) if got["tries"] is not None else "an unread number of times"))
     return ", ".join(parts)
+
+
+# ---------------------------------------------------------------- part 3's reboot
+
+def send(box, timeout=ASK_S):
+    """One `reboot` sent to a box: its `reboot` command, as the roster has it (the header,
+    PART 3'S REBOOT). Returns (its exit — None where it could not be run or did not return in
+    time — and its words). A reboot the lane took ends 0 at once, the box's own way down
+    started without waiting; see `taken` for what the other endings say."""
+    try:
+        p = subprocess.run(list(box["reboot"]), stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, "it did not return in %d s" % timeout
+    except OSError as e:
+        return None, "it was not sent: %s" % one_line(e)
+    return p.returncode, one_line(p.stderr or p.stdout)
+
+
+def taken(code):
+    """Whether a reboot whose send ended with `code` was taken: True; False, refused — 2 is the
+    lane refusing the word, any other the box itself, sudo or systemd — or None, where only the
+    box's boot id can tell: ssh's own 255, or no exit at all."""
+    if code == 0:
+        return True
+    return None if code in (None, 255) else False
+
+
+def pool_of(said):
+    """The pool a box showed, as its lane printed it: None where the answer had no such line."""
+    pool = said.get("pool") if isinstance(said, dict) else None
+    return pool if isinstance(pool, str) else None
+
+
+def _has_pool(said):
+    """Whether a box showed a pool to hold it to: any word but none, or no line at all."""
+    return pool_of(said) not in (None, "", NO_POOL)
+
+
+def ready(said, update=None, tries=2):
+    """Whether a box may be sent its reboot (the header, PART 3'S REBOOT): (ready | failed |
+    unread, a few words, the sentence, the system it is to boot — None but where ready).
+    `update` is (commit, system), the update a box staged as part 2's record has it, or None
+    with nothing staged; `tries` is part 2's failed try at which a box that keeps trying
+    fails. The few words are the wall's, under the box's station."""
+    why = _unread(said, ())
+    if why:
+        return UNREAD, "unread on the box", why, None
+    if not said.get("boot_id"):
+        return UNREAD, "unread on the box", "it named no boot id", None
+    pool = pool_of(said)
+    if not pool or pool == NOT_READ:
+        return UNREAD, "unread on the box", "it said nothing of its pool", None
+    if update is not None:
+        commit, system = update
+        how, brief, words = stage(said, commit, system, tries)
+        if how == UNREAD:
+            return UNREAD, brief, words, None
+        if how not in (STAGED, RUNNING):
+            return FAILED, "not staged" if how == WAITING else brief, (
+                "it does not stand staged on the update: %s" % words), None
+        want = system
+    else:
+        want = said["profile"]
+    if pool not in (POOL_OK, NO_POOL):
+        return FAILED, "pool %s" % pool, "its pool is %s before its reboot" % pool, None
+    return READY, "ready", "it boots %s next, %s" % (
+        named(want), "its pool %s" % pool if pool != NO_POOL else "with no pool to read"), want
+
+
+def back(said, before, want):
+    """How a box stands after the reboot part 3 sent it (the header, PART 3'S REBOOT): (back |
+    waiting | failed | unread, a few words, the sentence). `before` is what it said before its
+    reboot, `want` the system it was to boot."""
+    boot_id = said.get("boot_id")
+    if not boot_id:
+        return UNREAD, "unread on the box", "it named no boot id"
+    if boot_id == before.get("boot_id"):
+        return WAITING, "not down yet", "it answers from its boot of before"
+    booted = said.get("booted")
+    if not booted:
+        return UNREAD, "unread on the box", "it named no system as booted"
+    if booted != want:
+        return FAILED, "booted another system", "it booted %s, not the %s it was to boot" % (
+            named(booted), named(want))
+    pool = pool_of(said)
+    if _has_pool(before):
+        if pool in (None, "", NO_POOL, NOT_READ):
+            return WAITING, "pool not there yet", "it booted %s, and its pool is not there yet" % (
+                named(booted),)
+        if pool != POOL_OK:
+            return FAILED, "pool %s" % pool, "it booted %s, and its pool is %s" % (named(booted), pool)
+        return BACK, "back", "it booted %s, its pool %s" % (named(booted), pool)
+    return BACK, "back", "it booted %s" % named(booted)
+
+
+def up(said, before):
+    """Whether msa2's services may start against a box part 3 sent a reboot (the header, PART 3'S
+    REBOOT): (True | False, the words). `before` is what it said before its reboot — None where
+    that is not known, and then an answer from it at all will do. A box that answers from its
+    boot of before is not up: its reboot may still be under way."""
+    boot_id = said.get("boot_id")
+    if not boot_id:
+        return False, "it named no boot id"
+    if before is None:
+        return True, "it answers"
+    if boot_id == before.get("boot_id"):
+        return False, "it answers from its boot of before, and its reboot may be under way"
+    if _has_pool(before) and pool_of(said) in (None, "", NO_POOL, NOT_READ):
+        return False, "it is back, and its pool is not there"
+    return True, "it is back%s" % (", its pool %s" % pool_of(said) if _has_pool(before) else "")

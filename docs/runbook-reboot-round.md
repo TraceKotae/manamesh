@@ -104,9 +104,11 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
      (`replace-irreversibly`) cancels the start job the client is waiting on, and by then
      the unit has already run and logged `clean`. Measured on the live reboot 2026-09-06.
      Read the receipt, never the exit code: `journalctl -b -1 -u manamesh-safe-<verb>`
-     after the box is back. **A programmatic caller** — the press at 5.8 since 2026-09-06
-     ([[press-stop-pods-batch]]) — starts the unit with `--no-block`, as the estate's
-     shutdown does (`off`), and its resume tail reads the receipt back by BOOT
+     after the box is back. **A programmatic caller** — the old press at 5.8 from 2026-09-06
+     ([[press-stop-pods-batch]]), and since 2026-11-24 the rebuilt press's part 3 on nas and
+     kopia, through its lane's `reboot` ([[press-reboots-nas-and-kopia]]) — starts the unit
+     with `--no-block`, as the estate's shutdown does (`off`), and the old press's resume
+     tail read the receipt back by BOOT
      ID once the box returns: `journalctl -b <id>` with the id's hyphens stripped — the
      form `/proc/sys/kernel/random/boot_id` prints is refused with `Invalid argument`
      (measured 2026-09-06).
@@ -135,6 +137,10 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    for ssh back.
 3. **Reboot nas**: `ssh root@nas manamesh-safe-stop reboot` — wait for ssh back and
    `zpool list tank` healthy. Storage must be up **before** msa2 boots.
+   The press's part 3 walks steps 1–3 itself since 2026-11-24 — msa2's services stopped and
+   the snapshots taken, then nas and kopia, each through the safe stop its lane's `reboot`
+   starts and read back on a new boot, its system and its pool ([[press-reboots-nas-and-kopia]];
+   `hosts/msa2/press/README.md`, «A run of part 3»).
 4. **Reboot msa2**: `ssh root@msa2 manamesh-safe-stop reboot` — pods start on boot with
    `/tank` available. (If msa2 ever boots while nas is down, tank-backed pods strand with
    partial stacks: remedy = `ls /tank` to re-trigger the automount, then restart the

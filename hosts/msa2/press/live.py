@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """press-live — the press's part 3, as far as it is built (ADR-0102, and its amendments of
-2026-11-22 and 2026-11-23). Part 3 takes a staged update live: msa2's services stop, the
-snapshots are taken and every box reboots in the roster's order, each read back on what it
+2026-11-22, 2026-11-23 and 2026-11-24). Part 3 takes a staged update live: msa2's services stop,
+the snapshots are taken and every box reboots in the roster's order, each read back on what it
 staged, and `main` opens. It is built along its walk, a session a station ([[pi-consolidation]]
 #53 to #59), and this program walks as far as it is built: the stop since #53, the snapshots
-since #54.
+since #54, and since #55 the reboots of the boxes the roster has before the press's own —
+nas and kopia, each through its safe stop.
 
     press-live --roster FILE                a run (its unit's ExecStart)
     press-live --roster FILE --start-back   its unit's stop step (ExecStopPost): start again
@@ -15,7 +16,9 @@ first up to the one feed.py says the part is built as far as (`LIVE_BUILT`), and
 after it waits. No knob says where a run stops (Daniel, 2026-11-23, D2 of #53): a run walks all
 that is built, so each build session's proof is the first run after its landing, ending at the
 session's own station. A start that would walk a station this file has no code for is refused
-(`STATIONS`, `walked`). Built: `stop`, `backup`.
+(`walked`). Built: `stop`, `backup`, and `reboot-<box>` for each box before the press's own —
+which feed.py names BEFORE_OWN, since those stations are named after the roster's boxes. A box
+the run would reboot that the roster hands no `reboot` command for is refused there too.
 
 THE START. Under the press's one lock, then part 3's check (feed.py, PART 3'S CHECK): a part
 that runs, a hold, or `main` closed with nothing staged refuse it in those words, with no
@@ -62,6 +65,29 @@ reboots — and each unit the stop keeps up is active. Anything else is said by 
 station is bad, and the run ends there, before any reboot: a failed backup is a red light for
 the press (Daniel, 2026-11-23, D3 of #54). A job still running at the bound goes on in systemd.
 
+THE REBOOTS (`reboot-<box>`). Each box the roster has before the press's own, in its order —
+nas, then kopia: msa2 holds nas's storage as a hard mount, so nas goes only once its services
+are off, and the walk puts every reboot after the stop and the snapshots. A box is asked
+through its lane first (boxes.py, PART 3'S REBOOT, `ready`): its boot id, the system it boots
+next and its pool, asked up to BEFORE_TRIES times a poll apart. It is held to the system it is
+to boot — with an update staged, the one msa2 built for it and part 2 read as staged, from
+that run's record (read before anything stops: a record that names no system ends the run
+there); with nothing staged, a run by hand, its own next boot (Daniel, 2026-11-22, D2 of #52).
+A box that cannot be read, would boot another system, or whose pool is not ONLINE is not
+rebooted. Then it is sent `reboot` through its lane, which starts its own way down without
+waiting — on nas and kopia the estate's one stop, `manamesh-safe-reboot.service` (Daniel,
+2026-11-24: [[reboot-trigger-safe-stop]] closes with #55) — and asked every PRESS_REBOOT_POLL_S
+seconds, up to PRESS_REBOOT_BOUND_S from the send (D2 of #55: «20m is ok»), until it answers
+from a new boot (`back`): on the system it was to boot, with its pool ONLINE where it was
+before. Daniel's rule at #52 holds it to those three and nothing more. The record says it was
+sent the reboot before the send, so that the stop step of a run killed under it waits for the
+box. The station is done with `back in <n> s`; else bad by name — `reboot refused`, `never
+went down`, `not back in 20 min`, `booted another system`, `pool DEGRADED` (D4 of #55) — and
+the run ends there `not live`, the boxes after it waiting. A hold at the box is #57's
+([[press-holds-at-a-box]]; D3 of #55): until then a reboot that went wrong pages nothing of
+the press's own — the band, the record and the journal say it, Gatus's `hosts_<box>` pages a
+box that stays away, and the stop step's failure pages one that is not back (below).
+
 THE START-BACK. A run that ends before msa2's own reboot — every run, while the part is built as
 far as its snapshots — leaves the services to the unit's stop step, not to a line at the
 program's end: ExecStopPost runs however the unit ends, a run that was stopped, crashed or killed
@@ -70,11 +96,19 @@ set out to stop — the runbook's `systemctl start` on whatever was up — so a 
 world that was down before stays down; it waits first for a stop that is still going, then for
 every snapshot job that still runs or waits to — one a run left in its snapshots, or the
 night's own — so that no snapshot reads a service while it starts (Daniel, 2026-11-23, D4 of
-#54), up to the snapshots' bound; and it reads each unit back. What it did goes into the run's
-record and sentence. It exits 1, which fails the unit and so reds hosts_msa2, when a unit did
-not come back, the receipt could not be read, the run's record could not be, or a snapshot
-still ran at the bound or could not be asked about — then it starts nothing, and says that a
-hand starts what the stop stopped once they have ended: it never guesses. It starts nothing
+#54), up to the snapshots' bound; then for every box the run sent a reboot that was not
+refused, until it answers from a new boot with its pool there where it had one (boxes.py,
+`up`) — up to the reboots' bound from that box's send, or one asking where that has passed;
+a box that still answers from its boot of before then never went down, and is up. msa2's
+services stay dark while one is not back (Daniel, 2026-11-24, D1 of #55: «Services on msa2
+stay dark if nas is down.»): they would start against storage that is not there. With no
+record to read, what the run asked of the boxes is not known, and every box the roster has
+before the press's own must answer. Then it reads each unit back. What it did goes into the
+run's record and sentence. It exits 1, which fails the unit and so reds hosts_msa2, when a unit
+did not come back, the receipt could not be read, the run's record could not be, a snapshot
+still ran at the bound or could not be asked about, or a box it sent a reboot is not back —
+then it starts nothing, and says that a hand starts what the stop stopped once they have
+ended, or the box is back: it never guesses. It starts nothing
 for a run that never reached its stop, one whose services it started already, one still in
 flight, or while the box goes down. A run whose record still says `running` — killed, with no
 word of its own — is recorded `died` there, with how its unit ended.
@@ -102,7 +136,11 @@ rest one every PRESS_BACKUP_SPACING_S seconds; PRESS_BACKUP_LEFT, the jobs it le
 own box's turn; PRESS_BACKUP_UNIT, a job's unit with `%s` for its name; PRESS_BACKUP_STAMPS, the
 folder each job writes its stamp into, named by the job; PRESS_BACKUP_BOUND_S, how long the
 jobs may take; PRESS_BACKUP_ASK_S, how long the backup box is asked; PRESS_KOPIA, the jobs' own
-kopia-mesh. One that is missing or malformed is a refusal: exit 2, nothing touched.
+kopia-mesh. And for the reboots: PRESS_REBOOT_BOUND_S, how long a box may take to come back
+from its send, and PRESS_REBOOT_POLL_S, how often it is asked meanwhile — the old press's 20
+minutes and 15 s (update-press.py, WAVE_MAX_S, WAVE_POLL_S); the roster hands each box its
+`lane` and its `reboot`, and `stage.ask_s`, how long one ask may take, `stage.tries`, part 2's
+failed try. One that is missing or malformed is a refusal: exit 2, nothing touched.
 """
 import datetime
 import json
@@ -115,6 +153,7 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import boxes  # noqa: E402 — what the press asks a box, what it sends one, and what it takes from it
 import feed  # noqa: E402 — the press's lock, part 3's check, and the entry on the hub's feed
 import prepare  # noqa: E402 — what the parts do alike: the record, a stop, the prune
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
@@ -125,8 +164,18 @@ TAG = "[press-live]"
 USAGE = "usage: press-live --roster FILE [--start-back]"
 STOP = "stop"
 BACKUP = "backup"
-# The stations this file has code for, by their names in walk.py's list of part 3.
+# A box's station in walk.py's list of part 3: `reboot-<box>`.
+REBOOT = "reboot-"
+# The stations this file has code for by their names, beside the reboots of the boxes before
+# the press's own (`has_code`).
 STATIONS = (STOP, BACKUP)
+# How often a box is asked before its reboot, a poll apart, before it is given up: a blip of
+# the mesh — a box that is up answers its lane's lingering user in a second — two minutes on
+# msa2's 15 s.
+BEFORE_TRIES = 8
+# What a box's answer is kept of, before its reboot and after it, in the record.
+BEFORE_KEYS = ("boot_id", "booted", "profile", "pool")
+AFTER_KEYS = ("boot_id", "booted", "pool")
 # How a run ends that walked all that is built, or met a bad station — and the part's product.
 NOT_LIVE = "not live"
 LIVE = feed.PRODUCT[PART]
@@ -185,7 +234,7 @@ def handed(environ=None):
                       % env.get("PRESS_KEEP_UP", ""))
     bounds = {}
     for key in ("PRESS_STOP_BOUND_S", "PRESS_START_BOUND_S", "PRESS_BACKUP_BOUND_S",
-                "PRESS_BACKUP_ASK_S"):
+                "PRESS_BACKUP_ASK_S", "PRESS_REBOOT_BOUND_S"):
         if not SECONDS_RE.match(env.get(key, "")):
             raise Refusal("%s is not a whole number of seconds: %r" % (key, env.get(key, "")))
         bounds[key] = int(env[key])
@@ -210,12 +259,16 @@ def handed(environ=None):
     if not SPACING_RE.match(env.get("PRESS_BACKUP_SPACING_S", "")):
         raise Refusal("PRESS_BACKUP_SPACING_S is not a number of seconds: %r"
                       % env.get("PRESS_BACKUP_SPACING_S", ""))
+    poll = env.get("PRESS_REBOOT_POLL_S", "")
+    if not SPACING_RE.match(poll) or float(poll) <= 0:
+        raise Refusal("PRESS_REBOOT_POLL_S is not a number of seconds above 0: %r" % poll)
     return {"unit": unit, "progress": progress, "keep_up": keep, "mine": mine,
             "stop_s": bounds["PRESS_STOP_BOUND_S"], "start_s": bounds["PRESS_START_BOUND_S"],
             "first": first, "rest": rest, "left": left, "job_unit": fmt,
             "stamps": env["PRESS_BACKUP_STAMPS"], "kopia": env["PRESS_KOPIA"],
             "spacing_s": float(env["PRESS_BACKUP_SPACING_S"]),
-            "bound_s": bounds["PRESS_BACKUP_BOUND_S"], "ask_s": bounds["PRESS_BACKUP_ASK_S"]}
+            "bound_s": bounds["PRESS_BACKUP_BOUND_S"], "ask_s": bounds["PRESS_BACKUP_ASK_S"],
+            "reboot_s": bounds["PRESS_REBOOT_BOUND_S"], "reboot_poll_s": float(poll)}
 
 
 def own_unit():
@@ -230,20 +283,109 @@ def own_unit():
     return None
 
 
+def own_index(acts):
+    """Where the reboot of the press's own box stands in a walk of part 3 — the one station
+    that takes the hub with it (walk.py, `blind`) — or None in a walk without one."""
+    own = [i for i, act in enumerate(acts) if act.get("blind")]
+    return own[0] if own else None
+
+
+def has_code(acts, i):
+    """Whether this file has code for the station at `i` of a walk of part 3: the stop, the
+    snapshots, and the reboot of each box before the press's own."""
+    act, own = acts[i], own_index(acts)
+    if act["id"] in STATIONS:
+        return True
+    return (act["id"].startswith(REBOOT) and bool(act.get("box")) and not act.get("blind")
+            and own is not None and i < own)
+
+
 def walked(acts, built):
     """The stations a run walks: walk.py's list of part 3, from its first up to `built` — all
-    of it where `built` is None — or ValueError, where this file has no code for one of them
-    or `built` is no station of the list (the header, HOW FAR A RUN WALKS)."""
+    of it where `built` is None, every station before the press's own box's reboot where it is
+    feed.py's BEFORE_OWN — or ValueError, where this file has no code for one of them or
+    `built` is no station of the list (the header, HOW FAR A RUN WALKS)."""
     ids = [act["id"] for act in acts]
-    if built is not None and built not in ids:
+    if built == feed.BEFORE_OWN:
+        own = own_index(acts)
+        if own is None:
+            raise ValueError("feed.py says part 3 is built as far as the boxes before its own, "
+                             "and its walk has no box of its own: %s" % ", ".join(ids))
+        upto = ids[:own]
+    elif built is not None and built not in ids:
         raise ValueError("feed.py says part 3 is built as far as %r, which its walk does not "
                          "have: %s" % (built, ", ".join(ids)))
-    upto = ids if built is None else ids[:ids.index(built) + 1]
-    missing = [sid for sid in upto if sid not in STATIONS]
+    else:
+        upto = ids if built is None else ids[:ids.index(built) + 1]
+    missing = [sid for i, sid in enumerate(upto) if not has_code(acts, i)]
     if missing:
         raise ValueError("part 3 would walk %s, and this program has no code for %s"
                          % (", ".join(upto), ", ".join(missing)))
     return upto
+
+
+def to_reboot(roster, upto):
+    """The roster's boxes a run walking `upto` reboots, in its order, or ValueError where the
+    roster hands one of them no `reboot` command to send it."""
+    lanes = {box["name"]: box for box in roster["boxes"]}
+    out = []
+    for sid in upto:
+        if not sid.startswith(REBOOT):
+            continue
+        box = lanes.get(sid[len(REBOOT):])
+        if box is None or not box.get("reboot"):
+            raise ValueError("part 3 would reboot %s, and the roster hands no `reboot` command to "
+                             "send it" % sid[len(REBOOT):])
+        out.append(box)
+    return out
+
+
+def before_own(roster):
+    """The roster's boxes before the press's own, in its order."""
+    names = [box["name"] for box in roster["boxes"]]
+    own = [i for i, box in enumerate(roster["boxes"]) if box.get("own_store")]
+    return list(roster["boxes"][:own[0]]) if own and names else []
+
+
+def as_far_as(sid):
+    """A station a run ends at, in a sentence: `its backup`, `kopia's reboot`."""
+    return "%s's reboot" % sid[len(REBOOT):] if sid.startswith(REBOOT) else "its %s" % sid
+
+
+def span(seconds):
+    """A bound in a few words: whole minutes as minutes, the rest in seconds."""
+    return ("%d min" % (seconds // 60) if seconds >= 60 and seconds % 60 == 0
+            else "%d s" % seconds)
+
+
+def staged_systems(state, update, to_boot):
+    """{box: (commit, system)} — what the run of part 2 that staged `update` holds each of the
+    roster's boxes `to_boot` to, from its record, as part 2's lift reads it (stage.py,
+    `expected`) — or prepare.Unread, where the record cannot be read or names no commit and
+    system for one."""
+    by = update.get("by") if isinstance(update, dict) else None
+    if not (isinstance(by, str) and feed.RUN_RE.match(by)):
+        raise prepare.Unread("the staged update names no run of part 2 that staged it: %r" % (by,))
+    path = os.path.join(feed.runs_path(state, 2), by, "record.json")
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+        repos, boxes_ = rec["repos"], rec["boxes"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise prepare.Unread("the record of run %s of part 2, which staged the update, was not "
+                             "read: %s" % (by, clip(e, 160)))
+    found = {}
+    for box in to_boot:
+        name = box["name"]
+        entry = boxes_.get(name) if isinstance(boxes_, dict) else None
+        commit = ((repos.get(box["repo"]) or {}).get("commit")
+                  if isinstance(repos, dict) and isinstance(repos.get(box["repo"]), dict) else None)
+        system = entry.get("system") if isinstance(entry, dict) else None
+        if not (isinstance(commit, str) and commit and isinstance(system, str) and system):
+            raise prepare.Unread("the record of run %s of part 2 names no commit and system for %s"
+                                 % (by, name))
+        found[name] = (commit, system)
+    return found
 
 
 def short(unit):
@@ -800,9 +942,115 @@ def carried(state, staged):
             "prepared": prepared if isinstance(prepared, str) else None}
 
 
+# ---------------------------------------------------------------- the reboots
+
+def kept(said, keys):
+    return {key: said.get(key) for key in keys} if isinstance(said, dict) else None
+
+
+def reboot_box(rec, conf, moved, box, update):
+    """A box's station, `reboot-<box>` (the header, THE REBOOTS): the problems, each in the
+    record's words — none when the box is back on the system it was to boot. `update` is
+    (commit, system), what part 2 staged on it, or None with nothing staged."""
+    name = box["name"]
+    sid = REBOOT + name
+    one = {"asked": None, "exit": None, "said": None, "taken": None, "before": None, "want": None,
+           "away": None, "back": None, "took_s": None, "after": None, "ok": None, "reason": None}
+    rec["reboots"][name] = one
+    moved(walk.begin(rec["walk"], sid, time.time(), doing="asking it before its reboot"))
+
+    def bad(brief, reason):
+        one.update(ok=False, reason=reason)
+        moved(walk.fail(rec["walk"], sid, time.time(), brief))
+        return ["%s: %s" % (name, reason)]
+
+    # Before: its boot id, its next boot and its pool.
+    said, unread = None, None
+    for attempt in range(BEFORE_TRIES):
+        try:
+            said = boxes.ask(box, conf["lane_ask_s"])
+            break
+        except boxes.Unread as e:
+            unread = str(e)
+            if attempt + 1 < BEFORE_TRIES:
+                time.sleep(conf["reboot_poll_s"])
+    if said is None:
+        return bad("unread — not rebooted", "it was not read before its reboot, asked %d times: "
+                   "%s — it was not rebooted" % (BEFORE_TRIES, unread))
+    one["before"] = kept(said, BEFORE_KEYS)
+    how, brief, words, want = boxes.ready(said, update, conf["tries"])
+    if how != boxes.READY:
+        return bad(brief, "%s — it was not rebooted" % words)
+    one["want"] = want
+
+    # The reboot. The record says it was sent before it is — so that the stop step of a run
+    # killed here waits for the box (the header, THE START-BACK) — and then how the send ended.
+    one["asked"] = iso(now())
+    moved(walk.count(rec["walk"], sid, None, doing="safe stop and reboot"))
+    t0 = time.monotonic()
+    code, said_words = boxes.send(box, conf["lane_ask_s"])
+    one.update(exit=code, said=said_words or None, taken=boxes.taken(code))
+    if one["taken"] is False:
+        return bad("reboot refused", "its lane refused the reboot, exit %d%s"
+                   % (code, ": %s" % said_words if said_words else ""))
+    moved(rec["walk"])
+
+    # The wait: asked a poll apart until it answers from a new boot, up to the bound from the send.
+    deadline = t0 + conf["reboot_s"]
+    last = ("away", "it was not asked yet")
+    while True:
+        try:
+            heard = boxes.ask(box, conf["lane_ask_s"])
+        except boxes.Unread as e:
+            heard, last = None, ("away", str(e))
+            if one["away"] is None:
+                one["away"] = iso(now())
+                moved(walk.count(rec["walk"], sid, None, doing="away — waiting for its boot"))
+        if heard is not None:
+            how, brief, words = boxes.back(heard, one["before"], want)
+            last = (brief if how == boxes.WAITING else how, words)
+            if how == boxes.BACK:
+                one.update(back=iso(now()), took_s=int(round(time.monotonic() - t0)),
+                           after=kept(heard, AFTER_KEYS), ok=True)
+                moved(walk.end(rec["walk"], sid, time.time(), did="back in %d s" % one["took_s"]))
+                say("%s: back in %d s — %s" % (name, one["took_s"], words))
+                return []
+            if how == boxes.FAILED:
+                one["after"] = kept(heard, AFTER_KEYS)
+                return bad(brief, words)
+            if how != boxes.WAITING or brief != "not down yet":
+                # From a new boot, and not there yet: what it said is kept as it comes.
+                one["after"] = kept(heard, AFTER_KEYS)
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(max(0.0, min(conf["reboot_poll_s"], deadline - time.monotonic())))
+    bound = span(conf["reboot_s"])
+    kind, words = last
+    if kind == "away":
+        return bad("not back in %s" % bound, "it did not answer from a new boot within %s of its "
+                   "reboot: %s" % (bound, words))
+    if kind == "not down yet":
+        return bad("never went down", "it still answered from its boot of before %s after its "
+                   "reboot was sent" % bound)
+    if kind == "pool not there yet":
+        return bad("pool not there", "%s, %s after its reboot was sent" % (words, bound))
+    return bad("unread on the box", "%s, %s after its reboot was sent" % (words, bound))
+
+
+def reboots_sentence(rec):
+    """What the reboots did, for the run's sentence: `nas back in 52 s, kopia back in 70 s`."""
+    parts = []
+    for name, one in (rec.get("reboots") or {}).items():
+        if one.get("ok"):
+            parts.append("%s back in %d s" % (name, one.get("took_s") or 0))
+        else:
+            parts.append("%s: %s" % (name, one.get("reason") or "not back"))
+    return ", ".join(parts)
+
+
 # ---------------------------------------------------------------- a run
 
-def run(roster, state, lock_fd, stands, conf, upto):
+def run(roster, state, lock_fd, stands, conf, upto, rebooting):
     runs_dir = feed.runs_path(state, PART)
     os.makedirs(runs_dir, exist_ok=True)
     # A run is named by the second it started in, as the other parts' are.
@@ -832,6 +1080,8 @@ def run(roster, state, lock_fd, stands, conf, upto):
                    "spacing_s": conf["spacing_s"], "bound_s": conf["bound_s"],
                    "left": list(conf["left"]), "jobs": None, "after": None, "ok": None,
                    "reason": None},
+        # Each box the run reboots, by name, once its station has begun (`reboot_box`).
+        "reboots": {},
         # What the unit's stop step started again, once it has (`start_back`).
         "start_back": None,
         "detail": ("the update run %s prepared, staged on every box" % update["run"] if update
@@ -851,13 +1101,31 @@ def run(roster, state, lock_fd, stands, conf, upto):
         say("run %s: started — %s; it walks %s, kept in %s"
             % (run_id, rec["detail"], ", ".join(upto), run_dir))
         snapshots = BACKUP in upto
+        # With an update staged, the system each box is to boot comes from the run of part 2
+        # that staged it — read before anything stops: one it does not name ends the run here.
+        unknown, want = [], {}
+        if rebooting and update is not None:
+            try:
+                want = staged_systems(state, update, rebooting)
+            except prepare.Unread as e:
+                unknown = [str(e)]
         # The backup box first, where the snapshots are walked: with no answer nothing stops.
-        silent = ask_box(rec, conf, moved) if snapshots else []
-        stop_why = [] if silent else stop_services(rec, conf, moved, child)
+        silent = ask_box(rec, conf, moved) if snapshots and not unknown else []
+        stop_why = [] if (unknown or silent) else stop_services(rec, conf, moved, child)
         snap_why = (take_snapshots(rec, conf, moved, child)
-                    if snapshots and not (silent or stop_why) else [])
+                    if snapshots and not (unknown or silent or stop_why) else [])
+        boot_why = []
+        if not (unknown or silent or stop_why or snap_why):
+            for box in rebooting:
+                boot_why = reboot_box(rec, conf, moved, box, want.get(box["name"]))
+                if boot_why:
+                    break
         rec["outcome"] = NOT_LIVE
-        if silent:
+        if unknown:
+            rec["why"] = ["the staged update: %s — nothing was stopped" % line for line in unknown]
+            rec["detail"] += (" — the staged update: %s; nothing was stopped, and nothing is "
+                              "started again" % " · ".join(unknown))
+        elif silent:
             rec["why"] = ["the backup box: %s — nothing was stopped" % line for line in silent]
             rec["detail"] += (" — the backup box %s; nothing was stopped, and nothing is started "
                               "again" % " · ".join(silent))
@@ -871,14 +1139,24 @@ def run(roster, state, lock_fd, stands, conf, upto):
                               "unit's stop step starts the services again once no snapshot runs"
                               % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]),
                                  " · ".join(snap_why)))
+        elif boot_why:
+            rec["why"] = ["the reboots: %s" % line for line in boot_why]
+            rec["detail"] += (" — the services stopped: %s; the snapshots: %s; the reboots: %s; "
+                              "its unit's stop step starts the services again once every box it "
+                              "sent a reboot is back"
+                              % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]),
+                                 snapshots_sentence(rec["backup"], conf["left"]),
+                                 reboots_sentence(rec)))
         else:
-            rec["why"] = ["part 3 is built as far as its %s, and a run ends there: its unit's "
-                          "stop step starts the services again" % upto[-1]]
-            rec["detail"] += (" — the services stopped: %s%s; part 3 is built as far as its %s, "
+            rec["why"] = ["part 3 is built as far as %s, and a run ends there: its unit's stop "
+                          "step starts the services again" % as_far_as(upto[-1])]
+            rec["detail"] += (" — the services stopped: %s%s%s; part 3 is built as far as %s, "
                               "and its unit's stop step starts them again"
                               % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]),
                                  "; the snapshots: %s" % snapshots_sentence(rec["backup"], conf["left"])
-                                 if snapshots else "", upto[-1]))
+                                 if snapshots else "",
+                                 "; the reboots: %s" % reboots_sentence(rec) if rebooting else "",
+                                 as_far_as(upto[-1])))
     except prepare.Stopped as e:
         prepare.end_child(child)
         end_clients(child)
@@ -968,7 +1246,63 @@ def stop_ran_since(unit, began):
     return int(said[1:]) >= int(when)
 
 
-def start_back(state, conf, environ=None):
+def asked_boxes(rec, roster):
+    """The boxes a run sent a reboot that was not refused, each with what it said before it and
+    when it was sent: [(box, before, sent)]. With no record to read, what the run asked of the
+    boxes is not known: every box the roster has before the press's own, held to an answer at
+    all (the header, THE START-BACK). A box the roster no longer has is asked as one that does
+    not answer."""
+    if rec is None:
+        return [(box, None, None) for box in before_own(roster)]
+    lanes = {box["name"]: box for box in roster["boxes"]}
+    out = []
+    for name, one in (rec.get("reboots") or {}).items():
+        if not isinstance(one, dict) or not one.get("asked") or one.get("taken") is False:
+            continue
+        box = lanes.get(name) or {"name": name, "lane": ["/nonexistent/no-lane-in-the-roster"]}
+        before = one.get("before") if isinstance(one.get("before"), dict) else None
+        out.append((box, before or {}, one.get("asked")))
+    return out
+
+
+def wait_for_boxes(asked, conf):
+    """Wait while a box the run sent a reboot is not up (the header, THE START-BACK): up to the
+    reboots' bound from when each was sent its reboot, or one asking where that has passed.
+    (the seconds waited, {box: why it is not up} — {} when every one is). A box that still
+    answers from its boot of before at the end never went down, and is up."""
+    t0, wall0 = time.monotonic(), time.time()
+    until = {}
+    for box, _before, sent in asked:
+        try:
+            at = datetime.datetime.strptime(sent, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc).timestamp()
+        except (TypeError, ValueError):
+            at = wall0
+        until[box["name"]] = t0 + max(0.0, at + conf["reboot_s"] - wall0)
+    waiting = {box["name"]: (box, before) for box, before, _sent in asked}
+    last = {}
+    while True:
+        for name, (box, before) in list(waiting.items()):
+            try:
+                heard = boxes.ask(box, conf["lane_ask_s"])
+            except boxes.Unread as e:
+                last[name] = ("away", "it does not answer: %s" % e)
+                continue
+            ok, words = boxes.up(heard, before)
+            if ok:
+                waiting.pop(name)
+                last.pop(name, None)
+                continue
+            old = bool(before) and heard.get("boot_id") == before.get("boot_id")
+            last[name] = ("old" if old else "not up", words)
+        if not waiting or all(time.monotonic() >= until[name] for name in waiting):
+            break
+        time.sleep(conf["reboot_poll_s"])
+    away = {name: words for name, (kind, words) in last.items() if name in waiting and kind != "old"}
+    return int(round(time.monotonic() - t0)), away
+
+
+def start_back(state, conf, roster, environ=None):
     """The unit's stop step (the header, THE START-BACK): 0 when every unit the newest run's
     stop set out to stop is active again, or there was nothing to start; 1 otherwise."""
     env = os.environ if environ is None else environ
@@ -1075,6 +1409,23 @@ def start_back(state, conf, environ=None):
         return keep({"at": iso(now()), "asked": None, "back": None, "not_back": None, "how": how,
                      "waited_s": waited, "snapshots_waited_s": snaps_waited,
                      "snapshots_running": running, "reason": snag}, 1)
+    # No service starts against a box the run sent a reboot that is not back (D1 of #55).
+    sent = asked_boxes(rec, roster) if targets else []
+    boxes_waited, away = wait_for_boxes(sent, conf) if sent else (0, {})
+    if away:
+        snag = "%s not back %d s on — msa2's services stay dark while %s" % (
+            ", ".join(sorted(away)), boxes_waited,
+            "; ".join("%s: %s" % (name, clip(words, 160)) for name, words in sorted(away.items())))
+        say("start-back: run %s — %s; nothing is started, and a hand starts what the stop stopped "
+            "once %s back (journalctl -u %s)"
+            % (run_id, snag, "it is" if len(away) == 1 else "they are", conf["unit"]))
+        if rec is not None:
+            rec["detail"] = (rec.get("detail") or "") + " · not started again: %s not back" % (
+                ", ".join(sorted(away)))
+        return keep({"at": iso(now()), "asked": None, "back": None, "not_back": None, "how": how,
+                     "waited_s": waited, "snapshots_waited_s": snaps_waited,
+                     "snapshots_running": [], "boxes_waited_s": boxes_waited,
+                     "boxes_away": sorted(away), "reason": snag}, 1)
     said = None
     if targets:
         code, said = systemctl("start", "--", *targets, timeout=conf["start_s"])
@@ -1086,7 +1437,8 @@ def start_back(state, conf, environ=None):
     not_back = [u for u in targets if u not in back]
     took = int(round(time.monotonic() - t0))
     done = {"at": iso(now()), "took_s": took, "waited_s": waited, "snapshots_waited_s": snaps_waited,
-            "snapshots_running": [], "asked": len(targets),
+            "snapshots_running": [], "boxes_waited_s": boxes_waited, "boxes_away": [],
+            "asked": len(targets),
             "back": len(back), "not_back": not_back if states is not None else None,
             "said": clip(said, 300) if said else None, "how": how,
             "reason": None if states is not None else "the units' states were not read"}
@@ -1117,11 +1469,15 @@ def main(argv):
         return 2
     state = roster["state_dir"]
     os.makedirs(state, exist_ok=True)
+    # One ask of a box through its lane, and part 2's failed try: the roster's, as part 2 has them.
+    conf.update(lane_ask_s=roster["stage"]["ask_s"], tries=roster["stage"]["tries"])
     if back:
-        # The stop step reads nothing it does not need: not the walk, not the roster's boxes.
-        return start_back(state, conf)
+        # The stop step reads nothing it does not need: not the walk — the roster's boxes only,
+        # for the lanes of those the run sent a reboot.
+        return start_back(state, conf, roster)
     try:
         upto = walked(walk.stations(PART, roster["boxes"]), feed.LIVE_BUILT)
+        rebooting = to_reboot(roster, upto)
     except ValueError as e:
         print("%s refused: %s — nothing touched\n%s" % (TAG, e, USAGE), file=sys.stderr)
         return 2
@@ -1141,7 +1497,7 @@ def main(argv):
         say("refused: %s — this start did nothing" % why)
         return 0
     try:
-        return run(roster, state, lock_fd, stands, conf, upto)
+        return run(roster, state, lock_fd, stands, conf, upto, rebooting)
     finally:
         # Last, and however the run ended: the entry says again what would start. A run that
         # was killed never gets here; its unit's stop step writes the entry in its place.

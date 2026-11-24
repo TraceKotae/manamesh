@@ -2744,3 +2744,73 @@ before its stop is the backup box's (the amendment above).
   there too, its three nights to be sized again for a press on Monday and Friday.
 
 Nothing is built, and no box was touched.
+
+## Amendment (2026-11-24): part 3 reboots nas and kopia through their safe stop — and msa2's services stay dark while a box it rebooted is not back ([[pi-consolidation]] #55)
+
+Shown #55 with seven calls and a recommendation each, Daniel answered *"D0 55 alone as
+recommended"*, *"D1 B as recommended. Services on msa2 stay dark if nas is down."*, *"D2 20m is
+ok"*, *"D3 as recommended"*, *"D4 ok"*, *"D5 B - no downtime concerns"*, *"D6 A"*, then *"go"*.
+
+- **#55 alone, in two landings** (D0): the change, then the records with the proof.
+- **msa2's services stay dark while a box part 3 rebooted is not back** (D1, B; his words above).
+  The stop step that starts them again at every ending (the amendment of 2026-11-23, D3 of #53)
+  first waits for every box the run sent a reboot that was not refused, until it answers from a
+  new boot with its pool there where it had one — up to the reboots' bound from that box's send,
+  or one asking where it has passed — and starts nothing while one is not, failing its unit by
+  name so that `hosts_msa2` pages; a hand starts what the stop stopped once the box is back. A box
+  that still answers from its boot of before never went down, and is up. Put beside it: the
+  services started at every ending as before, which with nas away would start them against
+  storage that is not there; and nothing started after any reboot that went wrong, always a
+  hand, as the old press's `STOPPED in place` left it.
+- **20 minutes for a box to come back, asked every 15 s** (D2): the old press's numbers for its
+  nas and kopia reboots (`update-press.py`, `WAVE_MAX_S`, `WAVE_POLL_S`), against about a minute
+  dark for each in the hand round of 2026-11-21. Put beside it: twelve, the runbook's budget for
+  a watcher.
+- **A reboot that goes wrong ends the run `not live`, named; the hold is #57's** (D3,
+  [[press-holds-at-a-box]], as #52 laid out the part). Until #57 such a reboot pages nothing of
+  the press's own: the band, the record and the journal say it, Gatus's `hosts_<box>` pages a box
+  that stays away, and the stop step's failure pages one that is not back. Put beside it: the
+  hold written in #55, which pulls #57's work forward.
+- **The words** (D4, as offered): the wall's third row `part 3 is built as far as kopia's reboot,
+  so the wall does not start it`; under a box `safe stop and reboot`, `away — waiting for its
+  boot`, `back in <n> s`; and when it goes wrong `reboot refused`, `never went down`, `not back
+  in 20 min`, `booted another system`, `pool DEGRADED`.
+- **Its proof is two runs on the live estate** (D5, B; *"no downtime concerns"*): one whole, to
+  kopia's reboot, and one killed while nas is away, its stop step seen waiting for nas before it
+  starts anything. The station's sad paths are fired in the suite alone; a box that comes back on
+  another system, fired live by pointing its loader at an older generation by hand, is #57's. Put
+  beside it: one run, the agent's first offer; and the suites alone.
+- **[[reboot-trigger-safe-stop]] closes with #55** (D6, A), its Done means narrowed from "every
+  scripted reboot on the estate" — only the three flake hosts have a safe stop — to every reboot
+  the press sends a flake host going through it, held at eval. msa2's own reboot is #56's, which
+  goes through its safe stop by that task's own words; the reboots of nixci, wallbee, forgebee
+  and probepi are their repos', each its own way down (nixci's one try, forgebee's own unit at
+  #58).
+
+What the build settled, the agent's:
+
+- **The lane's `reboot` is the box's own way down.** nas and kopia name
+  `manamesh-safe-reboot.service` as the lane's `rebootUnit` (estate-lib's `reboot-lane.nix`, the
+  seam nixci already used), so the word starts their prepared reboot without waiting — on those
+  two `sync` and the verb — and sudo allows the lane's user that start and no plain reboot.
+  `checks.safe-stop-invariants` refuses a flake host whose lane would reboot any other way, in
+  the shape it already held the estate's shutdown to: the class, not the two instances.
+- **A box is held to the system it is to boot**: with an update staged, the one msa2 built and
+  part 2 read as staged, from that run of part 2's record — read before anything stops, so a
+  record that names no system ends the run with nothing stopped; with nothing staged, its own
+  next boot, read through its lane right before its reboot. A box that cannot be read, would
+  boot another system, or whose pool is not ONLINE is not rebooted.
+- **The pool is held to what the box showed before its reboot**: the lane prints `pool=none` for
+  a box with no pool and for one whose pool `zpool` did not list, and cannot tell the two apart.
+- **Part 3 does not read a box's safe-stop receipt**: the lane has no word for it, and his rule at
+  #52 judges a boot by its system, its boot id and its pool. A hand reads it on the box.
+- **How far the part is built is a token that names no box**, `BEFORE_OWN` in `feed.py` — the
+  reboots of every box the roster has before msa2, whose stations are named after them — and the
+  row's words name the box from the roster's boxes, which the module hands every program that
+  answers for a part beside `through`: no file of the press spells a box (Context).
+- **The roster gives each box a `reboot` command beside its `lane`** — the same ssh saying
+  `reboot`, `null` for msa2, whose reboot is part 3's own — and becomes a `press-roster/v10`.
+- **The record stays a `press-live/v1`**, a `reboots` key added, as #54 added `backup`: a stop
+  step that reads a record from before the change starts the services as it did.
+
+Nothing else of the part is built: msa2's own reboot is #56, the hold at a box #57.
