@@ -249,3 +249,31 @@ Gatus pod's packets to them died at the fence, and one echo nixci sent from 36 t
 mesh was dropped by FORWARD's policy; msa2's doors watch reads 36 from wallbee. The network:
 `netbird/networks.tf`; the plugs: `control/lan/README.md`; the box: wallbee's README. Task:
 [[plugs-on-wallbee]].)*
+
+*(Amended 2026-11-24 #10 — **the boxes on 36 keep to the access point's 5 GHz radio, with NetworkManager's
+own fallback to 2.4 GHz and a way back.** Session #18 of [[ongoing-fixes]]. 36 is one network on both of
+the access point's radios, and a dual-band client picks between them by signal. On the evening of
+2026-11-24 forgebee sat on the 2.4 GHz radio for four hours and lost its internet paths a minute or two
+at a time, and the forge — whose mesh paths are all relayed (ADR-0068) — dropped off the mesh with each,
+while the boxes on 5 GHz kept theirs ([[forge-sidecar-mesh-drops]]). nixci, forgebee and wallbee now run
+estate-lib's `wifi.nix`: two profiles of 36 — 5 GHz alone, preferred, given up after two failed joins,
+and 2.4 GHz alone, below it, tried forever — so NetworkManager falls back by itself whenever no 5 GHz
+radio is in sight, and `wifi-5ghz`, every 15 minutes, brings a box it finds on 2.4 GHz back to 5 GHz
+when that radio is in sight; finding a box so twice in a row with no way back, it fails, and the box's
+host row turns red. **Daniel, 2026-11-24:** the box held to 5 GHz, of that, a cable to switch port 6 and
+band steering on the access point (*"1A"*); the same for wallbee and nixci, wallbee first (*"2 its the
+same fix, land it for wallbee and nixci also. Wallbee is the ideal canary for this so start there."*);
+then *"should the switch fail we require a fallback so the box doesnt strand without net"*, and of the
+three shapes the agent laid out — NetworkManager's fallback and a way back in estate-lib, the fallback
+alone, band steering instead — *"option 1 in full tonight."* Not taken, the agent's weighing: a lock
+alone, which strands a box whenever the 5 GHz radio is gone — at every restart of the access point, whose
+5 GHz radio waits out a radar check on its channel; the fallback alone, which the first such restart
+would undo, since NetworkManager never leaves a working connection for a better one; band steering, a
+nudge the controller gives every dual-band device and the repo would not hold; a cable, which wallbee's
+wall cannot take. Verified 2026-11-24: on simulated radios (estate-lib's `vmTests.wifi`), the 5 GHz
+radio's loss fallen back from within 20 s, its return not taken by NetworkManager for 60 s, and the way
+back; the same test without the 2.4 GHz profile left the box on no network for 420 s; on wallbee, its
+2.4 GHz profile brought up by hand and `wifi-5ghz` bringing it back in 10 s; on all three, the 5 GHz
+limit read from the running connection after one reconnect each, the forge dark for one probe during
+forgebee's. The module: estate-lib's README; the radios: `control/lan/README.md`. Task:
+[[wifi-5ghz-fallback]].)*

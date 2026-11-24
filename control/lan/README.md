@@ -144,6 +144,17 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 | GuestWiFi | 30 | WPA2, guest network |
 | TempM | 1 | the management Wi-Fi: on during the rework, then normally off — switched on from the admin port when the gear must be managed from elsewhere |
 
+The access point carries HouseWiFi on both its radios: 2.4 GHz as `00-00-5E-00-53-09` on
+channel 11, and 5 GHz as `00-00-5E-00-53-0A` on channel 100, which the radio must watch for radar
+before it may send (read from forgebee, 2026-11-24). A dual-band client picks between them by
+signal. On the evening of 2026-11-24 forgebee, on the 2.4 GHz radio at −68 dBm, lost its internet
+paths a minute or two at a time for four hours, while the boxes on 5 GHz kept theirs, and so did
+probepi on 31, 2.4 GHz alone, at −50 dBm ([[forge-sidecar-mesh-drops]]). So the estate's boxes on 36 —
+nixci, forgebee and wallbee — keep to the 5 GHz radio while it is there, fall back to the 2.4 GHz one
+by themselves while it is not, and are brought back within 15 minutes, a box left on 2.4 GHz with no
+way back red on its host row: estate-lib's `wifi.nix` ([[wifi-5ghz-fallback]]). Their signals on
+5 GHz that night: nixci −38 dBm, wallbee −68, forgebee −76.
+
 ## The power plugs
 
 Two Shelly Plug M Gen3 (`S3PL-30110EU`, firmware 2.1.0 since 2026-10-16) sit between the wall
