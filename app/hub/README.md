@@ -2065,11 +2065,42 @@ ways: a run that lands between two looks, and a board that never moves.
 task in Todoist and press the update; this board lives in git and changes by merge
 request. A tap opens a task, never edits one.
 
+**What can start comes first** (Daniel, [[board-shows-what-can-start]]: *"ready means - work on
+this can start now"*). A row waits while it, or a goal above it, has an open `blocked-by` or is
+`status: blocked`; a blocker that has closed is satisfied. Only a goal passes its wait down — a
+task's parent that is a task is the work it is part of, and `element-web-outsiders`, blocked by its
+own child, would otherwise make that child wait on itself. The collector works this out and puts it
+on every row of the payload (`waits`: what it waits on, and the goal it waits through), and the page
+orders and dims by that alone:
+
+* in every list — a bucket, an arc's tasks, a task's children — what can start comes first and
+  what waits after it, each part in the tool's order; nesting is untouched;
+* a waiting row sinks and dims — its name in `--dim`, the rest at half weight — and says beside it
+  what it waits on: `waits on house-resolver`, or `waits on pi-consolidation · through
+  press-refinements` for a task whose goal waits;
+* the arcs come in three groups, each under a legend: can start now; once its precondition holds,
+  since a session's `precondition:` is prose that nothing can read and may hold already; and waits
+  on other work, dimmed, each naming what it waits on. `next up` names the first arc that can
+  start now;
+* the band counts the **tasks** that can start and the tasks that wait — a goal and a watch are
+  rows, not work that starts. The `blocked` count, which counted goals and missed every task
+  that waits through its goal, is gone, and so are `front` and `next`, which the buckets' own
+  legends count (Daniel).
+
+The README's board keeps the tool's order (`tools/tasks.sh list`), so the page's order is its own,
+and the agreement check, which holds the collector's text board to the tool's, never reads `waits`.
+A feed from before the field — read in the minutes between a landing and the collector's first run
+on the new code — says nothing about what waits, which is not "nothing waits": the page then draws
+the board it drew before and the band's two counts read `–`. `check.py --scenario board` holds the
+drawn page against the payload in every pass — every waiting row dimmed and named and no other, the
+order inside every list, the three groups, the band, `next up` — on a scene of the check's own
+(`boardwaits`) whatever the queue holds that day, and on the old feed (`boardv1`).
+
 It adds **no device**. A goal's sessions are an ordered walk, so they draw as the
 **pipe** — the same `.cistage` + `.node` + `.rlink` object the press ladder and the CI
-lanes use, reused verbatim. A priority bucket is *not* a walk (alphabetical inside the
-bucket, no order between rows), so it draws as plain rows with **no rail at all**. One
-idiom, two meanings, and the difference between "a sequence" and "a list" is legible
+lanes use, reused verbatim. A priority bucket is *not* a walk (what can start first inside the
+bucket, then what waits, with no order between rows), so it draws as plain rows with **no rail at
+all**. One idiom, two meanings, and the difference between "a sequence" and "a list" is legible
 without a legend. What it does add is a **reader**: a document, which this panel has
 never had, and the one place on the wall where prose is the point.
 
@@ -2085,8 +2116,9 @@ Five things the page will not do, each of them a law it would otherwise break:
   one reached), never filled from the left, so a hole in the middle stays a visible
   hole. Forced red once with a prefix fill: it drew a green link into a session nobody
   had started.
-* **`blocked by …` is `--dim`, never `--warn`.** Hue is severity; a blocked task is a
-  fact about the schedule, not a fault.
+* **What waits dims; it never takes a hue.** `waits on …` is `--dim`, never `--warn`: hue is
+  severity, and a waiting task is a fact about the schedule, not a fault. `check.py` reads the
+  computed colours back, since a dropped rule keeps the class and loses the look.
 * **A goal with no sessions draws no track.** *Intent before decomposition* is a
   legitimate state and the absence is the fact; an empty rail would read as stations
   that failed to load.

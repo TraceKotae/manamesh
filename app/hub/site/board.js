@@ -123,6 +123,41 @@ const TASK_ST = { active: "run", blocked: "wait", dropped: "skip", done: "ok" };
 const settled = (st) => st === "done" || st === "dropped";
 const reached = (st) => st !== "planned";
 
+// ---------------------------------------------------------------- what can start
+//
+// ⭐ WHAT CAN START COMES FIRST (Daniel, [[board-shows-what-can-start]]'s Briefing): "ready means
+// — work on this can start now". The collector says what every row waits on (`waits`,
+// board_stats.py: its own open blockers or `status: blocked`, else a goal above it that waits,
+// named as `via`), and the page orders and dims by that alone — it decides nothing itself.
+// Inside every list what can start comes first and what waits sinks below it, each in the
+// tool's own order, and every waiting row says what it waits on. No hue: waiting is a fact
+// about the schedule, not a fault.
+//
+// ⚠ A payload from before the field — read in the minutes between a landing and the
+// collector's first run on the new code — says nothing about what waits, and that is not
+// "nothing waits". The page then draws the board it drew before, the tool's order and the
+// `blocked by` line, and the band's ready and waiting read "–".
+const knows = () => Boolean(snap?.counts && "waiting" in snap.counts);
+const readyFirst = (ns) => (knows()
+  ? [...ns.filter((n) => !n.waits), ...ns.filter((n) => n.waits)] : ns);
+
+// An arc's place: 0 can start now; 1 can start once its next session's precondition holds —
+// prose, which nothing can read, so it may still have to wait; 2 waits on other work. A
+// running session's precondition has held.
+function tierOf(g) {
+  if (g.waits) return 2;
+  const n = g.walk?.next;
+  return n && n.status !== "running" && n.precondition ? 1 : 0;
+}
+const TIER_LABEL = [null, "once its precondition holds", "waits on other work"];
+const byTier = (gs) => (knows() ? [0, 1, 2].flatMap((k) => gs.filter((g) => tierOf(g) === k)) : gs);
+
+// What a waiting row says beside it: what it waits on, and the goal it waits through.
+function waitLine(w) {
+  const on = w.on.length ? `waits on ${w.on.join(", ")}` : "waits — blocked";
+  return w.via ? `${on} · through ${w.via}` : on;
+}
+
 // ---------------------------------------------------------------- the arcs
 
 function arcTrack(sessions) {
@@ -146,7 +181,8 @@ function arcTrack(sessions) {
 
 function arcBlock(goal, depth) {
   const box = document.createElement("section");
-  box.className = `barc${depth ? " epic" : ""}`;
+  const waits = knows() && goal.waits;
+  box.className = `barc${depth ? " epic" : ""}${waits ? " waits" : ""}`;
 
   const head = document.createElement("div");
   head.className = "archead";
@@ -155,6 +191,12 @@ function arcBlock(goal, depth) {
     + `<span class="arcwhat">${esc(goal.desc)}</span>`
     + `<span class="arcmeta">${esc(goal.area)}</span>`;
   box.appendChild(head);
+  if (waits) {
+    const line = document.createElement("div");
+    line.className = "arcwait";
+    line.textContent = waitLine(goal.waits);
+    box.appendChild(line);
+  }
 
   const w = goal.walk;
   if (w.total === 0) {
@@ -174,7 +216,9 @@ function arcBlock(goal, depth) {
       bits.push(`${n.status === "running" ? "running" : "next"} `
               + `<b>#${n.n} ${esc(n.title)}</b>`);
       if (n.kind) bits.push(esc(n.kind));
-      if (n.precondition) bits.push(`waiting on ${esc(n.precondition)}`);
+      // "waiting on" is a hard wait's word now; a precondition is prose that may already hold.
+      if (!knows() && n.precondition) bits.push(`waiting on ${esc(n.precondition)}`);
+      else if (n.precondition && n.status !== "running") bits.push(`once ${esc(n.precondition)}`);
     } else {
       bits.push("every session settled");
     }
@@ -185,7 +229,7 @@ function arcBlock(goal, depth) {
   if (goal.children.length) {
     const kids = document.createElement("div");
     kids.className = "arckids";
-    for (const c of goal.children) {
+    for (const c of readyFirst(goal.children)) {
       // A child carrying `walk` is an EPIC — a goal nested under a goal. It keeps a
       // goal's whole shape, track included, one indent in.
       kids.appendChild(c.walk ? arcBlock(c, depth + 1) : qrow(c, 0));
@@ -199,7 +243,8 @@ function arcBlock(goal, depth) {
 
 function qrow(t, depth) {
   const row = document.createElement("a");
-  row.className = `qrow d${Math.min(depth, 3)}`;
+  const waits = knows() && t.waits;
+  row.className = `qrow d${Math.min(depth, 3)}${waits ? " waits" : ""}`;
   row.href = `#${t.slug}`;
 
   const head = document.createElement("div");
@@ -223,17 +268,20 @@ function qrow(t, depth) {
   desc.textContent = t.desc;
   row.appendChild(desc);
 
-  if (t.blocked_by.length) {
+  // --dim, never --warn: hue is severity only, and waiting is a FACT, not a fault. A blocker
+  // that has closed is satisfied, so the line names only what is still open.
+  const line = waits ? waitLine(t.waits)
+    : !knows() && t.blocked_by.length ? `blocked by ${t.blocked_by.join(", ")}` : null;
+  if (line) {
     const b = document.createElement("div");
     b.className = "qblock";
-    // --dim, never --warn: hue is severity only, and blocked is a FACT, not a fault.
-    b.textContent = `blocked by ${t.blocked_by.join(", ")}`;
+    b.textContent = line;
     row.appendChild(b);
   }
 
   const out = document.createDocumentFragment();
   out.appendChild(row);
-  for (const c of t.children) out.appendChild(qrow(c, depth + 1));
+  for (const c of readyFirst(t.children)) out.appendChild(qrow(c, depth + 1));
   return out;
 }
 
@@ -247,7 +295,7 @@ function fillList(id, rows) {
     el.appendChild(none);
     return;
   }
-  for (const t of rows) el.appendChild(qrow(t, 0));
+  for (const t of readyFirst(rows)) el.appendChild(qrow(t, 0));
 }
 
 // ---------------------------------------------------------------- the board render
@@ -284,11 +332,13 @@ function renderBoard() {
   $("srcline").textContent = parts.length ? parts.join(" · ") : "source unread";
   $("srcline").classList.toggle("bad", Boolean(src.error));
 
-  for (const [id, v] of [["n-tasks", c?.tasks], ["n-arcs", c?.goals],
-                         ["n-front", c?.front], ["n-next", c?.next],
-                         ["n-blocked", c?.blocked], ["n-closed", c?.closed]]) {
+  // Ready and waiting count TASKS (Daniel): a goal and a watch are rows, not work that starts.
+  for (const [id, v] of [["n-tasks", c?.tasks], ["n-ready", c?.ready],
+                         ["n-waiting", c?.waiting], ["n-arcs", c?.goals],
+                         ["n-closed", c?.closed]]) {
     $(id).textContent = v === undefined || v === null ? "–" : String(v);
   }
+  const goals = byTier(snap.goals);
 
   // The in-flight sentence: the one running session, if there is one. `active` is the
   // board law's word for "being worked in a session" — not "landing".
@@ -309,15 +359,31 @@ function renderBoard() {
   } else {
     now.textContent = unread ? "board unread" : "nothing in flight";
     now.classList.add("free");
-    const nx = snap.goals.map((g) => g.walk?.next).find(Boolean);
+    // The first arc that can start now — never one that waits, or waits on its precondition.
+    const nx = goals.filter((g) => !knows() || tierOf(g) === 0)
+      .map((g) => g.walk?.next).find(Boolean);
     next.innerHTML = nx
       ? `next up <b>#${nx.n} ${esc(nx.title)}</b>`
       : "";
   }
 
+  // The arcs in three groups, each in the tool's order, and a legend where each later one
+  // starts — so an arc's place says why it is there.
   const arcs = $("arcs");
   arcs.textContent = "";
-  for (const g of snap.goals) arcs.appendChild(arcBlock(g, 0));
+  let tier = 0;
+  for (const g of goals) {
+    const k = knows() ? tierOf(g) : 0;
+    if (k !== tier) {
+      tier = k;
+      const label = document.createElement("h3");
+      label.className = "sublegend btier";
+      label.innerHTML = `${TIER_LABEL[k]} <span class="count">`
+        + `${goals.filter((x) => tierOf(x) === k).length}</span>`;
+      arcs.appendChild(label);
+    }
+    arcs.appendChild(arcBlock(g, 0));
+  }
   $("arcs-count").textContent = snap.goals.length ? `${snap.goals.length} at the top` : "";
   $("arcs-wrap").classList.toggle("hidden", snap.goals.length === 0);
 

@@ -873,6 +873,47 @@ function readBoard() {
     .map((e) => e.getBoundingClientRect())
     .filter((b) => b.right > panel.right + 1 || b.left < panel.left - 1).length;
   o.docOverflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+
+  // ⭐ What can start comes first ([[board-ready-first]]). Every list as the page drew it, in
+  // order — each row's slug and depth, whether it is drawn as waiting and the line beside it —
+  // and the arcs with the legends where each later group starts. The assertions hold them
+  // against the payload, which alone says what waits.
+  const item = (e) => e.matches(".qrow")
+    ? { slug: e.querySelector(".qslug")?.textContent ?? null,
+        depth: Number((/\bd(\d)\b/.exec(e.className) ?? [0, 0])[1]),
+        waits: e.classList.contains("waits"),
+        line: e.querySelector(".qblock")?.textContent ?? null }
+    : { slug: e.querySelector(":scope > .archead .arcname")?.textContent ?? null, depth: 0,
+        arc: true, waits: e.classList.contains("waits"),
+        line: e.querySelector(":scope > .arcwait")?.textContent ?? null };
+  o.lists = [...document.querySelectorAll(".qlist, .arckids")].map((l) => ({
+    where: l.id || `under ${l.closest(".barc")?.querySelector(":scope > .archead .arcname")?.textContent}`,
+    items: [...l.children].filter((e) => e.matches(".qrow, .barc")).map(item),
+  }));
+  o.arcList = [...document.getElementById("arcs").children].map((e) => (e.matches(".btier")
+    ? { label: (e.firstChild?.textContent ?? "").trim(),
+        count: e.querySelector(".count")?.textContent ?? null }
+    : item(e)));
+  o.tallies = Object.fromEntries([...document.querySelectorAll(".band .tally")].map((t) =>
+    [t.querySelector(".tallyl")?.textContent.trim(), t.querySelector(".tallyn")?.textContent.trim()]));
+  o.nextUp = document.getElementById("flight-next").textContent.trim();
+  o.flightFree = document.getElementById("flight-read").classList.contains("free");
+  // How a waiting row and arc LOOK beside ones that can start, read off the computed style: a
+  // dropped rule leaves the class in place and the row looking like any other, which no class
+  // assertion can see. `--dim` itself is read off a ready row's description, which wears it.
+  const st = (e, p) => (e ? cs(e, p) : null);
+  const rw = document.querySelector(".qrow.waits"), rr = document.querySelector(".qrow:not(.waits)");
+  o.dim = {
+    dim: st(rr?.querySelector(".qdesc"), "color"),
+    rowSlug: [st(rr?.querySelector(".qslug"), "color"), st(rw?.querySelector(".qslug"), "color")],
+    rowDesc: [st(rr?.querySelector(".qdesc"), "opacity"), st(rw?.querySelector(".qdesc"), "opacity")],
+    rowLine: st(rw?.querySelector(".qblock"), "color"),
+    arcName: [st(document.querySelector(".barc:not(.waits) > .archead .arcname"), "color"),
+              st(document.querySelector(".barc.waits > .archead .arcname"), "color")],
+    arcTrack: [st(document.querySelector(".barc:not(.waits) > .bwalk"), "opacity"),
+               st(document.querySelector(".barc.waits > .bwalk"), "opacity")],
+    arcLine: st(document.querySelector(".barc.waits > .arcwait"), "color"),
+  };
   return o;
 }
 
@@ -3469,6 +3510,176 @@ def assert_board(m, r, scenario):
             f"{sum(len(x) for x in b['links'])} stations across {len(b['links'])} walks")
 
 
+# ── what can start comes first ([[board-ready-first]]) ──────────────────────────
+#
+# The collector says what every row waits on (`waits`) and the page orders and dims by that
+# alone, so each assertion holds the drawn page against the payload it was served. Daniel's
+# words: what can start comes first, and what waits sinks and dims with what it waits on beside it.
+
+TIER_LABEL = {1: "once its precondition holds", 2: "waits on other work"}
+
+
+def board_nodes(board):
+    """Every row of a board payload by slug, however deep it nests."""
+    out, todo = {}, (list(board.get("goals") or [])
+                     + [n for v in (board.get("buckets") or {}).values() for n in v]
+                     + list(board.get("watches") or []))
+    while todo:
+        n = todo.pop()
+        out[n["slug"]] = n
+        todo.extend(n.get("children") or [])
+    return out
+
+
+def arc_tier(g):
+    """0 can start now; 1 once its next session's precondition holds; 2 waits on other work."""
+    if g.get("waits"):
+        return 2
+    n = (g.get("walk") or {}).get("next")
+    return 1 if n and n.get("status") != "running" and n.get("precondition") else 0
+
+
+def assert_board_waits(m, r, scenario, board):
+    b = m["board"]
+    counts = board.get("counts") or {}
+    rows = [it for lst in b["lists"] for it in lst["items"]] + [
+        it for it in b["arcList"] if "label" not in it]
+    if "waiting" not in counts:
+        if scenario == "boardwaits":
+            r.check("the scene could be set — the capture says what every row waits on", False,
+                    f"schema {board.get('schema')!r}: capture again after the collector's first "
+                    "run on board/v2")
+            return
+        # ⚠ A board/v1 payload — read in the minutes between a landing and the collector's
+        # first run on the new code — says nothing about what waits, and that is not "nothing
+        # waits": the page draws the board it drew before, and the band's two counts read "–".
+        idx = board_nodes(board)
+        wrong = [it["slug"] for it in rows if it["waits"] or (it["line"] or "").startswith("waits")]
+        wrong += [f"{it['slug']}: {it['line']!r}" for it in rows if not it.get("arc")
+                  and it["slug"] in idx and idx[it["slug"]]["blocked_by"]
+                  and it["line"] != f"blocked by {', '.join(idx[it['slug']]['blocked_by'])}"]
+        drawn = [it["slug"] for it in b["arcList"] if "label" not in it]
+        t = b["tallies"]
+        r.check("an old payload draws the board it drew before, and claims nothing can start",
+                not wrong and drawn == [g["slug"] for g in board["goals"]]
+                and t.get("ready") == "–" and t.get("waiting") == "–",
+                "; ".join(wrong[:3]) if wrong else
+                f"{len(drawn)} arcs in the tool's order, ready {t.get('ready')!r}, "
+                f"waiting {t.get('waiting')!r}")
+        return
+
+    idx = board_nodes(board)
+    # Every row that waits is drawn as waiting and names what it waits on — and the goal it
+    # waits through — and no row that can start is dimmed or carries a line.
+    wrong, n_wait = [], 0
+    for it in rows:
+        node = idx.get(it["slug"])
+        if node is None:
+            wrong.append(f"{it['slug']!r} is drawn but in no list of the payload")
+            continue
+        w, line = node.get("waits"), it["line"] or ""
+        if w:
+            n_wait += 1
+            named = w["on"] + ([w["via"]] if w.get("via") else [])
+            if not it["waits"] or not line.startswith("waits") or any(s not in line for s in named):
+                wrong.append(f"{it['slug']} waits on {named}: drawn waits={it['waits']} line={line!r}")
+        elif it["waits"] or line:
+            wrong.append(f"{it['slug']} can start: drawn waits={it['waits']} line={line!r}")
+    r.check("every row that waits is dimmed and names what it waits on, and no other is",
+            not wrong and (n_wait > 0 or scenario != "boardwaits"),
+            "; ".join(wrong[:3]) if wrong else f"{n_wait} of {len(rows)} rows and arcs wait")
+
+    # …and LOOKS it: its name in --dim, the rest at half weight, the line in --dim — no hue of
+    # its own, since hue is severity and waiting is no fault (app/hub/README.md §design).
+    d = b.get("dim") or {}
+    seen = all(v is not None for v in (d.get("dim"), *d.get("rowSlug", [None]), *d.get("rowDesc", [None]),
+                                       d.get("rowLine"), *d.get("arcName", [None]),
+                                       *d.get("arcTrack", [None]), d.get("arcLine")))
+    if seen:
+        dim = d["dim"]
+        r.check("what waits is drawn dimmer than what can start, in no hue of its own",
+                d["rowSlug"][1] == dim != d["rowSlug"][0] and d["arcName"][1] == dim != d["arcName"][0]
+                and float(d["rowDesc"][1]) < float(d["rowDesc"][0])
+                and float(d["arcTrack"][1]) < float(d["arcTrack"][0])
+                and d["rowLine"] == dim and d["arcLine"] == dim,
+                f"name {d['rowSlug'][0]} -> {d['rowSlug'][1]}, arc {d['arcName'][0]} -> "
+                f"{d['arcName'][1]}, desc opacity {d['rowDesc'][0]} -> {d['rowDesc'][1]}, track "
+                f"{d['arcTrack'][0]} -> {d['arcTrack'][1]}, lines {d['rowLine']} / {d['arcLine']}; "
+                f"--dim {dim}")
+    elif scenario == "boardwaits":
+        r.check("what waits is drawn dimmer than what can start, in no hue of its own", False,
+                f"the scene's waiting row and arc were not found to compare: {d}")
+
+    # Inside every list what can start comes first, each part in the tool's order — so the drawn
+    # siblings are the payload's, ready ones then waiting ones, each in payload order.
+    def payload_children(where, stack):
+        if stack:
+            return idx[stack[-1]].get("children") or []
+        if where.startswith("under "):
+            return idx[where[6:]].get("children") or []
+        return {"q-front": board["buckets"]["front"], "q-next": board["buckets"]["next"],
+                "q-later": board["buckets"]["later"], "q-watches": board["watches"]}[where]
+
+    bad, moved, groups = [], 0, 0
+    for lst in b["lists"]:
+        sib, stack = {}, []
+        for it in lst["items"]:
+            stack = stack[:it["depth"]]
+            sib.setdefault(tuple(stack), []).append(it["slug"])
+            stack.append(it["slug"])
+        for stack, drawn in sib.items():
+            groups += 1
+            kids = [n["slug"] for n in payload_children(lst["where"], list(stack))]
+            want = ([s for s in kids if not idx[s].get("waits")]
+                    + [s for s in kids if idx[s].get("waits")])
+            if drawn != want:
+                bad.append(f"{lst['where']}{' > ' + stack[-1] if stack else ''}: {drawn[:4]}… "
+                           f"want {want[:4]}…")
+            elif want != kids:
+                moved += 1
+    r.check("in every list what can start comes first, then what waits, each in the tool's order",
+            not bad and (moved > 0 or scenario != "boardwaits"),
+            "; ".join(bad[:2]) if bad else f"{groups} lists, {moved} reordered by what waits")
+
+    # The arcs in three groups, each in the tool's order, and a legend where each later one starts.
+    want = []
+    for k in (0, 1, 2):
+        gs = [g["slug"] for g in board["goals"] if arc_tier(g) == k]
+        if gs and k:
+            want.append(("legend", TIER_LABEL[k], str(len(gs))))
+        want += [("arc", s) for s in gs]
+    drawn = [("legend", it["label"], it["count"]) if "label" in it else ("arc", it["slug"])
+             for it in b["arcList"]]
+    at = next((i for i in range(max(len(drawn), len(want)))
+               if (drawn + [None] * len(want))[i] != (want + [None] * len(drawn))[i]), None)
+    r.check("the arcs come in three groups — can start now, once its precondition holds, waits "
+            "on other work — each in the tool's order",
+            at is None and (scenario != "boardwaits"
+                            or {1, 2} <= {arc_tier(g) for g in board["goals"]}),
+            f"{sum(d[0] == 'arc' for d in drawn)} arcs, legends "
+            f"{[(i, d[1], d[2]) for i, d in enumerate(drawn) if d[0] == 'legend']}" if at is None
+            else f"at {at}: drawn {(drawn + [None] * len(want))[at]}, want {(want + [None] * len(drawn))[at]}")
+
+    t = b["tallies"]
+    r.check("the band counts the tasks that can start and the tasks that wait",
+            t.get("ready") == str(counts["ready"]) and t.get("waiting") == str(counts["waiting"])
+            and t.get("tasks") == str(counts["tasks"]) and not {"front", "next", "blocked"} & set(t),
+            f"band {t}; payload tasks {counts['tasks']}, ready {counts['ready']}, "
+            f"waiting {counts['waiting']}")
+
+    # With nothing in flight the band says what is next: the first arc that can start now —
+    # never one that waits, or waits on its precondition.
+    if b["flightFree"]:
+        first = next((g["walk"]["next"] for g in board["goals"]
+                      if arc_tier(g) == 0 and (g.get("walk") or {}).get("next")), None)
+        want_next = f"next up #{first['n']} {first['title']}" if first else ""
+        r.check("next up is the first arc that can start now", b["nextUp"] == want_next,
+                f"{b['nextUp']!r}, want {want_next!r}")
+    elif scenario == "boardwaits":
+        r.check("next up is the first arc that can start now", False,
+                "the scene stops every running session, and a session still reads as in flight")
+
+
 def assert_reader(m, r, kind):
     d = m.get("reader")
     if d is None:
@@ -3900,10 +4111,15 @@ def run_press_close(fixtures_dir, chromium) -> int:
 # ([[check-board-mono-subject]]). A closed task follows, because that is a different route —
 # the chronicle, fetched lazily — and most link targets in the live queue are closed, so it is
 # the reader's COMMON path.
+# `boardwaits` brings the check's own shapes of what waits, as `boardreader` brings the reader's
+# page; `boardv1` is the feed the old collector wrote, which the page reads in the minutes
+# between a landing and the collector's first run on the new code ([[board-ready-first]]).
 BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
                    ("boardunread", None, "unread"),
-                   ("boardfollow", None, "follow"))
+                   ("boardfollow", None, "follow"),
+                   ("boardwaits", None, "waits"),
+                   ("boardv1", None, "v1"))
 
 
 def assert_board_follow(m, r, scenario):
@@ -3951,6 +4167,8 @@ def run_board(fixtures_dir, chromium) -> int:
         if not m.get("ok", True):
             r.check("the probe ran without throwing", False, m.get("error", "?"))
         assert_board(m, r, scenario)
+        if scenario != "boardunread" and "board" in m:
+            assert_board_waits(m, r, scenario, fixtures["board"])
         assert_board_follow(m, r, scenario)
         if open_slug:
             assert_reader(m, r, kind)

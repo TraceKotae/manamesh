@@ -11,9 +11,15 @@
      Design (README §design): a goal's sessions are an ORDERED WALK, so they draw as the
      pipe — the same nodes-on-a-rail device the press ladder and the CI lanes use, reused
      verbatim (`.cistage`, `.ciname`, `.node`, `.rlink`), because it already says exactly
-     this. A priority bucket is NOT a walk — it is alphabetical inside a bucket, with no
-     order between rows — so it draws as plain rows with no rail at all. Same idiom, two
-     meanings, and the difference is legible without a legend.
+     this. A priority bucket is NOT a walk — inside it what can start comes first and what
+     waits after, each alphabetical, with no order between rows — so it draws as plain rows
+     with no rail at all. Same idiom, two meanings, and the difference is legible without a
+     legend.
+
+     ⭐ WHAT CAN START COMES FIRST (Daniel, board-shows-what-can-start). In every list what
+     can start now comes first; what waits sinks below it, dims, and says what it waits on.
+     The arcs come in three groups — can start now, once its precondition holds, waits on
+     other work — and the band counts the tasks that can start and the tasks that wait.
 
      ⭐ A QUEUED ROW DRAWS NO MARK. 78 of 79 live tasks are queued (measured 2026-09-06),
      so a glyph on every row is 98% noise carrying no information. Only active, blocked
@@ -93,10 +99,9 @@
         <section class="dialset">
           <div class="tallies">
             <div class="tally"><span class="tallyn" id="n-tasks">–</span><span class="tallyl">tasks</span></div>
+            <div class="tally"><span class="tallyn" id="n-ready">–</span><span class="tallyl">ready</span></div>
+            <div class="tally"><span class="tallyn" id="n-waiting">–</span><span class="tallyl">waiting</span></div>
             <div class="tally"><span class="tallyn" id="n-arcs">–</span><span class="tallyl">arcs</span></div>
-            <div class="tally"><span class="tallyn" id="n-front">–</span><span class="tallyl">front</span></div>
-            <div class="tally"><span class="tallyn" id="n-next">–</span><span class="tallyl">next</span></div>
-            <div class="tally"><span class="tallyn" id="n-blocked">–</span><span class="tallyl">blocked</span></div>
             <div class="tally"><span class="tallyn" id="n-closed">–</span><span class="tallyl">landed</span></div>
           </div>
         </section>
@@ -113,8 +118,9 @@
         <div id="arcs"></div>
       </section>
 
-      <!-- No rail here on purpose: inside a bucket the order is alphabetical and means
-           nothing, so drawing a sequence would be a claim the files do not make. -->
+      <!-- No rail here on purpose: inside a bucket what can start comes first and what
+           waits after, each alphabetical — readiness, not a sequence — so drawing a rail
+           would be a claim the files do not make. -->
       <main class="grid two">
         <section class="card">
           <h2 class="legend">front <span class="count" id="c-front"></span></h2>

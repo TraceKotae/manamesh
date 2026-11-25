@@ -35,7 +35,9 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
-SCHEMA = "board/v1"
+# v2 (2026-11-25): every row says what it waits on (`waits`), and the counts say how many
+# tasks can start and how many wait (`ready`, `waiting`) in place of `blocked`.
+SCHEMA = "board/v2"
 SCHEMA_CLOSED = "board-closed/v1"
 
 # ── the file format (docs/tasks/README.md is the law) ────────────────────────────
@@ -298,6 +300,46 @@ class Board:
         return "\n".join(out) + "\n"
 
 
+# ── what can start ──────────────────────────────────────────────────────────────
+# Daniel, 2026-11-24 ([[board-shows-what-can-start]]'s Briefing): "ready means — work on this
+# can start now". A row waits while it, or a GOAL above it, has an open `blocked-by` or is
+# `status: blocked`. A blocker that has closed is satisfied, not waited on — counting those
+# would make the waiting grow as work gets done.
+#
+# ⭐ Only a goal passes its wait down. A row whose parent is a task is part of that task's
+# work, and element-web-outsiders shows why it must not inherit: it is blocked by its own
+# child, so a wait passed down from it would make the child wait on itself (measured
+# 2026-11-25; the mockup's first count did exactly that).
+#
+# The page orders and dims by what this says and decides nothing itself; the text board
+# below, which the agreement check holds to the tool's, never reads it.
+
+def own_wait(live, s):
+    """S's own wait — its open blockers in file order, and whether it is `status: blocked` —
+    or None."""
+    t = live[s]
+    on = [b for b in t["blocked_by"] if b in live]
+    if on or t["status"] == "blocked":
+        return {"on": on, "blocked": t["status"] == "blocked", "via": None}
+    return None
+
+
+def waits(live, s):
+    """What S waits on: its own wait, else the nearest goal above it that has one, named as
+    `via` — or None when work on it can start now."""
+    w = own_wait(live, s)
+    if w:
+        return w
+    p, n = live[s]["parent"], 0
+    while p and p in live and n < 32:  # never hang on a parent cycle — lint refuses those
+        if live[p]["type"] == "goal":
+            g = own_wait(live, p)
+            if g:
+                return {**g, "via": p}
+        p, n = live[p]["parent"], n + 1
+    return None
+
+
 # ── the payload ─────────────────────────────────────────────────────────────────
 
 NODE_FIELDS = ("slug", "title", "desc", "area", "type", "status", "priority",
@@ -315,6 +357,7 @@ def node(board, s, depth=0):
     """
     t = board.live[s]
     out = {k: t[k] for k in NODE_FIELDS}
+    out["waits"] = waits(board.live, s)
     out["children"] = [] if depth >= 32 else [
         node(board, c, depth + 1) for c in board.order
         if board.live[c]["parent"] == s]
@@ -404,18 +447,19 @@ def build(repo, tasks_dir, branch=None):
 
     n_goals = sum(1 for s in live if live[s]["type"] == "goal")
     n_watch = sum(1 for s in live if live[s]["type"] == "watch")
+    tasks = [s for s in live if live[s]["type"] not in ("goal", "watch")]
+    n_waiting = sum(1 for s in tasks if waits(live, s))
     counts = {
-        "tasks": len(live) - n_goals - n_watch,
+        "tasks": len(tasks),
         "goals": n_goals,
         "watches": n_watch,
         "front": count_rows(buckets["front"]),
         "next": count_rows(buckets["next"]),
         "later": count_rows(buckets["later"]),
-        # A task waiting on something still OPEN. `blocked-by` naming a closed task is
-        # satisfied, not blocked — counting those would make the numeral grow as work
-        # gets done, which is the opposite of what a reader would take from it.
-        "blocked": sum(1 for s in live
-                       if any(b in live for b in live[s]["blocked_by"])),
+        # Tasks only, as the band counts them (Daniel, the goal's Briefing): a goal and a
+        # watch are rows, not work that starts. ready + waiting = tasks.
+        "ready": len(tasks) - n_waiting,
+        "waiting": n_waiting,
         "closed": len(done),
     }
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()

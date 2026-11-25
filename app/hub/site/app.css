@@ -1525,9 +1525,10 @@ body { overscroll-behavior-y: contain; }
      · THE PIPE — a goal's sessions are an ordered walk, so they draw as
        `.cistage` + `.node` + `.rlink`, the same object the press ladder and the
        CI lanes use. Nothing here restyles it; the board only supplies stations.
-     · PLAIN ROWS — a priority bucket is alphabetical inside the bucket and has
-       no order between rows, so it draws with NO rail. Same idiom, and the
-       difference between "a sequence" and "a list" is legible without a legend.
+     · PLAIN ROWS — inside a priority bucket what can start comes first and what
+       waits after, each alphabetical, with no order between rows, so it draws with
+       NO rail. Same idiom, and the difference between "a sequence" and "a list" is
+       legible without a legend.
      · THE READER — a document, which the panel has never had. It is the one
        place on this wall where prose is the point, so it is the one place with a
        measure and margins instead of "fill the width you are given".
@@ -1537,7 +1538,7 @@ body { overscroll-behavior-y: contain; }
    draw a node, which keeps `motion = activity` and `hue = severity` intact: at
    rest this page is as colourless as the home screen.
 
-   ⭐ `blocked by …` is --dim, NEVER --warn. Hue is severity only, and a blocked
+   ⭐ `waits on …` is --dim, NEVER --warn. Hue is severity only, and a waiting
    task is a FACT about the schedule, not a fault. */
 
 /* The two states of the page. Not a fold and not a shed — the board is still
@@ -1589,6 +1590,22 @@ body { overscroll-behavior-y: contain; }
 /* An EPIC — a goal nested under a goal — keeps a goal's whole shape one indent in. */
 .barc .barc { border-top: 0; padding-top: 10px; }
 .barc .barc .arcname { font-size: 13px; }
+
+/* ⭐ WHAT CAN START COMES FIRST (2026-11-25, [[board-ready-first]]). What waits sinks to the
+   bottom of its list and dims: a fact about the schedule, never a fault, so it takes no hue.
+   The name steps down to --dim and the rest of the row to half its weight, while the line
+   that says what it waits on keeps its full --dim — the one thing on a waiting row that
+   says when it can start. A waiting arc's tasks wait too, and each dims by its own class,
+   never by the arc's, so nothing is dimmed twice. */
+.qrow.waits .qslug, .barc.waits > .archead .arcname { color: var(--dim); }
+.qrow.waits .qdesc, .qrow.waits .qarea, .qrow.waits .qhead .node,
+.barc.waits > .archead .arcwhat, .barc.waits > .archead .arcmeta,
+.barc.waits > .bwalk, .barc.waits > .arcnote { opacity: .5; }
+.arcwait { margin: -8px 0 14px; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+/* Where each later group of arcs starts — once its precondition holds, waits on other work —
+   so an arc's place says why it is there. */
+.btier { margin: 26px 0 4px; }
+.btier + .barc { border-top: 0; padding-top: 4px; }
 
 /* ── the queue: plain rows, no rail ────────────────────────────────────────── */
 .qlist { display: flex; flex-direction: column; }

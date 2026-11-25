@@ -896,9 +896,103 @@ def scenario_boardreader(fx):
     bodies[READER_SPECIMEN] = READER_SPECIMEN_BODY
     counts = b.get("counts")
     if isinstance(counts, dict):
+        if "waiting" in counts:                     # a board/v2 feed says what every row waits on
+            later[[n["slug"] for n in later].index(READER_SPECIMEN)]["waits"] = None
+            counts["ready"] += 1
         for k in ("tasks", "later"):
             if isinstance(counts.get(k), int):
                 counts[k] += 1
+    return fx
+
+
+def _board_nodes(b):
+    """Every row of a board feed, however deep it nests."""
+    todo = (list(b.get("goals") or []) + [n for v in (b.get("buckets") or {}).values() for n in v]
+            + list(b.get("watches") or []))
+    while todo:
+        n = todo.pop()
+        yield n
+        todo.extend(n.get("children") or [])
+
+
+def scenario_boardwaits(fx):
+    """The captured board with the check's own shapes of what waits on it, and no session
+    running ([[board-ready-first]]): a goal that waits, with a task that waits through it; a goal
+    whose next session has a precondition; a task with an open blocker of its own, one blocked
+    with nothing to name, and their blocker, which can start. Whatever the queue holds that day,
+    every shape the page must draw is here. Each slug starts with `_`, which sorts it first in
+    the collector's order, so the page has to move every one that waits — and with nothing
+    running, `next up` is drawn and has to pass over both goals.
+
+    A board/v1 capture says nothing of what waits: the scene is left unset, and the check fails
+    it by name."""
+    b = fx.get("board")
+    if (not isinstance(b, dict) or not isinstance(b.get("counts"), dict)
+            or "waiting" not in b["counts"]):
+        return fx
+
+    def row(slug, what, **kw):
+        n = {"slug": slug, "title": slug, "desc": f"the check's own row: {what}", "area": "hub",
+             "type": "check", "status": "queued", "priority": "later", "size": "", "adr": "",
+             "blocked_by": [], "parent": "", "opened": "2026-11-25", "waits": None, "children": []}
+        n.update(kw)
+        return n
+
+    def goal(slug, what, title, pre="", **kw):
+        s = {"n": 1, "title": title, "status": "planned", "kind": "build", "tasks": [],
+             "precondition": pre, "exit": "", "after": [], "record": ""}
+        g = row(slug, what, type="goal", **kw)
+        g["sessions"] = [s]
+        g["walk"] = {"total": 1, "done": 0,
+                     "next": {k: s[k] for k in ("n", "title", "status", "kind", "precondition")}}
+        return g
+
+    blk = "_wait-blocker"
+    b["goals"][:0] = [
+        goal("_wait-once", "a goal whose next session has a precondition",
+             "a session once its precondition holds", pre="the check's own precondition"),
+        goal("_wait-goal", "a goal that waits on other work", "a session that waits",
+             status="blocked", blocked_by=[blk],
+             waits={"on": [blk], "blocked": True, "via": None},
+             children=[row("_wait-via", "a task in a goal that waits", parent="_wait-goal",
+                           waits={"on": [blk], "blocked": True, "via": "_wait-goal"})])]
+    b["buckets"]["front"][:0] = [row(blk, "the blocker, which can start", priority="front")]
+    b["buckets"]["later"][:0] = [
+        row("_wait-blocked", "a task blocked with nothing to name", status="blocked",
+            waits={"on": [], "blocked": True, "via": None}),
+        row("_wait-own", "a task with an open blocker of its own", blocked_by=[blk],
+            waits={"on": [blk], "blocked": False, "via": None})]
+    for g in _board_nodes(b):                       # nothing in flight
+        nx = (g.get("walk") or {}).get("next")
+        if nx and nx.get("status") == "running":
+            nx["status"] = "planned"
+            for s in g.get("sessions") or []:
+                if s.get("status") == "running":
+                    s["status"] = "planned"
+    c = b["counts"]
+    for k, n in (("tasks", 4), ("ready", 1), ("waiting", 3), ("goals", 2), ("front", 1),
+                 ("later", 2)):
+        c[k] += n
+    return fx
+
+
+def scenario_boardv1(fx):
+    """The feed a board/v1 collector wrote — no row says what it waits on, and the counts say
+    `blocked` where they now say `ready` and `waiting`. What the page reads from the old file in
+    the minutes between a landing and the collector's first run on the new code: it must draw
+    the board it drew before, never one where nothing waits."""
+    b = fx.get("board")
+    if not isinstance(b, dict) or not isinstance(b.get("counts"), dict):
+        return fx
+    b["schema"] = "board/v1"
+    nodes = list(_board_nodes(b))
+    live = {n["slug"] for n in nodes}
+    for n in nodes:
+        n.pop("waits", None)
+    c = b["counts"]
+    c.pop("ready", None)
+    c.pop("waiting", None)
+    c["blocked"] = sum(1 for n in nodes if any(s in live for s in n.get("blocked_by") or []))
     return fx
 
 
@@ -3081,6 +3175,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "boardunread": scenario_boardunread,
              "boardstale": scenario_boardstale,
              "boardreader": scenario_boardreader,
+             "boardwaits": scenario_boardwaits, "boardv1": scenario_boardv1,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
              "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow,
              "boardfollow": scenario_boardfollow}

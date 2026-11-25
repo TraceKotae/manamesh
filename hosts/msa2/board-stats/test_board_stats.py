@@ -129,8 +129,8 @@ class BoardShape(unittest.TestCase):
         self.assertEqual(child["slug"], "epic")
         self.assertIn("walk", child, "an epic keeps a goal's whole shape")
 
-    def test_blocked_counts_only_live_blockers(self):
-        """A blocked-by naming a CLOSED task is satisfied, not blocked."""
+    def test_waiting_counts_only_live_blockers(self):
+        """A blocked-by naming a CLOSED task is satisfied, not waited on."""
         self.t.add("a", task(title="A", description="d", area="a", type="change",
                              status="queued", blocked_by="gone"))
         self.t.add("b", task(title="B", description="d", area="a", type="change",
@@ -138,7 +138,7 @@ class BoardShape(unittest.TestCase):
         self.t.add("gone", task(title="Gone", description="d", area="a",
                                 type="change", status="done"), done=True)
         p, _, _ = self.t.build()
-        self.assertEqual(p["counts"]["blocked"], 1)
+        self.assertEqual((p["counts"]["ready"], p["counts"]["waiting"]), (1, 1))
 
     def test_bodies_are_live_only_and_lose_their_frontmatter(self):
         self.t.add("a", task(title="A", description="d", area="a", type="change",
@@ -151,6 +151,112 @@ class BoardShape(unittest.TestCase):
         self.assertNotIn("title: A", p["bodies"]["a"])
         self.assertNotIn("old", p["bodies"], "the chronicle rides its own route")
         self.assertEqual(closed["tasks"]["old"]["body"], "## What\nclosed body.\n")
+
+
+def rows(p):
+    """Every node of the payload by slug, however deep it nests."""
+    out, todo = {}, list(p["goals"]) + [n for b in p["buckets"].values() for n in b] + p["watches"]
+    while todo:
+        n = todo.pop()
+        out[n["slug"]] = n
+        todo.extend(n["children"])
+    return out
+
+
+class WhatCanStart(unittest.TestCase):
+    """Each row says what it waits on — the board page orders and dims by nothing else
+    ([[board-ready-first]]). Daniel's rule: a row waits while it or a GOAL above it has an
+    open blocked-by or is status: blocked."""
+
+    def setUp(self):
+        self.t = Tree()
+        self.addCleanup(self.t.close)
+
+    def add(self, slug, **fm):
+        fm.setdefault("title", slug.upper())
+        fm.setdefault("description", "d")
+        fm.setdefault("area", "a")
+        fm.setdefault("type", "change")
+        fm.setdefault("status", "queued")
+        self.t.add(slug, task(**fm))
+
+    def test_an_open_blocker_is_named_and_a_closed_one_is_not(self):
+        self.add("a", blocked_by="gone, b")
+        self.add("b")
+        self.t.add("gone", task(title="Gone", description="d", area="a", type="change",
+                                status="done"), done=True)
+        r = rows(self.t.build()[0])
+        self.assertEqual(r["a"]["waits"], {"on": ["b"], "blocked": False, "via": None})
+        self.assertIsNone(r["b"]["waits"])
+
+    def test_every_blocker_closed_means_it_can_start(self):
+        self.add("a", blocked_by="gone")
+        self.t.add("gone", task(title="Gone", description="d", area="a", type="change",
+                                status="done"), done=True)
+        self.assertIsNone(rows(self.t.build()[0])["a"]["waits"])
+
+    def test_status_blocked_waits_with_nothing_to_name(self):
+        """Blocked on something outside the queue — the file says what; the row says that it waits."""
+        self.add("a", status="blocked")
+        self.assertEqual(rows(self.t.build()[0])["a"]["waits"],
+                         {"on": [], "blocked": True, "via": None})
+
+    def test_a_goals_wait_reaches_its_tasks_its_epics_and_theirs(self):
+        self.add("blocker")
+        self.add("arc", type="goal", status="blocked", blocked_by="blocker")
+        self.add("t", parent="arc")
+        self.add("epic", type="goal", parent="arc")
+        self.add("et", parent="epic")
+        r = rows(self.t.build()[0])
+        self.assertEqual(r["arc"]["waits"], {"on": ["blocker"], "blocked": True, "via": None})
+        for s in ("t", "epic", "et"):
+            self.assertEqual(r[s]["waits"], {"on": ["blocker"], "blocked": True, "via": "arc"}, s)
+
+    def test_the_nearest_goal_that_waits_is_the_one_named(self):
+        self.add("x")
+        self.add("y")
+        self.add("arc", type="goal", blocked_by="x")
+        self.add("epic", type="goal", parent="arc", blocked_by="y")
+        self.add("et", parent="epic")
+        self.assertEqual(rows(self.t.build()[0])["et"]["waits"],
+                         {"on": ["y"], "blocked": False, "via": "epic"})
+
+    def test_a_row_with_its_own_blocker_names_its_own(self):
+        self.add("x")
+        self.add("y")
+        self.add("arc", type="goal", blocked_by="x")
+        self.add("t", parent="arc", blocked_by="y")
+        self.assertEqual(rows(self.t.build()[0])["t"]["waits"],
+                         {"on": ["y"], "blocked": False, "via": None})
+
+    def test_a_task_passes_no_wait_to_its_child(self):
+        """element-web-outsiders is blocked by its own child: passed down, that wait would make
+        the child wait on itself. Only a goal passes its wait down."""
+        self.add("parent", type="investigate", status="blocked", blocked_by="child")
+        self.add("child", parent="parent")
+        r = rows(self.t.build()[0])
+        self.assertEqual(r["parent"]["waits"], {"on": ["child"], "blocked": True, "via": None})
+        self.assertIsNone(r["child"]["waits"])
+
+    def test_a_task_under_a_task_still_waits_on_the_goal_above_both(self):
+        self.add("x")
+        self.add("arc", type="goal", blocked_by="x")
+        self.add("t", parent="arc")
+        self.add("sub", parent="t")
+        self.assertEqual(rows(self.t.build()[0])["sub"]["waits"],
+                         {"on": ["x"], "blocked": False, "via": "arc"})
+
+    def test_ready_and_waiting_count_tasks_alone(self):
+        """Goals and watches are rows, not work that starts: neither count holds them, whatever
+        they wait on, and the two counts are the tasks between them."""
+        self.add("x")
+        self.add("arc", type="goal", blocked_by="x")
+        self.add("t", parent="arc")
+        self.add("w", type="watch", blocked_by="x")
+        self.add("free")
+        c = self.t.build()[0]["counts"]
+        self.assertEqual((c["tasks"], c["ready"], c["waiting"]), (3, 2, 1))
+        self.assertNotIn("blocked", c)
 
 
 class UnreadableSource(unittest.TestCase):
