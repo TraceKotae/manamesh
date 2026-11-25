@@ -2206,6 +2206,15 @@ is handed the same roster and reads none.
   reds the box's row until its next tick, and `green` waits it out — up to its 50 minutes. The
   press writes no note of its absence for them (estate-lib's `press-note.nix`), which would
   keep those reds away ([[press-note-from-the-stop]]).
+- **A check that runs while the services are off.** msa2's hourly check of obsidianai's agent
+  box fired inside a run's outage on 2026-11-25 (12:37:03Z, #57's first run) and failed its two
+  self-test boxes against the stopped gateway. A failed unit keeps `hosts_msa2` red after a run
+  that ends before msa2's reboot, until a hand resets it once it has read why; msa2's reboot clears
+  it otherwise. Nothing tells such a red from a real one.
+- **A login that ends inside msa2's boot.** A session of `estate-off`, the estate's off button's
+  user, ended at 13:38:26Z on 2026-11-25, inside msa2's boot (#57's third run), before systemd
+  could attach it: `session-3.scope` failed (`resources`). A failed scope keeps `hosts_msa2` red —
+  and so `green` — until a hand resets it, so a real run could hold at `green` for it.
 - **A pool the lane cannot tell from none.** The lane prints `pool=none` for a box with no
   pool and for one whose pool `zpool` did not list: a box is held to the pool it showed before
   its reboot, and one that showed `none` there — nas or kopia with their pool already gone —
@@ -2868,9 +2877,12 @@ says whether a box's loader has them (`One-shot entry control`, `One-shot menu t
   and a hand starts what the stop stopped:
   `systemctl start -- $(jq -r '.units | keys[]' /run/manamesh-stop-pods.json)`.
 - **An estate that does not turn green**: the hello pod, the estate's clean red
-  ([`../services.nix`](../services.nix)), stopped right after msa2's boot — once the mesh's
-  handshake canary reads green, for it is a pod with a mesh identity of its own — and started
-  again once the run has held at `green`, 50 minutes on.
+  ([`../services.nix`](../services.nix)), stopped right after msa2's boot, while the estate is
+  still far from green, and started again once the run has held at `green`, 50 minutes on — the
+  mesh's handshake canary read green first, for hello is a pod with a mesh identity of its own and
+  its start needs a new connection brokered. Reds the outage itself left — a check that ran while
+  the services were off, a failed unit from msa2's boot («What it cannot see») — are read and
+  cleared first, so that the hold names the red that was planted.
 
 ## Proven on msa2 (2026-11-14)
 
@@ -4373,3 +4385,60 @@ far as the estate turning green, so the wall does not start it`.
   file it cannot read — each fired in the suite alone; msa2 back on another system is #57's to fire
   live ([[press-holds-at-a-box]]). A run killed between msa2's send and its way down.
 
+
+## Proven on msa2 (2026-11-25): part 3 holds where a box does not come back as it was to, and where the estate does not turn green
+
+[[press-holds-at-a-box]], [[pi-consolidation]] #57, read on msa2 after !1871 (`1955f4c5`, merged
+12:23:55Z, applied on msa2 by 12:34:01Z; nas and kopia took no new system) by three runs by hand,
+nothing staged — Daniel's D5 (*"as recommended"*), each started with `systemctl start --no-block
+manamesh-press-live` and followed from the hub's feed, each hold lifted once read back. Each box
+was made to fail by its own loader, with no code of the estate's (systemd-boot 260.5 on nas, kopia
+and msa2, `One-shot entry control` and `One-shot menu timeout control`). The route changed from
+the one laid out, said to Daniel before the first run and taken with his *"Ok proceed as
+recommended"*: nas's and kopia's generations before their current ones differ from them only in
+the lane — the older one's `reboot` is a bare `systemctl reboot`, from before
+[[press-reboots-nas-and-kopia]] — so the box pointed at its older generation was kopia, brought back
+onto its own by its safe stop before the lift, that no run would send the older lane its reboot;
+nas would have needed msa2's services stopped first, for msa2 holds its `/tank` as a hard mount.
+
+| | Run `20261125T123525Z`: another system | Run `20261125T125025Z`: not back | Run `20261125T132546Z`: not green |
+|---|---|---|---|
+| how it was made | kopia's loader pointed once at generation 150 (`bootctl set-oneshot`, 12:35:20Z) | after the first lift; kopia's loader told to wait 1320 s at its menu (`bootctl set-timeout-oneshot`, 12:50:16Z) | after the second lift; the hello pod stopped by hand at 13:38:45Z, right after msa2's boot |
+| every box first | nas, kopia, msa2 `ready` | the same | the same |
+| the stop, the snapshots | 29 of 29 in 41 s, 4 already down; 16 in 395 s | 29 in 40 s; 16 in 505 s | 29 in 40 s; 16 in 398 s |
+| nas | `back in 61 s` | `back in 61 s` | `back in 61 s` |
+| kopia | sent 12:43:43Z; read back on a new boot on `a23im2ak…`, not the `cvy2ysk7…` it was to boot: `booted another system` | sent 13:00:32Z, away from 13:00:48Z: `not back in 20 min` at 13:20:32Z | `back in 75 s`, on its own 151 |
+| msa2 | — | — | sent 13:35:22Z; dark 21 s, its journal's end to its kernel; carried on in its new boot, `back in 73 s` at 13:36:35Z |
+| the hold | 12:44:59Z at kopia, its why the station's sentence, `main` open; the unit `failed` (`exit-code`) | 13:20:32Z at kopia, `… — msa2's services stay dark until it is back, and a hand starts them`; the unit `failed` | 14:26:35Z at `green`: `still red 50 min after it began: estate_hello, services_claude-usage-credential`, 101 asks over 3000 s, the boxes after msa2 excused their reboot debt; the unit `failed` |
+| its page | `LNiphykaZurL`, 12:44:59Z, priority 4: `press held at kopia` · the why · `lift on msa2: manamesh-press lift` · `part 3, run 20261125T123525Z, since 12:44 UTC` | `Qx12Eyl2pR9o`, 13:20:32Z, with the dark-services words | `ju092vzO5t9o`, 14:26:35Z: `press held at green` |
+| the stop step | kopia up on 150, nas up: 29 of 29 started again in 16 s | kopia away: `kopia not back 0 s on — msa2's services stay dark …`, nothing started, `· not started again: kopia not back` | `the press's own box rebooted, and its boot started the services`: nothing started |
+| after it | kopia back onto 151 by its safe stop with a 60 s menu wait (12:46:10Z–12:48:09Z; loader 1 min 1.3 s) — the countdown seen working; the lift at 12:48:36Z | kopia booted its own 151 at 13:23:30Z, loader 21 min 58.8 s; the 29 units started by hand from the stop's receipt at 13:23:43Z, 29 active in 18 s; the lift at 13:24:07Z | the canary green at 14:27:00Z, hello started at 14:27:35Z; the lift at about 14:27:40Z |
+| the services off | 12:35:26Z–12:45:15Z, about 10 minutes | 12:50:26Z–13:24:01Z, about 33½ minutes | 13:25:47Z until msa2's boot started them, about 11 minutes; hello alone, on purpose, until 14:27:35Z |
+
+- **The run writes the hold where it ends, after its last status**: at kopia twice, by the run
+  itself, and at `green` by its carry-on after msa2's boot. Each carried the run as it ended
+  (`held`, red at its station), left `main` open, failed part 3's unit, was paged once by the
+  reporter, stood in the wall's entry, and turned part 2's and part 3's answers into the hold's
+  words. Part 1 ran on.
+- **The lift takes it away, and part 3 runs again from its start**: runs 2 and 3 each started after
+  a lift and walked from the stop; kopia, which held run 2, came back in run 3 on its own system.
+  Each lift cleared part 3's failed unit (`inactive success`).
+- **The services do as they would without a hold**: the stop step started all 29 in run 1, kopia
+  being up though on another system; kept them dark in run 2 while kopia was away, a hand starting
+  them from the stop's receipt once it was back; and started nothing in run 3, msa2's boot having
+  started them.
+- **The loader did the failing, with no code of the estate's**: kopia's one-shot entry and one-shot
+  menu wait, each consumed by the boot that read it — 1 min 1.3 s and 21 min 58.8 s in its loader.
+- **The outage's own reds were read, then cleared**: the hourly check of obsidianai's agent box,
+  12:37:03Z, failed two self-test boxes in run 1's outage — reset, and the check run again by hand:
+  success; a login of `estate-off` that ended inside msa2's boot, 13:38:26Z, left
+  `session-3.scope` failed — reset (both «What it cannot see»). The handshake canary failed its
+  restart test twice during run 1's stop and was green again at 12:48:25Z. The Claude usage meter's
+  login passed its monthly deadline at 10:01:03Z, and its first refresh after it, at msa2's boot in
+  run 3, blanked its token: a real red, which the hold at `green` named beside hello — a re-seed
+  ([`app/claude-usage/README.md`](../../../app/claude-usage/README.md)), not the press's doing.
+- **Not seen on msa2:** msa2 itself not back or back on another system, whose hold the carry-on writes
+  by the same lines as `green`'s; a hold while an update is staged, and that update taken again from
+  its start after the lift — nothing was staged (D2 of #52); a landing on top of the stage after a
+  lift, which the first ask of every box ends with nothing stopped; and a hold whose entry cannot be
+  written — each fired in the suite alone.

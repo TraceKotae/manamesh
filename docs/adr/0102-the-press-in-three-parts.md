@@ -2978,3 +2978,18 @@ What the build settled, the agent's:
   never comes back writes no hold, for nothing of the press runs.
 - **The first ask of every box is recorded** (`ready` in the run's record) and said under the
   stop's station, which ends red with the boxes' few words where one was not ready.
+
+Proven on 2026-11-25 (the press README, «Proven on msa2 (2026-11-25): part 3 holds where a box does
+not come back as it was to, and where the estate does not turn green»), after !1871 (`1955f4c5`), by
+three runs by hand, nothing staged. kopia, pointed once at its generation before by its own loader,
+came back on it, and the run held at kopia, `booted another system`. After the lift a run walked
+again from its start and held at kopia, `not back in 20 min`, while kopia waited 1320 s at its menu —
+msa2's services dark until a hand started them from the stop's receipt once kopia was back. After
+the second lift a run's carry-on waited out its 50 minutes with the hello pod stopped on purpose and
+held at `green`, naming beside hello the Claude usage meter, whose monthly login had passed its
+deadline that morning. Each hold was paged once, left `main` open and failed part 3's unit; each
+lift took it away and cleared the unit. The route changed before the first run, said to Daniel and
+taken with his *"Ok proceed as recommended"*: the box pointed at its older generation was kopia, not
+nas, for both boxes' older generations carry the lane from before 2026-11-24, whose `reboot` is a
+bare `systemctl reboot`, and kopia's own safe stop could take it back onto its current generation
+before the lift — nas would have needed msa2's services stopped first.
