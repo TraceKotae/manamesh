@@ -271,8 +271,11 @@ from msa2, with the one key that can say two words there:
     ssh -i /run/secrets/reboot_trigger_key reboottrigger@<address> status
 
 The addresses are in each box's README, and the press's own are in msa2's roster
-(`manamesh-press boxes` asks them). The word is a plain `systemctl reboot`; forgebee's own
-unit, which stops the forge first, comes with the press's part 3 ([[forgebee-in-the-press]]).
+(`manamesh-press boxes` asks them). On wallbee the word is a plain `systemctl reboot`. On
+forgebee it starts `forgebee-press-reboot`, which stops the forge, takes its snapshot and then
+reboots the box — or, where a snapshot was not taken, leaves the box up with the forge started
+again, so the box never goes down (forgebee's README, «The press's reboot»;
+[[forgebee-in-the-press]]).
 **After msa2 and its GitLab are back, nixci, then wallbee, then forgebee** (Daniel, 2026-11-20
 and 2026-11-21): nixci and forgebee take their updates from msa2's GitLab, Gatus runs on
 wallbee and is back to watch the forge go. Before nixci's word, as before forgebee's, no job
@@ -312,14 +315,24 @@ README, «Proven on msa2 (2026-11-21): part 2's first real run», has each box's
   | failed units after | none | none |
   | Gatus | no row red, no alert | `services_forge` failed twice (11:44:27, 11:46:27) and was green at 11:48:27: one short of the three that page. `deploy_forge-gate-manamesh` failed once and paged nothing. No alert sent |
 
-  forgebee's window is 3 min 46 s from the word to the forge serving, where forgepi's was
-  4 min 03 s (2026-08-27). Three probes two minutes apart fit into a window of that
-  length only when the first lands in its first seconds, as the forge row's note in
-  [`control/watchpi/gatus/config.yaml`](../control/watchpi/gatus/config.yaml) says of
-  forgepi: so a reboot of forgebee pages nobody as long as GitLab starts as it did here.
-  An admin station's own path to the forge dropped once more, for 33 seconds, ten minutes
-  after the boot, while Gatus and msa2 reached it: the mesh finding its way to a peer
-  that had rebooted, and no outage.
+  forgebee's window was 3 min 46 s from the word to the forge serving, where forgepi's was
+  4 min 03 s (2026-08-27) — a plain reboot then, before forgebee's own unit. An admin
+  station's own path to the forge dropped once more, for 33 seconds, ten minutes after the
+  boot, while Gatus and msa2 reached it: the mesh finding its way to a peer that had
+  rebooted, and no outage.
+- **Measured on 2026-11-25, through forgebee's own unit** ([[forgebee-in-the-press]]), the
+  word sent at 18:11:22Z with nothing staged: the forge's pod stopped 3 s after it, GitLab's
+  snapshot took 4 min 20 s — at 03:08 the same job takes 56 to 108 s — and the box went
+  down at 18:16:06, its kernel 23 s later, GitLab's containers at 18:17:20, Gatus's first
+  502 at 18:18:42 and its green at 18:20:43: **the forge dark 9 min 16 s**. Gatus paged
+  `services_forge` at its third failure and `hosts_nixci`, whose runner check asks the
+  forge, at its second; the forge row alerts at six failures since that day (Daniel), which
+  holds any dark window under ten minutes, and `hosts_nixci` still pages. An admin
+  station's path came back only at 18:21:10, never seeing the 502 Gatus saw. With a
+  snapshot that fails the box does not go down: on a drill the same evening the unit
+  stopped the pod, took nothing, refused, and its stop step had the forge serving again
+  3 min 16 s after it went dark, the unit failed until a reset, which `hosts_forgebee` pages
+  at once.
 - **A reboot by a hand at the box does no harm to a stage and takes none live that is
   not there.** wallbee was powered off and on by its button that morning with nothing
   staged, booted the system it had switched to live, and no alert followed.

@@ -145,23 +145,25 @@ endpoints:
   # its OWN cert-expiry condition: the forge's box runs the estate's SECOND ACME issuer (ADR-0006
   # amendment 2026-08-08), so its wildcard copy renews on its own clock — the hello canary above
   # only ever proves msa2's copy.
-  # ⭐ ntfy threshold 3, not the default 2 — sized to a MEASURED window, the hosts_nixci
-  # reasoning ([[pi-reboot-collateral]], 2026-08-27): forgepi rebooted itself after every
-  # landing from [[pi-reboot-round]] session 5 on, and a forgepi reboot darkened the forge
-  # from the reboot command until GitLab's puma served again — 4 min 03 s on the hand
-  # `reboot-tryboot` of 2026-08-27 21:31:54Z (2-s probes from a workstation: 502 at +3 s as
-  # the pod stopped, connection refused +5 s → +2:15, 502 with nginx up and puma not
-  # +2:17 → +4:01, serving at 21:35:57Z). This row that night: ok 21:31:54, FAIL 21:33:54
-  # (refused), FAIL 21:35:54 (502), ok 21:37:55 — two consecutive, so the default paged;
-  # a 4-min window ALWAYS holds two 2-min probes, i.e. every press would have paged.
-  # Three fit only when the first lands inside the window's first ~3 s — priced, not
-  # suppressed. Email stays at the default 4 (8 min): a forge dark that long is real.
-  # The forge-gate rows (5-min pull) failed once and paged nothing, as their interval says.
-  # This does NOT make a dead forge silent — hosts_forgebee pages on the first missed
-  # heartbeat (11 min), and a forge that stays dark past 6 min pages here.
-  # Since 2026-11-09 the forge runs on forgebee, which does not reboot itself after landings
-  # ([[forge-on-beelink]]): the threshold below stays as measured on forgepi until forgebee's own
-  # reboot window is measured ([[forgebee-in-the-press]]).
+  # ⭐ ntfy AND email at 6 failures in a row — sized to forgebee's MEASURED reboot window (Daniel,
+  # 2026-11-25, [[forgebee-in-the-press]]: "6 (holds windows <10 min)"). The press's part 3 reboots
+  # forgebee last, through the box's own unit: it stops the forge, takes its snapshot and only then
+  # reboots, so the forge is dark for the snapshot, the reboot and GitLab's start. Measured on
+  # 2026-11-25, the unit sent by hand from msa2 at 18:11:22Z: the forge dark from 18:11:27 (a 2-s
+  # probe from a workstation), GitLab's snapshot 4 min 20 s that evening (56–108 s at 03:08 on the
+  # four nights before), the box's kernel at 18:16:29, GitLab's containers at 18:17:20, and this
+  # row: ok 18:10:42, FAIL 18:12:42, 18:14:42, 18:16:42 (no route to host), FAIL 18:18:42 (502),
+  # ok 18:20:43 — four in a row, so ntfy at 3 and email at 4 both paged. With probes 2 min apart,
+  # N failures in a row fit into any dark window longer than 2×(N−1) min: 6 never pages for one
+  # under 10 min, which this evening's 9 min 16 s was, with 44 s to spare — a slower snapshot can
+  # still page, priced, not suppressed. Before, 3 was sized to forgepi's 4 min 03 s reboot of
+  # 2026-08-27 ([[pi-reboot-collateral]]), the box that rebooted after every landing.
+  # This does NOT make a dead forge silent: it pages here after 10–12 min, the forge-gate row below
+  # at its second failed 5-min pull (ntfy's default 2), and a dead box on hosts_forgebee's first
+  # missed heartbeat (11 min). Nor does it quiet the press: in the same window hosts_nixci reds
+  # `forge-unreachable` at each push and pages at its second (it did, 18:19:23), and the forge-gate
+  # row pages whenever two of its pulls fall inside (one did, 18:14:42) — the press's own outage
+  # stays [[press-intended-downtime-quiet]]'s.
   - name: forge
     group: services
     url: "https://forge.manamesh.org/"
@@ -171,8 +173,9 @@ endpoints:
       - "[CERTIFICATE_EXPIRATION] > 240h"              # the forge box's own issuer: 10-day early warning
     alerts:
       - type: email
+        failure-threshold: 6   # never for a dark window under 10 min: forgebee's reboot; see the note above
       - type: ntfy
-        failure-threshold: 3   # 6 min > the measured reboot window; see the note above
+        failure-threshold: 6   # the same window, the same count
 
   # forge-gate verdicts — ADR-0070 §7's promised page ("a failed pipeline pages through Gatus →
   # ntfy + email"), realized as a PULL check (this file's native shape) rather than the forge

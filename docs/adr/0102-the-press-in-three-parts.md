@@ -3045,3 +3045,33 @@ Said to him beside the calls and not asked, so the agent's:
   matters once the press takes the backups ([[press-takes-the-backups]]).
 - Nothing changes on msa2: part 3 walks no forgebee station until #59, so until then a run of part 3
   takes no snapshot of the forge, and the nightly job does.
+
+Proven on 2026-11-25, after forgebee !32 (`b92da57`, landed by hand at 18:10:16Z and applied by the
+box 20 s later — `dry-activate` had shown a reload of dbus-broker and nothing else), by the lane's
+word sent twice by hand from msa2, nothing staged. On the good path, at 18:11:22Z, the unit copied and
+took the states, stopped the pod, took `/var/lib/gitlab` in 4 min 20 s and the identity, and rebooted
+at 18:16:03; the stop step left the forge stopped as the box went down, and the lane answered from a
+new boot on the system it was to boot. kopia holds the three, in the nightly job's series. With kopia
+cut off from its server by a runtime drop-in (`IPAddressDeny=any` on the unit alone), at 18:37:08Z,
+nothing was taken, the unit refused to reboot and failed, its stop step started the forge again, and
+the box never went down; the drop-in was removed and the unit reset at once. The gate fires the same
+endings against stubs, and six regressions seeded one at a time each turned a case red.
+
+Other than he was told, each said to him in the session:
+
+- **The window is about twice the estimate.** The forge was dark 9 min 16 s, not the 5 to 6
+  inferred from the nightly job: GitLab's snapshot took 4 min 20 s that evening against 56 to 108 s
+  at 03:08. `services_forge` failed four probes in a row and paged by ntfy and by mail, and
+  `hosts_nixci`, whose runner check asks the forge, paged at its second `forge-unreachable`. D2 was
+  put to him again on that number, and **`services_forge` alerts by ntfy and mail at six failures in
+  a row** — his *"6 (holds windows <10 min)"* — after the agent corrected its own arithmetic: five
+  failures two minutes apart fit into any dark window over eight minutes, so 5, his first answer
+  (*"5 (10 min), ntfy and mail"*), pages a window like that evening's more often than not. Six
+  never pages under ten minutes; a slower snapshot can still page, and `hosts_nixci` and the
+  forge-gate row page through forgebee's turn whatever that row says: the press's own outage stays
+  [[press-intended-downtime-quiet]]'s.
+- **The sad run waited for the mesh's handshake canary**, red at 18:17:53 and 18:28:37, by its rule
+  that no mesh-facing pod restarts while it is red, until two passes in a row.
+- **The drill left the kopia client disconnected** after its failed connect, and the wrapper
+  connected it again at the next call, as it does whenever its status fails. The failed unit
+  paged once through `hosts_forgebee`, whose alerts fire at its first failure.

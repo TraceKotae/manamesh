@@ -767,9 +767,12 @@ A run:
    pages flow for the rest. The others start one every 20 s (Daniel's number for the old
    press, 2026-08-22, kept by D2 of #54) and run side by side; the station waits for every
    one, up to 90 minutes from its start, the old press's bound. **The forge's job is not
-   taken**: forgebee's own reboot unit takes the forge's snapshot right before that box goes
-   down (ADR-0102, decisions 5 and 6; [[forgebee-in-the-press]]) — until it is built, a run
-   of part 3 takes no snapshot of the forge, and the nightly one still does. A job is taken
+   taken**: forgebee's own reboot unit, `forgebee-press-reboot`, takes the forge's three
+   sources right before that box goes down, and leaves the box up where one was not taken
+   (ADR-0102, decisions 5 and 6; [[forgebee-in-the-press]], built 2026-11-25) — the lane's
+   `reboot` starts it once part 3 walks forgebee's turn ([[press-boxes-after-msa2]]); until
+   then a run of part 3 takes no snapshot of the forge, and the nightly one still does. It
+   writes no stamp on msa2: the forge's stamp stays the nightly job's. A job is taken
    when its start, `systemctl start --wait`, returns 0 — it returns when the job has ended,
    the night's own included where it was running already — and its stamp, which the job
    writes only when every source of it went through, is newer than that start. Then the
