@@ -793,6 +793,115 @@ def scenario_boardfollow(fx):
     return fx
 
 
+# The reader's specimen ([[check-board-mono-subject]]): a page of the check's own, which
+# `boardreader` adds to the captured board as one more row of the later list. The reader's
+# assertions need a fenced block, headings, lists, a table, marks and [[wiki-links]] to look at,
+# and a task file keeps none of them for long: the pass opened hub-press-optics for its eight
+# fenced blocks until a rewrite took them away ([[hub-check-two-reds]]), then the live task with
+# the most — and on 2026-11-25 one live file in 238 had a fenced block at all. Its slug starts
+# with `_`, which no task file's does; one that did would be refused rather than shadowed.
+READER_SPECIMEN = "_reader-specimen"
+READER_SPECIMEN_BODY = """\
+## What
+This is not a task. It is the reader's specimen: a page that `check.py` adds to the board it
+captured, so that every question the reader's pass asks has something to look at, whatever
+happens to any one task file ([[check-board-mono-subject]]).
+
+Until 2026-11-25 the pass opened the live task with the most fenced blocks. That day one live
+file in 238 had a fenced block at all, so its next rewrite would have turned the check red on a
+page that was right — the same red [[hub-check-two-reds]] had cleared ten days before.
+
+## What the reader has to draw
+- **Headings**, which build the section index beside the prose.
+- *Emphasis*, `code spans`, [[wiki-links]] to a live task and to a closed one, and a link to
+  [the hub's README](../../app/hub/README.md), which the wall never follows.
+- Marks no text font has, drawn as inline SVG: ⭐ a key point, ⚠ a warning, ✅ done, ⬜ not
+  done, ❓ an open question, 📌 pinned.
+  - A nested bullet, whose continuation line
+    belongs to it rather than standing alone.
+  - A second nested bullet.
+
+1. An ordered list.
+2. Its second item.
+
+### A diagram that only lines up in the mono face
+```
+┌───────────┐  captured   ┌────────────┐
+│ /api/board│ ──────────> │  check.py  │
+└───────────┘             └─────┬──────┘
+                                │ adds this page
+                          ┌─────┴──────┐
+                          │ the reader │
+                          └────────────┘
+```
+
+### A table
+| what | where |
+| --- | --- |
+| the page that draws this | `app/hub/site/board.js` |
+| this specimen | `app/hub/tools/preview.py` |
+| the assertions it feeds | `app/hub/tools/check.py`, `assert_reader` |
+
+> A quote, which the renderer draws as one block however many lines it is written on in the
+> file.
+
+## Why a specimen and not a task file
+A check that names its subject goes stale when the estate moves, and a check that picks its
+subject from the capture fails when the capture holds none. For most questions the capture is
+the right subject, because the question is about what the estate is doing. The reader's are
+not: they ask whether the renderer draws a fenced block in the panel's own mono face, whether a
+mark becomes an SVG, whether a link becomes a control. Those are questions about the page, and
+a page of the check's own answers them every time.
+
+The rest of the board stays the capture — every arc, every row and every body are the live
+queue's — so the board's own assertions still look at what the estate is doing.
+
+### What stays live
+The closed-task pass still opens a record off the chronicle, which the reader fetches lazily on
+the first follow of a [[wiki-link]] into a closed task. That route is the reader's common one:
+most of the links in the live queue point at closed tasks.
+
+### What this page must never become
+A task. Nothing links to it and the collector never sees it: it exists only in the fixtures
+`check.py` and `preview.py` serve, for the length of one run.
+
+## Log
+- 2026-11-25 — written for [[check-board-mono-subject]], in session 2 of
+  [[board-shows-what-can-start]], at Daniel's call: the check brings its own sample task, so no
+  live file can break it again.
+  - Long enough to scroll: the reader's pass scrolls it before a fetch and reads that a fetch
+    leaves it where it was.
+"""
+
+
+def scenario_boardreader(fx):
+    """The captured board with the reader's specimen on it, as one more row of the later list —
+    the page every reader assertion opens ([[check-board-mono-subject]]). Everything else on the
+    board is the capture's."""
+    b = fx.get("board")
+    if not isinstance(b, dict) or not isinstance(b.get("buckets"), dict):
+        return fx
+    bodies = b.setdefault("bodies", {})
+    if READER_SPECIMEN in bodies:
+        raise ValueError(f"the capture holds a task named {READER_SPECIMEN}: the specimen would "
+                         "shadow it — rename one of the two")
+    later = b["buckets"].setdefault("later", [])
+    later.append({"slug": READER_SPECIMEN, "title": "The reader's specimen — check.py's own page",
+                  "desc": "check.py adds this page to the board it captured, so the reader's pass "
+                          "always has a fenced block, marks, a table and links to look at",
+                  "area": "hub", "type": "check", "status": "queued", "priority": "later",
+                  "size": "", "adr": "", "blocked_by": [], "parent": "", "opened": "2026-11-25",
+                  "children": []})
+    later.sort(key=lambda n: n["slug"].encode())   # where the collector would put it
+    bodies[READER_SPECIMEN] = READER_SPECIMEN_BODY
+    counts = b.get("counts")
+    if isinstance(counts, dict):
+        for k in ("tasks", "later"):
+            if isinstance(counts.get(k), int):
+                counts[k] += 1
+    return fx
+
+
 def scenario_gpu(fx):
     """The GPU meter loaded — the state a healthy estate almost never shows.
 
@@ -2971,6 +3080,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "updateoverdue": scenario_updateoverdue,
              "boardunread": scenario_boardunread,
              "boardstale": scenario_boardstale,
+             "boardreader": scenario_boardreader,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
              "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow,
              "boardfollow": scenario_boardfollow}

@@ -2310,19 +2310,23 @@ product was made, since when a hold stands, and when the services are expected b
 Forty-seven ways the band could go wrong were each made once — in `app.js`, in `app.css`
 or in the press's `feed.py` — and each failed a scene.
 
-⭐ **A check picks its subject from the capture, never by name.** Two checks named theirs
-and went stale on a page that was right. `stormgroup` reddened the `deploy` group and asked
-for `all in deploy`; the board's reader pass opened `hub-press-optics` for its eight fenced
-blocks. The Pis' retirement left `deploy` with four rows, which the verdict names one by
-one, as it should; and that task's file was rewritten without its blocks, and then closed.
-Both then failed on untouched `main`, and nothing said so until a session ran the whole
-pass by hand on 2026-11-15, because this tool runs in no gate ([[hub-check-two-reds]],
-[[hub-render-gate]]). Now `stormgroup`
-takes down the smallest group with MORE rows than the verdict names and `stormnamed` the
-largest with that many or fewer, so the two pin the page's number from both sides; and the
-reader's live target is the task on the captured board with the most fenced blocks. A
-capture that holds no such subject FAILS the check, by name: a scene that could not be set
-is not a scene that passed. The board's passes also run alone, `--scenario board`.
+⭐ **A check picks its subject from the capture, or brings its own — never names one.** Two
+checks named theirs and went stale on a page that was right. `stormgroup` reddened the
+`deploy` group and asked for `all in deploy`; the board's reader pass opened
+`hub-press-optics` for its eight fenced blocks. The Pis' retirement left `deploy` with four
+rows, which the verdict names one by one, as it should; and that task's file was rewritten
+without its blocks, and then closed. Both then failed on untouched `main`, and nothing said so
+until a session ran the whole pass by hand on 2026-11-15, because this tool runs in no gate
+([[hub-check-two-reds]], [[hub-render-gate]]). Now `stormgroup` takes down the smallest group
+with MORE rows than the verdict names and `stormnamed` the largest with that many or fewer, so
+the two pin the page's number from both sides. A capture that holds no such subject FAILS the
+check, by name: a scene that could not be set is not a scene that passed. Where the question is
+about the page rather than the estate, the check brings its own subject: the reader's
+assertions ask whether a fenced block draws in the panel's mono face, a mark as SVG, a link as a
+control, and they open a specimen of the check's own, which `boardreader` adds to the captured
+board (`READER_SPECIMEN`, `tools/preview.py`). They took the live task with the most fenced
+blocks until 2026-11-25, when one live file in 238 had any ([[check-board-mono-subject]]). The
+board's passes also run alone, `--scenario board`.
 
 ⭐ **The menu's passes run in a browser set to another zone** (`MENU_TZ`, Kiritimati,
 fourteen hours ahead of UTC), and hold every time the menu shows to the wall's clock. The

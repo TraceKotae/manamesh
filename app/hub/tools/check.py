@@ -3517,15 +3517,19 @@ def assert_reader(m, r, kind):
     # ⚠ `d["pres"] > 0` is REQUIRED, not tolerated. The first cut allowed zero blocks
     # and went green against a file that has none — an assertion passing because it
     # could not look, which is the exact shape this repo keeps getting bitten by. The
-    # fixture opens a file with eight fenced blocks so the question can be asked.
+    # pass opens the reader's specimen, which always has a fenced block to ask about.
     # ⚠⚠ And it asks for PLEXMONO by name, not for "a family whose name contains
     # mono". Forcing this red once is what exposed the difference: with the panel's
     # own --mono gone entirely, a <pre> still computes to the UA default `monospace`,
     # so the loose test went green on a page that had lost the rule. A check that
     # cannot fail is worse than no check.
-    fam = ((d["preFont"] or "") + " " + (d["preCodeFont"] or "")).lower().replace(" ", "")
+    # ⚠⚠⚠ And it asks it of BOTH, the <pre> and the <code> inside it, whose face is the one
+    # the text is drawn in. It took either until 2026-11-25: with `.rbody code`'s rule gone the
+    # block's text computed to the UA's `monospace` and the check stayed green on the <pre>'s
+    # PlexMono, met when that red was forced on purpose ([[check-board-mono-subject]]).
+    plex = lambda f: "plexmono" in (f or "").lower().replace(" ", "")  # noqa: E731
     r.check("pre blocks resolve to the panel's own mono stack",
-            d["pres"] > 0 and "plexmono" in fam,
+            d["pres"] > 0 and plex(d["preFont"]) and plex(d["preCodeFont"]),
             f"pre={d['preFont']!r} code={d['preCodeFont']!r} across {d['pres']} blocks")
     # A document has a measure — the panel's "fill the width you are given" law is
     # about an instrument row, not prose.
@@ -3883,20 +3887,20 @@ def run_press_close(fixtures_dir, chromium) -> int:
     return r.failed
 
 
-# The board page's own passes. Two scenarios, because the second is the one that
-# cannot be reached by looking at a healthy estate: a collector that could not read the
-# checkout. `live` additionally opens the reader on a real file.
-# ⚠ The reader's live target is chosen for what it CONTAINS, not for what it is about — and
-# it is chosen FROM THE CAPTURE (`board_live_target`), never named here. It was named once:
-# hub-press-optics, for its eight fenced blocks and fourteen [[wiki-links]]. That task's file
-# was rewritten without the blocks on 2026-10-07 and closed on 2026-10-31; the "live" pass
-# went on reading it — a closed task, off the chronicle — and its mono assertion failed on
-# untouched main from the first of those days
-# ([[hub-check-two-reds]]). A closed task follows, because that is a different route — the
-# 2.4 MB chronicle, fetched lazily — and 76 of the 109 link targets in the live queue are
-# closed, so it is the reader's COMMON path.
-LIVE_TARGET = object()
-BOARD_SCENARIOS = (("live", LIVE_TARGET, "live"),
+# The board page's own passes, each a scenario of the captured board: one that cannot be
+# reached by looking at a healthy estate (a collector that could not read the checkout), the
+# looks after the opening fetch, and two that open the reader.
+# ⚠ The reader's assertions ask about the RENDERER — a fenced block in the panel's own mono
+# face, a mark drawn as SVG, a link turned into a control — so they open a page of the check's
+# own: the specimen `boardreader` adds to the capture (preview.READER_SPECIMEN). They opened a
+# task file twice, and twice it lost what it was chosen for. hub-press-optics, named here for
+# its eight fenced blocks, was rewritten without them on 2026-10-07 and the mono assertion
+# failed on untouched main ([[hub-check-two-reds]]); then the live task with the most fenced
+# blocks, chosen from the capture — and on 2026-11-25 one live file in 238 had one at all
+# ([[check-board-mono-subject]]). A closed task follows, because that is a different route —
+# the chronicle, fetched lazily — and most link targets in the live queue are closed, so it is
+# the reader's COMMON path.
+BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
                    ("boardunread", None, "unread"),
                    ("boardfollow", None, "follow"))
@@ -3922,22 +3926,6 @@ def assert_board_follow(m, r, scenario):
             gets == 4, f"{gets} fetches of /api/board, want the opening one and three looks")
 
 
-def board_live_target(fixtures):
-    """The task the live reader is opened on: one that is ON the captured board, with what the
-    reader's assertions need to look at — a fenced block (the mono rule), three headings, a
-    list, a [[wiki-link]] — preferring one with a ⭐, which the reader draws as a mark. The
-    one with the most fenced blocks, by name where two have as many. None when the capture
-    has no such task: the caller fails on that by name, because an assertion that could not
-    look must never pass."""
-    bodies = (fixtures.get("board") or {}).get("bodies") or {}
-    fit = [slug for slug, text in bodies.items()
-           if isinstance(text, str) and text.count("\n```") >= 2 and "[[" in text
-           and len(re.findall(r"^#{2,4} ", text, re.M)) >= 3 and re.search(r"^\s*[-*] ", text, re.M)]
-    if not fit:
-        return None
-    return sorted(fit, key=lambda s: ("⭐" not in bodies[s], -bodies[s].count("\n```"), s))[0]
-
-
 def run_board(fixtures_dir, chromium) -> int:
     failed = 0
     for scenario, open_slug, kind in BOARD_SCENARIOS:
@@ -3945,15 +3933,6 @@ def run_board(fixtures_dir, chromium) -> int:
         if "board" not in fixtures:
             print(f"  board    {scenario}  SKIPPED — no board.json fixture")
             continue
-        if open_slug is LIVE_TARGET:
-            open_slug = board_live_target(fixtures)
-            if open_slug is None:
-                print(f"  board    {scenario}  (+{kind} reader: none to open)")
-                r = Result()
-                r.check("the capture's board has a live task the reader's assertions can look at",
-                        False, "none with a fenced block, three headings, a list and a [[wiki-link]]")
-                failed += r.failed
-                continue
         port = free_port()
         srv = ThreadingHTTPServer(("127.0.0.1", port),
                                   build_handler(fixtures, preview.production_csp()))
