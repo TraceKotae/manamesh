@@ -8,6 +8,18 @@
 # fresh host; once enrolled the host reconnects from persisted state and login no-ops.
 # (One-off keys are spent at first use and a host's SSH->age key changes on reinstall,
 # so the sops'd key is for the current host, not hands-off disaster recovery.)
+#
+# THE LEVEL ([[reduce-log-noise]], 2026-11-25). Every NetBird client the estate runs logs
+# warnings and errors only: this agent, each NixOS container's client (refused below at any
+# other level) and each pod's sidecar (modules/service-pod.nix, "the sidecar's level"). At
+# INFO they wrote about 40 % of msa2's journal text and more than half of nas's and kopia's,
+# measured 2026-11-25, and the lines that matter drowned in them. What warn gives up: a
+# connection to NetBird's management, signal or relay that drops still logs, but the line
+# saying it came back is INFO; and the relay a client draws (`chosen home Relay server`) is
+# INFO too — `netbird status -d` names it. To read more from one client for a while, raise it
+# at runtime: `netbird-mesh debug log level info` on a host, `netbird-<client> …` inside a
+# container (`nixos-container run <container> -- …`), `docker exec <svc>-sidecar netbird …` in a
+# pod. NetBird keeps that only until the client restarts, which puts warn back.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.netbirdHost;
@@ -40,7 +52,7 @@ in {
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkMerge [ (lib.mkIf cfg.enable {
     services.netbird.ui.enable = false;
 
     # Per-host setup key from sops, decrypted via the host's SSH->age key (ADR-0009).
@@ -49,6 +61,7 @@ in {
     services.netbird.clients.mesh = {
       port = cfg.wireguardPort;
       interface = "wt0";
+      logLevel = "warn"; # "The level", above
       autoStart = true;
       hardened = cfg.hardened;
       openFirewall = true; # inbound UDP 51820 for hole-punching (ADR-0004)
@@ -60,5 +73,35 @@ in {
         NB_MANAGEMENT_URL = cfg.managementUrl;
       };
     };
-  };
+  })
+
+  # "The level", above: every NetBird client declared on this host or in one of its containers,
+  # whether or not the host runs the agent. A container whose clients cannot be read fails the
+  # evaluation rather than passing it.
+  {
+    assertions =
+      let
+        clients =
+          lib.mapAttrsToList (n: c: { where = "services.netbird.clients.${n}"; inherit (c) logLevel; })
+            config.services.netbird.clients
+          ++ lib.concatLists (lib.mapAttrsToList
+            (cn: ct: lib.mapAttrsToList
+              (n: c: { where = "containers.${cn}: services.netbird.clients.${n}"; inherit (c) logLevel; })
+              ct.config.services.netbird.clients)
+            config.containers);
+        off = builtins.filter (c: c.logLevel != "warn") clients;
+      in
+      [{
+        assertion = off == [ ];
+        message = ''
+          ${config.networking.hostName}: NetBird clients that do not log at "warn":
+          ${lib.concatMapStringsSep "\n" (c: "  ${c.where}.logLevel = \"${c.logLevel}\"") off}
+          Every NetBird client the estate runs logs warnings and errors only; at INFO they wrote
+          about half of the boxes' journals (modules/netbird-host.nix, "The level"). Declare
+          `logLevel = "warn";` on the client. To read more from one client while debugging, raise
+          it at runtime (`netbird-<client> debug log level info`); its next restart puts warn back.
+        '';
+      }];
+  }
+  ];
 }

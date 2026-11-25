@@ -189,6 +189,7 @@ in
         port = 51820;
         interface = "wt0";
         dir.baseName = "netbird-obsidianai";
+        logLevel = "warn"; # modules/netbird-host.nix, "The level"
       };
 
       # uid 1000 — the host dir's owner (hosts/msa2/services.nix tmpfiles) and the Dockerfile's

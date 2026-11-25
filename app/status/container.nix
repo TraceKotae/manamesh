@@ -105,6 +105,7 @@ in
         port = 51820;
         interface = "wt0";
         dir.baseName = "netbird-status";
+        logLevel = "warn"; # modules/netbird-host.nix, "The level"
       };
 
       # Mirror of the retired app/status/config/nginx.conf, 1:1: 443 = the pass-through to

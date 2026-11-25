@@ -102,6 +102,7 @@ in
         port = 51820;
         interface = "wt0";
         dir.baseName = "netbird-claude";
+        logLevel = "warn"; # modules/netbird-host.nix, "The level"
       };
 
       # uid 1000 as the Dockerfile's `adduser -D -u 1000 claude` — a NUMBER only for parity with

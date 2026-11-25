@@ -220,6 +220,7 @@ in
         port = 51820;
         interface = "wt0";
         dir.baseName = "netbird-hub";
+        logLevel = "warn"; # modules/netbird-host.nix, "The level"
       };
 
       # ⭐ sops INSIDE the container, with the container's own age identity — the games

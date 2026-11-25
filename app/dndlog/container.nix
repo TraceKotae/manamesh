@@ -79,6 +79,7 @@ in
         port = 51820;
         interface = "wt0";
         dir.baseName = "netbird-dndlog";
+        logLevel = "warn"; # modules/netbird-host.nix, "The level"
       };
 
       # Mirror of the retired app/dndlog/config/nginx.conf, 1:1:
