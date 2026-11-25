@@ -11,10 +11,13 @@
 # Docker Hub, without a login: where the pod pulled it until 2026-08-29 (the same `vaultwarden/server`, its
 # plain tags — the Debian build, not `-alpine`), and where most of the estate's vendor recipes come from.
 #
-# 1.37.4 AT THE MOVE: the version the container ran from the hosts' package set (measured on msa2
-# 2026-11-25), so the cutover changed the runtime and nothing else (Daniel, "A"); 1.37.5, which carries two
-# security fixes, follows as a change of its own. The image declares no user (root), `/data` as a volume, port
-# 80 and its own health check (`/healthcheck.sh`, which asks `/alive` on ROCKET_ADDRESS:ROCKET_PORT);
+# 1.37.4 AT THE MOVE (!1880): the version the container ran from the hosts' package set (measured on msa2
+# 2026-11-25), so the cutover changed the runtime and nothing else (Daniel, "A"). 1.37.5 THE SAME DAY, by
+# hand, as a change of its own: it carries two security fixes (GHSA-x9cq-f669-vrr4, website icons, and
+# GHSA-9pjj-f9g5-3x4c, emergency access, both Medium; "We strongly advise updating as soon as possible"), and
+# its first start adds one migration to 1.37.4's 57 (measured on a restored copy), behind a snapshot taken
+# by hand just before (vaultwarden-docker's Log). The image declares no user (root), `/data` as a volume,
+# port 80 and its own health check (`/healthcheck.sh`, which asks `/alive` on ROCKET_ADDRESS:ROCKET_PORT);
 # compose sets the user, the port, the address and the mount.
 #
 # A NEW MINOR CAN MIGRATE THE DATABASE WHEN IT STARTS, and an older image is not promised to read a newer
@@ -43,10 +46,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "vaultwarden/server";
-  imageDigest = "sha256:efb3cde962015fcc036b2ea625242248611943b27212ebf4392841fb30fad055";
-  hash = "sha256-iSzR/ZYZkBPh+dFNXHXwIMQLV5i/bRjUmSEMnNXIP/U=";
+  imageDigest = "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f";
+  hash = "sha256-L1wJcwWojS/3CeCLLfL84a6t27nGcrf6eXvu1r44gwc=";
   finalImageName = "vaultwarden";
-  finalImageTag = "1.37.4-efb3cde96201";
+  finalImageTag = "1.37.5-4fe17f415f90";
   os = "linux";
   arch = "amd64";
 }

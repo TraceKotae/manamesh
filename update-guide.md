@@ -836,8 +836,8 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 
 - [x] **vaultwarden** — **a recipe again since 2026-11-25** ([[vaultwarden-docker]], ADR-0035's
       amendment of that day): `app/vaultwarden/image.nix`, Docker Hub's `vaultwarden/server` by
-      digest, at 1.37.4 — the version the container ran — moved by the walker in the version-tag
-      class, shape `*.*.*` (its tags carry no `v`; the full match leaves out `-alpine`), majors
+      digest — 1.37.4 at the move, the version the container ran, and 1.37.5 by hand the same day for
+      its two security fixes — moved by the walker in the version-tag class, shape `*.*.*` (its tags carry no `v`; the full match leaves out `-alpine`), majors
       included. A new minor can migrate the database (1.37.5 adds one), which the deploy loop's
       rollback cannot undo: the way back past one is a Kopia restore (`app/vaultwarden/README.md`).
       From 2026-08-29 to 2026-11-25 it was `services.vaultwarden` in an nspawn NixOS container,

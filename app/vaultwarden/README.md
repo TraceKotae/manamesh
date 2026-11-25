@@ -25,9 +25,10 @@ is `/var/lib/vaultwarden` on msa2 NVMe (ADR-0014), bound at the image's `/data`.
 
 `vaultwarden/server` from Docker Hub, its plain tags (the Debian build, not `-alpine`), as a recipe:
 **1.37.4** at the move, the version the container ran — so the cutover changed the runtime and nothing
-else. The press's walker moves it on every run within the version-tag class (`*.*.*`, majors included —
-`update-guide.md` §Vendor recipes). The web vault is the one the image bundles; the container served
-nixpkgs' build of it.
+else — and **1.37.5** the same day, by hand, for its two security fixes, behind a snapshot taken just
+before ([[vaultwarden-docker]]'s Log). The press's walker moves it on every run within the version-tag
+class (`*.*.*`, majors included — `update-guide.md` §Vendor recipes). The web vault is the one the image
+bundles; the container served nixpkgs' build of it.
 
 **A new minor can migrate the database when it first starts** — 1.37.5 adds one migration to 1.37.4's
 57 (measured on a restored copy, 2026-11-25) — and an older image is not promised to read a newer
