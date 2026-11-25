@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- app/hub/mockups/board-shows-what-can-start/mock.html — a MOCKUP, deleted once the plan view ships.
+     The board page's plan view as Daniel settled it on 2026-11-25 (docs/tasks/board-shows-what-can-start.md,
+     its Briefing): the band's open tile, the open tasks over time, and the plan as order. Run serve.py
+     beside it; README.md says what is real here and what is not. The build sessions own the design. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>mockup — board · plan</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="mock.css">
+</head>
+<body class="shell">
+  <nav class="rail">
+    <a class="railitem" href="/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+      <span>home</span>
+    </a>
+    <a class="railitem" href="/agenda.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      <span>agenda</span>
+    </a>
+    <a class="railitem current" href="/board.html" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+      <span>board</span>
+    </a>
+    <a class="railitem" href="/cams.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10.5 6-3.5v10l-6-3.5"/></svg>
+      <span>cams</span>
+    </a>
+    <a class="railitem" href="/games.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>
+      <span>games</span>
+    </a>
+    <a class="railitem" href="/status.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+      <span>status</span>
+    </a>
+  </nav>
+
+  <div class="panel">
+    <header class="band">
+      <div class="now">
+        <div class="clock" id="clock">--:--</div>
+        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
+        <div class="date" id="date">&nbsp;</div>
+      </div>
+      <div class="dialsets">
+        <!-- the band's in-flight set is not mocked: the live page fills it -->
+        <section class="dialset grow">
+          <h2 class="setname">in flight</h2>
+          <div class="readout"><span class="rnow free">nothing in flight</span></div>
+          <div class="srcline">mockup · this checkout's task files</div>
+        </section>
+        <section class="dialset">
+          <div class="tallies">
+            <div class="tally opentile">
+              <span class="tallyn" id="n-open">–</span>
+              <svg class="ospark" id="ospark" aria-hidden="true"></svg>
+              <span class="tallyl" id="l-open">open</span>
+            </div>
+            <div class="tally"><span class="tallyn" id="n-ready">–</span><span class="tallyl">ready</span></div>
+            <div class="tally"><span class="tallyn" id="n-waiting">–</span><span class="tallyl">waiting</span></div>
+            <div class="tally"><span class="tallyn" id="n-arcs">–</span><span class="tallyl">arcs</span></div>
+            <div class="tally"><span class="tallyn" id="n-landed">–</span><span class="tallyl">landed</span></div>
+          </div>
+        </section>
+      </div>
+    </header>
+
+    <!-- the page's two views; only the plan is mocked -->
+    <div class="ctlrow">
+      <div class="views" role="tablist" aria-label="view">
+        <button type="button" class="viewchip">board</button>
+        <button type="button" class="viewchip current">plan</button>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="chead">
+        <h2 class="legend">open tasks <span class="count" id="hist-sum"></span></h2>
+        <div class="views" id="hist-range" role="radiogroup" aria-label="history window">
+          <button type="button" class="viewchip" data-days="30">30 d</button>
+          <button type="button" class="viewchip" data-days="60">60 d</button>
+          <button type="button" class="viewchip current" data-days="90">90 d</button>
+          <button type="button" class="viewchip" data-days="180">180 d</button>
+        </div>
+      </div>
+      <div class="chartbox" id="hist"></div>
+    </section>
+
+    <section class="card">
+      <div class="chead">
+        <h2 class="legend">the plan <span class="count" id="plan-sum"></span></h2>
+      </div>
+      <div class="planbox" id="plan"></div>
+      <div class="plannote" id="plan-note"></div>
+    </section>
+  </div>
+  <div class="tip hidden" id="tip" role="tooltip"></div>
+  <script src="data.js"></script>
+  <script src="mock.js"></script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+/* app/hub/mockups/board-shows-what-can-start/mock.css — a MOCKUP, deleted once the plan view ships.
+   Classes the real page would add, on app.css's own tokens. Hue stays severity alone: every mark
+   here is --ink, --ink-2, --dim or --rule. IDs are new to the whole site: app.css holds the press
+   band's #p-now, #p-next and #p-note for every page, and this mockup's first #p-note took them. */
+
+.ctlrow { display: flex; justify-content: space-between; align-items: center;
+          flex-wrap: wrap; gap: 12px 24px; }
+
+/* a card's head: the engraved legend runs up to the card's own window buttons */
+.chead { display: flex; align-items: center; gap: 18px; margin-bottom: 10px; }
+.chead .legend { flex: 1; margin-bottom: 0; }
+.chead .viewchip { min-height: 38px; padding: 0 13px; font-size: 11px; }
+
+/* ── the band's open tile: the number, its trend, its change over the window ──── */
+.opentile { gap: 4px; }
+.ospark { width: 110px; height: 20px; margin: 2px 0 1px; overflow: visible; }
+.ospark .sp-line { fill: none; stroke: var(--ink-2); stroke-width: 1.6;
+                   stroke-linejoin: round; stroke-linecap: round; }
+.ospark .sp-area { fill: var(--ink); opacity: .06; }
+.ospark .sp-dot  { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+
+/* ── the open tasks over time ─────────────────────────────────────────────────── */
+.chartbox { position: relative; }
+.chartbox svg { display: block; width: 100%; overflow: visible; }
+.ax-grid { stroke: var(--rule); stroke-width: 1; shape-rendering: crispEdges; }
+.ax-base { stroke: var(--dim); stroke-width: 1; opacity: .6; shape-rendering: crispEdges; }
+.ax-lab  { font-family: var(--mono); font-size: 10.5px; fill: var(--dim); }
+.ax-lab.mid { text-anchor: middle; }
+.ax-lab.end { text-anchor: end; }
+.ax-cap  { font-family: var(--legend); font-weight: 600; font-size: 10px;
+           letter-spacing: .14em; text-transform: uppercase; fill: var(--dim); }
+.h-area  { fill: var(--ink); opacity: .06; }
+.h-line  { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round;
+           stroke-linecap: round; }
+.h-dot   { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+.h-endn  { font-family: var(--display); font-weight: 300; font-size: 22px; fill: var(--ink); }
+.h-endl  { font-family: var(--legend); font-weight: 600; font-size: 9.5px;
+           letter-spacing: .14em; text-transform: uppercase; fill: var(--dim); }
+.h-bar   { fill: var(--dim); }
+.h-bar.part { opacity: .45; }                 /* this week, so far */
+.b-lab   { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-2); text-anchor: middle; }
+.h-void  { fill: var(--well); }               /* before the queue opened: said, never drawn as zero */
+.h-voidl { font-family: var(--display); font-size: 12px; font-style: italic; fill: var(--dim); }
+.xhair   { stroke: var(--ink-2); stroke-width: 1; shape-rendering: crispEdges; }
+.xdot    { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+.hit     { fill: transparent; cursor: crosshair; }
+
+/* ── the plan: order, never time ───────────────────────────────────────────────── */
+.planbox { --rowh: 46px; display: grid; grid-template-columns: 330px minmax(0, 1fr); }
+.plotwrap { overflow-x: auto; overflow-y: hidden; }
+.plotwrap svg { display: block; overflow: visible; }
+.plabs { display: flex; flex-direction: column; }
+.plabhead { height: 30px; }
+.plab { height: var(--rowh); display: flex; flex-direction: column; justify-content: center;
+        min-width: 0; padding-right: 18px; border-top: 1px solid var(--rule); cursor: pointer; }
+.ptop { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pslug { flex: 0 1 auto; font-family: var(--mono); font-size: 13px; color: var(--ink-2);
+         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pwaits { margin-left: auto; flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
+          font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.pnext { font-size: 11.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis;
+         white-space: nowrap; margin-top: 1px; }
+.pnext b { font-weight: 400; color: var(--ink-2); }
+/* what waits sinks and dims (Daniel, 2026-11-24) — a fact about the schedule, never a fault */
+.plab.blocked .pslug, .plab.blocked .pnext b { color: var(--dim); }
+.plab.dim { opacity: .35; }
+.pgroup { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .16em;
+          text-transform: uppercase; color: var(--dim); height: 26px; display: flex;
+          align-items: flex-end; padding-bottom: 6px; }
+
+.rowline { stroke: var(--rule); stroke-width: 1; shape-rendering: crispEdges; }
+.colg    { stroke: var(--rule); stroke-width: 1; opacity: .35; shape-rendering: crispEdges; }
+.nowcol  { fill: var(--ink); opacity: .035; }
+.now-l   { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .14em;
+           text-transform: uppercase; fill: var(--ink); }
+.lane.dim { opacity: .28; }
+
+/* four states, told apart by shape, never by hue */
+.bar         { stroke-width: 0; }
+.bar.ready   { fill: var(--ink-2); }                                   /* can start now */
+.bar.run     { fill: var(--ink); }                                     /* running */
+.bar.readyif { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }  /* once its precondition holds */
+.bar.queued  { fill: #48433c; }                                        /* after the session before it */
+.bar.blocked { fill: none; stroke: var(--dim); stroke-width: 1.2; stroke-dasharray: 3 3; } /* waits */
+.bar.hot     { filter: brightness(1.25); }
+.bar-n       { font-family: var(--mono); font-size: 10px; fill: var(--ground); pointer-events: none; }
+.bar-n.out   { fill: var(--ink-2); }
+.bar-hit     { fill: transparent; cursor: pointer; }
+
+/* "this is blocked by that": every hard wait faint, the one under the finger bright */
+.edge        { fill: none; stroke: var(--dim); stroke-width: 1; opacity: .8; }
+.edge.base   { opacity: .45; }
+.edge.soft   { opacity: .35; }
+.edges.dim   { opacity: .25; }
+.edge-end    { fill: var(--dim); }
+
+.plannote { margin-top: 14px; font-size: 12px; color: var(--dim); }
+.plannote p { max-width: 140ch; }
+.plannote b { color: var(--ink-2); font-weight: 400; }
+.keys { display: flex; gap: 16px; flex-wrap: wrap; margin: 0 0 8px; }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key svg { width: 26px; height: 10px; }
+
+/* the readout: values lead, labels follow */
+.tip { position: fixed; z-index: 20; pointer-events: none; max-width: 380px;
+       background: var(--well); box-shadow: inset 0 0 0 1px var(--rule);
+       border-radius: 9px; padding: 9px 12px; font-size: 12.5px; color: var(--ink-2); }
+.tip .tv { font-family: var(--display); font-size: 17px; font-weight: 300; color: var(--ink); }
+.tip .tk { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .14em;
+           text-transform: uppercase; color: var(--dim); }
+.tip .tl { margin-top: 3px; }
+.tip .tm { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 4px; }
