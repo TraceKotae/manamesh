@@ -2165,7 +2165,10 @@ counts the sessions in front of it — no dates, no durations, no window.
   on a goal's name opens its file in the reader. On a phone the names keep a narrow column and the
   plan scrolls sideways beside them.
 * A feed from before the field has no plan, which is not "nothing is planned": the plan says
-  `unread`, and the arcs group by the rule the page used before it.
+  `unread`, and the arcs group by the rule the page used before it. A landing that changes the
+  collector shows it for up to 280 s: the checkout moves before msa2 switches, so the old code reads
+  the new tree, and the gate holds that read until it is 280 s old (§demand) — 294 s on the plan's own
+  landing, 2026-11-25.
 
 `check.py --scenario board` holds the drawn plan against the payload in every pass — the rows in the
 payload's order with their counts, legend and links, every session in its column and state, each name
