@@ -110,7 +110,8 @@ recorded here. They agree with the registry above **by convention**.
 
    The `.nfo` names two things on YouTube: its `<thumb>` is the thumbnail's URL, which Jellyfin
    downloads as the poster for an item with no `.jpg` of its own (the July video, 2026-11-25), and its
-   `<trailer>` is the video's own page. A video downloaded before its preset wrote one gets its `.nfo`
+   `<trailer>` is the video's own page. A `pipeline` download's own `.jpg` stays its poster, from its
+   first scan on (measured 2026-11-25), so Jellyfin reaches nothing outside for one. A video downloaded before its preset wrote one gets its `.nfo`
    from `POST /api/history/{id}/nfo` with `{"type": "movie"}`, which fetches its metadata again, so
    the title is today's, and only while its history points at the file (above).
    A **task** (a channel or playlist on a timer) takes its preset's folder when its own is empty, so
