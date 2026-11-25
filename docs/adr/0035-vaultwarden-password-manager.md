@@ -3,6 +3,24 @@
 - Status: Accepted
 - Date: 2026-06-21
 - Deciders: Daniel
+- Amended: 2026-11-25 — **the vault runs its official image in a pod again** ([[vaultwarden-docker]],
+  [[docker-lane-migration]] #4; ADR-0080's amendments of 2026-11-14 and 2026-11-23). From 2026-08-29 it
+  was a lane-1 container ([[service-shape-migrate-vaultwarden]], ADR-0080), whose version was the hosts'
+  package set's, so every NixOS release bump changed the vault with the hosts; on `vaultwarden/server`
+  from Docker Hub (`app/vaultwarden/image.nix`, the press's version-tag class) a release upgrade no
+  longer touches it. What the vault is to this ADR does not change: the same peer `vaultwarden` — the
+  container's identity carried into the sidecar's volume before the pod's first start
+  (`modules/identity-carry.nix`) — the same grant, Daniel's devices only, the same tree
+  `/var/lib/vaultwarden` at the image's `/data` under the same uid 1300 (pinned in the container era, and
+  the image's default is root), the same settings and the same front door. **One property does change:**
+  the container decrypted the Mailgun password inside, with an age key of its own, so the plaintext never
+  existed on msa2; the pod reads it from the env file msa2 renders from `app/vaultwarden/secrets.yaml`, as
+  every pod's secret is rendered on its host (ADR-0080's lane-2 rule) — root-only in `/run/secrets` and in
+  the app container's environment. The container's key and its file left the repo with the move. The
+  container's inner-unit sweep gave way to docker's health check on the app, the image's own
+  `/healthcheck.sh` (it asks `/alive`), whose `unhealthy` reds `hosts_msa2` by name; the `vaultwarden`
+  Gatus row is unchanged. A new minor can migrate the database (1.37.5 adds one, measured on a restored
+  copy), so going back past one is a Kopia restore, not the previous generation.
 
 ## Context
 

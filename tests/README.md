@@ -3,7 +3,6 @@
 Full-system tests that boot a VM and exercise a real container. They are **flake outputs,
 not `checks`**, and that is deliberate:
 
-    nix build .#vmTests.x86_64-linux.vw-state-ownership   # ~1 min on a KVM box
     nix build .#vmTests.x86_64-linux.sops-in-container
     nix build .#vmTests.x86_64-linux.obsidianai-unit-tie
     nix build .#vmTests.x86_64-linux.exit-egress            # three VMs, ~3 min
@@ -22,10 +21,11 @@ software emulation — so wiring these into `checks` would either OOM or blow th
 Gating them properly is a nixci runner change (KVM passthrough + a raised cap), not a
 change to this repo.
 
-What the gate *can* run is the cheap half, and it does: `vaultwarden-invariants` in
-`flake.nix` asserts the same properties by pure evaluation — the pinned uid, the tmpfiles
-owner match, and that the vault's secret is read from an in-container sops path rather
-than a host one. The VM tests prove the behaviour; the eval check pins the declaration.
+What the gate *can* run is the cheap half, and it does: each test's eval twin in `flake.nix`
+asserts the same properties by pure evaluation — `checks.claude-invariants` for the secret
+decrypted inside a container, `checks.obsidianai-invariants` for the unit tie, and so on, each
+named under its test below. The VM tests prove the behaviour; the eval check pins the
+declaration.
 
 **A check that runs a program in its build sees two different worlds.** In a sandboxed build — a
 workstation's — it has no network at all; on the forge's runner it has the job's network, and the
@@ -36,18 +36,15 @@ network and without one, and waits for every helper it starts before it asks any
 
 ## What each one is for
 
-- **`vw-state-ownership.nix`** — the lane-1 state handover
-  ([[service-shape-migrate-vaultwarden]]). The pod ran vaultwarden as root; the module
-  runs it as a pinned uid, over a bind-mounted tree that already has data in it. Pins:
-  the hardened unit starts inside nspawn at all, it starts on a **root-owned** tree,
-  `StateDirectory` chowns through the bind **recursively**, the owner is the **pinned**
-  uid and not an allocation, `/alive` answers, and **root can still read the tree** — the
-  property that makes a rollback to the pod safe.
-- **`sops-in-container.nix`** — the estate's secrets-into-a-container precedent. Pins that
-  sops-nix decrypts *inside* an nspawn container with the container's own age identity,
-  that a rendered template is consumable as `environmentFile`, and that the plaintext
-  never appears on the host. It generates its own throwaway identity and fixture **at
-  runtime inside the VM**, so no key material is ever committed here.
+- **`sops-in-container.nix`** — the estate's secrets-into-a-container precedent, built for
+  vaultwarden's container ([[service-shape-migrate-vaultwarden]]; it left lane 1 on 2026-11-25,
+  and claude, obsidianai, exit, games and hub keep the shape). Pins that sops-nix decrypts *inside* an
+  nspawn container with the container's own age identity, that a rendered template is
+  consumable as `environmentFile`, and that the plaintext never appears on the host. It
+  generates its own throwaway identity and fixture **at runtime inside the VM**, so no key
+  material is ever committed here. (`vw-state-ownership.nix`, the container's state handover,
+  went with the container: its pinned uid lives on as compose's `user: "1300:1300"`, held by
+  `checks.vaultwarden-invariants`.)
 
 - **`obsidianai-unit-tie.nix`** — the two-unit tie for obsidianai's lane-1 migration
   ([[service-shape-migrate-obsidianai]]). The pod's entrypoint promised "if either process

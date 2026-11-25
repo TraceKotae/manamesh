@@ -258,25 +258,22 @@
     # rewriting file modes. checks.ntfy-invariants holds the pair to compose.
     "d /var/lib/ntfy 0700 1400 1400 -"
     "Z /var/lib/ntfy - 1400 1400 -"
-    # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key, bind-mounted
-    # into the lane-1 container at the SAME path (app/vaultwarden/container.nix), so this tree is
-    # both the host's and the container's. Backed up nightly (modules/backup-jobs.nix). NVMe
-    # (ADR-0014).
+    # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key, bound into the
+    # pod's app at the image's own /data (app/vaultwarden/compose.yaml) — the pod era's mount — as it
+    # was into the lane-1 container at the same path from 2026-08-29 to 2026-11-25. Backed up nightly
+    # (modules/backup-jobs.nix). NVMe (ADR-0014).
     #
     # ⭐ uid 1300 is PINNED, and these two lines are half of that pin — keep them in lockstep with
-    # `users.users.vaultwarden.uid` in the container (the jellyfin/kestra rule). The pod ran
-    # vaultwarden as ROOT; the nixpkgs module declares the user `isSystemUser` with NO uid, i.e. a
-    # DYNAMIC allocation, and a bind mount carries raw NUMBERS across the boundary — measured
-    # 2026-08-29, the container grabbed 997/995, which on msa2 is **sshd** and systemd-coredump.
-    # The vault's db and JWT key would have sat inside another service's uid, invisibly. 1300
-    # continues the estate's 100-step convention (1000, kestra-exec 1100, jellyfin 1200) and
-    # was verified free here.
+    # compose's `user: "1300:1300"` (the jellyfin/kestra rule; checks.vaultwarden-invariants holds
+    # the pair). It pre-dates this pod: the first pod ran vaultwarden as ROOT, and the lane-1
+    # container pinned 1300 because the nixpkgs module's user had NO uid — a DYNAMIC allocation,
+    # which a bind mount carries across as a raw NUMBER (measured 2026-08-29: 997/995, on msa2
+    # **sshd** and systemd-coredump). 1300 continues the estate's 100-step convention (1000,
+    # kestra-exec 1100, jellyfin 1200) and was verified free here.
     #
-    # The Z line is the one-time root -> 1300 re-own of the LIVE tree (d only fixes the top dir) —
-    # the kestra/jellyfin precedent, mode `-` so it re-owns without rewriting file modes. It stays:
-    # it self-heals a restore of a pod-era (root-owned) snapshot. Rollback is unaffected — root
-    # reads a 1300-owned tree (measured), so the pod generation reads exactly what the container
-    # wrote.
+    # The Z line was the one-time root -> 1300 re-own of the LIVE tree at the 2026-08-29 switch (d
+    # only fixes the top dir) — the kestra/jellyfin precedent, mode `-` so it re-owns without
+    # rewriting file modes. It stays: it self-heals a restore of a pod-era (root-owned) snapshot.
     "d /var/lib/vaultwarden 0700 1300 1300 -"
     "Z /var/lib/vaultwarden - 1300 1300 -"
     # jellyfin (the media server): SQLite library DB + metadata + cache, bound into the pod's app
@@ -747,7 +744,7 @@
   # THEIR RUNNER's forwarder over the mesh (srv_acc_claude -> scar_claude:8200,
   # [[ci-reach-via-runner]]), and Gatus (/health.selftest). The 1-year
   # CLAUDE_CODE_OAUTH_TOKEN reaches the CONTAINER by sops-inside-the-container
-  # (app/claude/secrets-container.yaml, the vaultwarden shape). The HOST-side copy of that
+  # (app/claude/secrets-container.yaml, the shape vaultwarden's container built first). The HOST-side copy of that
   # token (app/claude/secrets.yaml) retired 2026-08-30 with obsidianai's migration — nothing on
   # msa2 renders it any more ([[service-shape-migrate-claude]], [[service-shape-migrate-obsidianai]]).
 
@@ -1073,6 +1070,56 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec ntfy-nginx nginx -s reload || true
+    '';
+  };
+
+  # vaultwarden — the password vault (app/vaultwarden/, ADR-0035), mesh-only, Daniel's devices only. H2S pod
+  # (sidecar + app + nginx) on the image Vaultwarden's maker publishes — lane 2 again since 2026-11-25, after a
+  # lane-1 container from 2026-08-29 ([[vaultwarden-docker]], ADR-0080's 2026-11-14 amendment, ADR-0035's of
+  # that date): a NixOS release no longer moves it. The container's peer, tree, uid, settings and front door
+  # came over unchanged (app/vaultwarden/compose.yaml's header). SQLite, so no db container and no db secret,
+  # and no setup key either: the identity is carried (below). Images store-loaded (ADR-0075): vaultwarden from
+  # app/vaultwarden/image.nix, plus the shared nginx/sidecar recipes. Its tree is backed up nightly
+  # (modules/backup-jobs.nix; backups.nix stops and starts this pod).
+  #
+  # Its one secret, the Mailgun password, comes from the pod-era app/vaultwarden/secrets.yaml, which msa2 opens
+  # with its own key, as an env file compose interpolates (ADR-0080's lane-2 rule; never a bind of a path sops
+  # manages). In the container it was decrypted inside by a key of the container's own and never existed on
+  # msa2; the move gives that up, as every pod's secret is rendered on its host. The file's other key,
+  # vaultwarden_nb_setup_key, is a one-off key used by the first pod's enrolment in June, read by nothing.
+  sops.secrets."vaultwarden_smtp_password".sopsFile = ../../app/vaultwarden/secrets.yaml;
+  sops.templates."vaultwarden-app.env".content =
+    "SMTP_PASSWORD=${config.sops.placeholder."vaultwarden_smtp_password"}";
+
+  manamesh.pods.vaultwarden = {
+    enable = true;
+    dir = ../../app/vaultwarden;
+    # No key file: the sidecar runs on the identity carried from the container, never a new enrolment.
+    netbird.keyFile = null;
+    environmentFiles = [ config.sops.templates."vaultwarden-app.env".path ];
+    images = [
+      (import ../../app/vaultwarden/image.nix { pkgs = imagePkgs; })
+      (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
+    ];
+  };
+
+  # The container's NetBird identity into the pod's state volume, before the pod's first start — the reverse
+  # of the 2026-08-29 seed: `vaultwarden-identity-carry`, and the placeholder setup key on the pod's unit
+  # (modules/identity-carry.nix). The pod era's own volume went on 2026-08-29 (Daniel's call that day), so the
+  # carry finds none and takes the container's live config.json. It goes, with the container's tree, in its
+  # leftovers' session ([[docker-lane-migration]] #7).
+  manamesh.identityCarry.vaultwarden = { };
+
+  # Reload vaultwarden's nginx when the wildcard renews in place — the nextcloud-cert-reload pattern.
+  systemd.paths.vaultwarden-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.vaultwarden-cert-reload = {
+    description = "Reload vaultwarden's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec vaultwarden-nginx nginx -s reload || true
     '';
   };
 

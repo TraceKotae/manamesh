@@ -834,14 +834,15 @@ list.
 One per service image. Every unticked box means **nothing moves this**; "behind" is the
 2026-08-23 snapshot.
 
-- [x] **vaultwarden** — **SETTLED 2026-09-05 by the lane-1 migration** (session 4,
-      [[service-shape-migrate-vaultwarden]]): the vendor image and its digest are gone —
-      vaultwarden is `services.vaultwarden` in an nspawn NixOS container and **moves with
-      the press**, its version the package set's at the lock rev.
-      The box had gone on reading `1.37.1 → 1.37.2` for two weeks after the pin it names
-      stopped existing; re-measured the day it was ticked — `app/vaultwarden/` has no
-      `compose.yaml` at all, and the only `vaultwarden/server` strings left in the repo are
-      this line's own history, the service README's "is gone" sentence and an ADR aside.
+- [x] **vaultwarden** — **a recipe again since 2026-11-25** ([[vaultwarden-docker]], ADR-0035's
+      amendment of that day): `app/vaultwarden/image.nix`, Docker Hub's `vaultwarden/server` by
+      digest, at 1.37.4 — the version the container ran — moved by the walker in the version-tag
+      class, shape `*.*.*` (its tags carry no `v`; the full match leaves out `-alpine`), majors
+      included. A new minor can migrate the database (1.37.5 adds one), which the deploy loop's
+      rollback cannot undo: the way back past one is a Kopia restore (`app/vaultwarden/README.md`).
+      From 2026-08-29 to 2026-11-25 it was `services.vaultwarden` in an nspawn NixOS container,
+      its version the hosts' package set's ([[service-shape-migrate-vaultwarden]]); before that a
+      digest typed by hand in the pod's compose.
 - [x] **matrix / synapse** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` (v1.160.0 rides the next press). History: **recipe-fed as of 2026-09-01** (lane 2 by decision, ADR-0080 /
       [[service-shape-migrate-matrix]]): `app/matrix/synapse-image.nix`, tag
       `v1.158.0-5f868df1f577`. **The box stays OPEN — the shape changed, the coverage did

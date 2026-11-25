@@ -106,9 +106,10 @@
         system = "x86_64-linux";
         # sops-nix reaches host modules as an ARGUMENT, not only as an import, because a
         # lane-1 container evaluates its own NixOS system and cannot see this module list:
-        # app/vaultwarden/container.nix imports sops-nix.nixosModules.sops INSIDE the
-        # container so the vault decrypts its own secret with its own age identity
-        # ([[service-shape-migrate-vaultwarden]]). estate-lib likewise: the publishers import
+        # app/claude/container.nix imports sops-nix.nixosModules.sops INSIDE the container so
+        # it decrypts its own secret with its own age identity — the shape vaultwarden's
+        # container built first ([[service-shape-migrate-vaultwarden]]; it left lane 1 on
+        # 2026-11-25). estate-lib likewise: the publishers import
         # the restart check from it (ADR-0096); and imagePkgs, the set every image recipe takes
         # (above).
         specialArgs = { inherit sops-nix estate-lib imagePkgs; };
@@ -142,13 +143,11 @@
       # with a 3 GiB per-job cap and no /dev/kvm, so building these in the gate would OOM
       # or fall back to software emulation, and a red gate pauses every estate deploy.
       # `nix flake check` skips unknown outputs, so this costs the gate nothing.
-      #   nix build .#vmTests.x86_64-linux.vw-state-ownership
-      # See tests/README.md; the pure-eval half runs in checks.vaultwarden-invariants.
+      #   nix build .#vmTests.x86_64-linux.sops-in-container
+      # See tests/README.md; each test's pure-eval half runs in a check its comment names.
       vmTests.x86_64-linux =
         let pkgs = nixpkgs.legacyPackages.x86_64-linux;
         in {
-          vw-state-ownership =
-            pkgs.testers.runNixOSTest (import ./tests/vw-state-ownership.nix);
           sops-in-container =
             pkgs.testers.runNixOSTest (import ./tests/sops-in-container.nix {
               sopsNix = sops-nix;
@@ -453,61 +452,105 @@
               or (throw "checks.silverbullet-sync: msa2's manamesh-pod-silverbullet-sync unit sets no SILVERBULLET_SYNC_FENCE, which app/silverbullet-sync/compose.yaml binds into the fence seat (hosts/msa2/services.nix)");
         };
 
-        # vaultwarden's lane-1 INVARIANTS ([[service-shape-migrate-vaultwarden]]) — the
-        # cheap half of tests/, asked by pure evaluation so the forge gate can actually run
-        # it. The VM tests prove the BEHAVIOUR and cannot run here (docker executor, 3 GiB
-        # cap, no /dev/kvm — tests/README.md); this pins the DECLARATION, which is the half
-        # that rots silently.
-        #
-        # Each assertion is a way the vault could break without anything going red:
-        #   * an unpinned uid lands the vault's db and JWT key under whatever host user
-        #     holds the number the container allocated — measured 2026-08-29: 997, which on
-        #     msa2 is `sshd`.
-        #   * host tmpfiles and the container's user drifting apart is the same fault from
-        #     the other side (the jellyfin/kestra lockstep rule).
-        #   * a secret read from a HOST path would mean the plaintext exists on msa2 and,
-        #     worse, that a bind mount is pinning one sops generation forever.
-        #   * a surviving pod declaration would mean two things own one state tree.
-        #   * and the backup job must resolve the CONTAINER dialect — the live proof of
-        #     what !501 built, which until this migration had no caller.
+        # vaultwarden's pod invariants, by pure evaluation and the pod's own text (ADR-0080's "assert the
+        # configuration exists" rule; [[vaultwarden-docker]]) — the gate can run this where it cannot run a VM.
+        # What the move must not lose is pinned where it is DECLARED: the one peer (no container beside the
+        # pod, no key, the carry wired for this pod — modules/identity-carry.nix, whose assertions refuse a key
+        # and a container at eval); the tree at the image's /data under uid 1300, in lockstep with tmpfiles (an
+        # unpinned or root app would leave the vault's db and JWT key under another owner); the one secret
+        # from the env file msa2 renders and nothing else in it (ADR-0080's lane-2 rule: never a bind of a
+        # path sops manages, and no ADMIN_TOKEN — /admin stays off); the container's settings carried whole;
+        # the recipe on its tracked shape; the proxy contract (the loopback port, the WebSocket upgrade, the
+        # body limit, no buffering); the image's health check, which took over from the container's
+        # inner-unit sweep; the backup stopping the POD (the wrapper calls a missing unit a "cold snapshot",
+        # which for a running vault would snapshot a live WAL-mode SQLite and stay green); and the cert
+        # reload. Sad paths forced once before landing: the app's uid changed, the carry dropped, the health
+        # check removed, a second key in the env file — each redded this check.
         vaultwarden-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
             host = self.nixosConfigurations.msa2.config;
-            ctr = host.containers.vaultwarden.config;
-            tmpfiles = host.systemd.tmpfiles.rules;
-            envFiles = ctr.services.vaultwarden.environmentFile;
-            backupScript = host.systemd.services."kopia-backup-vaultwarden".script;
+            pod = host.manamesh.pods.vaultwarden or { enable = false; };
+            unit = host.systemd.services.manamesh-pod-vaultwarden or { };
+            carry = host.systemd.services.vaultwarden-identity-carry or { };
+            backupScript = host.systemd.services."kopia-backup-vaultwarden".script or "";
+            certReload = host.systemd.services.vaultwarden-cert-reload.script or "";
+            envTemplate = host.sops.templates."vaultwarden-app.env" or { };
+            smtpSecret = host.sops.secrets.vaultwarden_smtp_password or { };
+            # The pod's own files, read as text the way ntfy-invariants reads its own: path
+            # concatenation, never interpolation.
+            compose = builtins.readFile ./app/vaultwarden/compose.yaml;
+            nginx = builtins.readFile ./app/vaultwarden/config/nginx.conf;
+            recipe = builtins.readFile ./app/vaultwarden/image.nix;
+            inCompose = s: lib.hasInfix s compose;
+            inNginx = s: lib.hasInfix s nginx;
             problems =
-              nixpkgs.lib.optional (ctr.users.users.vaultwarden.uid or null != 1300)
-                "the container's vaultwarden uid is not the pinned 1300"
-              ++ nixpkgs.lib.optional (ctr.users.groups.vaultwarden.gid or null != 1300)
-                "the container's vaultwarden gid is not the pinned 1300"
-              ++ nixpkgs.lib.optional
-                (!(builtins.elem "d /var/lib/vaultwarden 0700 1300 1300 -" tmpfiles))
-                "hosts/msa2/services.nix does not pre-own /var/lib/vaultwarden to 1300:1300"
-              ++ nixpkgs.lib.optional
-                (!(builtins.elem "Z /var/lib/vaultwarden - 1300 1300 -" tmpfiles))
-                "the one-time root->1300 re-own (Z) line is missing"
-              ++ nixpkgs.lib.optional (envFiles == [ ])
-                "services.vaultwarden.environmentFile is empty — SMTP would be unset"
-              ++ nixpkgs.lib.optional
-                (!(nixpkgs.lib.all (f: nixpkgs.lib.hasPrefix "/run/secrets/" (toString f)) envFiles))
-                "vaultwarden reads a secret from outside the container's own sops store"
-              ++ nixpkgs.lib.optional (host.manamesh.pods ? vaultwarden)
-                "the vaultwarden POD is still declared — pod and container would share state"
-              ++ nixpkgs.lib.optional
-                (!(nixpkgs.lib.hasInfix ''units="container@vaultwarden.service"'' backupScript))
-                "the kopia job does not stop the CONTAINER — it would snapshot a live vault";
+              lib.optional (host.containers ? vaultwarden)
+                "the lane-1 container is still declared — container and pod would run one peer twice and share one tree"
+              ++ lib.optional (!(pod.enable or false))
+                "the vaultwarden pod is not enabled"
+              ++ lib.optional ((pod.netbird.keyFile or null) != null || host.sops.secrets ? vaultwarden_nb_setup_key)
+                "a setup key is declared — the identity is carried, and a key could enrol a second peer"
+              ++ lib.optional (!(host.manamesh.identityCarry ? vaultwarden)
+                  || (unit.environment.NB_SETUP_KEY or "") != "none-the-identity-is-carried")
+                "the identity carry is not declared for this pod — its sidecar could start on an empty volume with nothing to stop it enrolling (modules/identity-carry.nix)"
+              ++ lib.optional (!(builtins.elem "manamesh-pod-vaultwarden.service" (carry.requiredBy or [ ]))
+                  || !(lib.hasInfix "/var/lib/nixos-containers/vaultwarden/var/lib/netbird-vaultwarden/config.json manamesh-vaultwarden_nb-state manamesh-vaultwarden nb-state container@vaultwarden.service" (carry.serviceConfig.ExecStart or "")))
+                "the carry does not take the container's identity into the volume compose names (project manamesh-vaultwarden, key nb-state) before the pod"
+              ++ lib.optional (!(inCompose "hostname: vaultwarden") || !(inCompose "NB_HOSTNAME: vaultwarden")
+                  || !(inCompose "- nb-state:/var/lib/netbird"))
+                "the peer name or its state moved — the DNS record, the Gatus row and acc_vaultwarden's grant all key on `vaultwarden`"
+              ++ lib.optional (!(lib.hasInfix ''trackedTag = "*.*.*";'' recipe)
+                  || !(lib.hasInfix ''versionFrom = "tag";'' recipe))
+                "the recipe left its tracked shape — the press would no longer move the vault (update-guide.md §Vendor recipes, the version-tag class)"
+              ++ lib.optional (!(inCompose ''user: "1300:1300"''))
+                "the app does not run as uid 1300 — the tree is 1300's, and the image's default is root"
+              ++ lib.optional (!(builtins.elem "d /var/lib/vaultwarden 0700 1300 1300 -" host.systemd.tmpfiles.rules)
+                  || !(builtins.elem "Z /var/lib/vaultwarden - 1300 1300 -" host.systemd.tmpfiles.rules))
+                "the tree's tmpfiles owner is not 1300 (d and Z) — the uid lockstep with compose is broken"
+              ++ lib.optional (!(inCompose "- /var/lib/vaultwarden:/data"))
+                "the tree is not at the image's /data — the vault would start empty, on an anonymous volume"
+              ++ lib.optional (!(lib.hasSuffix "/app/vaultwarden/secrets.yaml" (toString (smtpSecret.sopsFile or "")))
+                  || (envTemplate.content or "") != "SMTP_PASSWORD=${host.sops.placeholder.vaultwarden_smtp_password or "?"}"
+                  || pod.environmentFiles or [ ] != [ (envTemplate.path or "?") ])
+                "the env file is not exactly the SMTP password from app/vaultwarden/secrets.yaml — mail would break, or another key (an ADMIN_TOKEN would open /admin) rides along"
+              ++ lib.optional (!(inCompose "SMTP_PASSWORD: \${SMTP_PASSWORD:?") || inCompose "/run/secrets" || inCompose "ADMIN_TOKEN:")
+                "compose does not take the password from the unit's env file, binds a path sops manages, or sets ADMIN_TOKEN"
+              ++ lib.optional (!(inCompose "DOMAIN: https://vaultwarden.manamesh.org"))
+                "DOMAIN is not the front door — WebAuthn/2FA origins and Send links would break"
+              ++ lib.optional (!(inCompose ''SIGNUPS_ALLOWED: "false"'') || !(inCompose ''PUSH_ENABLED: "false"'')
+                  || !(inCompose ''SHOW_PASSWORD_HINT: "false"''))
+                "a closed setting opened — signups, the bitwarden.com push relay or password hints (ADR-0035)"
+              ++ lib.optional (!(inCompose "SMTP_HOST: smtp.eu.mailgun.org") || !(inCompose ''SMTP_PORT: "587"'')
+                  || !(inCompose "SMTP_SECURITY: starttls") || !(inCompose "SMTP_USERNAME: vaultwarden@mg.manamesh.org"))
+                "the SMTP settings moved off the container's — new-device mail and Emergency Access invites would stop"
+              ++ lib.optional (!(inCompose "ROCKET_ADDRESS: 127.0.0.1") || !(inCompose ''ROCKET_PORT: "8080"'')
+                  || !(inNginx "upstream vaultwarden_app { server 127.0.0.1:8080; }"))
+                "vaultwarden's bind and nginx's upstream disagree — the proxy would answer 502 with every container up"
+              ++ lib.optional (!(inNginx "proxy_set_header Upgrade           $http_upgrade;")
+                  || !(inNginx "proxy_set_header Connection        $connection_upgrade;")
+                  || !(inNginx "proxy_buffering         off;"))
+                "the live-sync WebSocket (/notifications/hub) is not upgraded and streamed — the apps would stop syncing live"
+              ++ lib.optional (!(inNginx "client_max_body_size 525M;"))
+                "the body limit is not 525M — attachments and Sends above nginx's 1M default would be refused"
+              ++ lib.optional (!(inCompose ''test: ["CMD", "/healthcheck.sh"]''))
+                "the app has no health check — a hung vault would stay `running` and hosts_msa2 green (container-health-check)"
+              ++ lib.optional (!(lib.hasInfix ''units="manamesh-pod-vaultwarden.service"'' backupScript)
+                  || lib.hasInfix "container@vaultwarden" backupScript)
+                "the kopia job does not stop the POD — it would snapshot a live vault"
+              ++ lib.optional (!(lib.hasInfix "docker exec vaultwarden-nginx nginx -s reload" certReload)
+                  || !(host.systemd.paths ? vaultwarden-cert-reload))
+                "the cert reload does not reach the pod's nginx — a renewed wildcard would not be served until a restart";
           in
           pkgs.runCommand "vaultwarden-invariants"
             { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
             if [ -n "$PROBLEMS" ]; then
-              echo "vaultwarden lane-1 invariants VIOLATED:" >&2
+              echo "vaultwarden pod invariants VIOLATED:" >&2
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: uid/gid 1300 pinned host+container, secret is in-container sops, pod retired, backup stops the container"
+            echo "ok: one peer, carried; the tree at /data under 1300 in lockstep; the SMTP password alone from the host's env file; the container's settings, door and health check; the backup stops the pod"
             touch $out
           '';
 
@@ -519,10 +562,11 @@
         #
         # Both branches are proven here against the REAL module rather than a copy of its
         # logic, using extendModules to ask the same host the same question in three
-        # shapes — because the container branch has no live caller yet (vaultwarden is
-        # still a pod), and a branch that has never executed is unshipped code. The third
-        # shape forces the GUARD's sad path, which is the half that actually prevents the
-        # next migration from reintroducing this.
+        # shapes — because the container branch has no live caller (vaultwarden was its only
+        # one, from 2026-08-29 until it left lane 1 on 2026-11-25), and a branch that has
+        # never executed is unshipped code. The third shape forces the GUARD's sad path,
+        # which is the half that actually prevents the next migration from reintroducing
+        # this.
         backups-service-dialect-test =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -534,6 +578,19 @@
                 manamesh.backups.jobs.nosuchservice = {
                   msa2Paths = [ "/var/lib/nosuchservice" ];
                   at = "03:59";
+                };
+              }];
+            };
+
+            # msa2 with a job for a service it runs as a lane-1 CONTAINER: no lane-1 service
+            # holds a job since vaultwarden's move ([[vaultwarden-docker]]), so the branch is
+            # asked through a stand-in, as before its first caller. exit stays in lane 1 by
+            # decision (its NixOS integration is the service — ADR-0080) and has no job of its own.
+            asContainer = base.extendModules {
+              modules = [{
+                manamesh.backups.jobs.exit = {
+                  msa2Paths = [ "/var/lib/exit-standin" ];
+                  at = "03:58";
                 };
               }];
             };
@@ -550,12 +607,11 @@
           pkgs.runCommand "backups-service-dialect-test"
             {
               # craig is lane-2 DESIGNATED, so it stays a pod for the life of the arc —
-              # a stable stand-in. (vaultwarden was this example until it migrated, and
-              # this gate correctly reddened the moment it did.)
+              # a stable stand-in. (vaultwarden was this example until it migrated to lane 1,
+              # and this gate correctly reddened the moment it did.)
               env.AS_POD = scriptOf base "craig";
-              # vaultwarden is the real lane-1 caller now, so the container branch is
-              # asserted against the SHIPPING config rather than a synthetic one.
-              env.AS_CONTAINER = scriptOf base "vaultwarden";
+              # The container branch, through the stand-in job above.
+              env.AS_CONTAINER = scriptOf asContainer "exit";
               env.GUARD_FIRES = if guardFires then "yes" else "no";
             } ''
             fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -565,9 +621,9 @@
               || fail "a pod service did not resolve to manamesh-pod-<svc>: $(grep -o 'units="[^"]*"' "$AS_POD")"
 
             # 2. lane 1: the container dialect, and NOT a stale pod unit alongside it.
-            grep -q 'units="container@vaultwarden\.service"' "$AS_CONTAINER" \
+            grep -q 'units="container@exit\.service"' "$AS_CONTAINER" \
               || fail "a container service did not resolve to container@<svc>: $(grep -o 'units="[^"]*"' "$AS_CONTAINER")"
-            grep -q 'manamesh-pod-vaultwarden\.service' "$AS_CONTAINER" \
+            grep -q 'manamesh-pod-exit\.service' "$AS_CONTAINER" \
               && fail "a container service still names its retired pod unit — the stop would no-op and the snapshot would run LIVE"
 
             # 3. the guard's sad path: a stranded job must FAIL the build, not snapshot live.

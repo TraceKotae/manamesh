@@ -7,7 +7,6 @@
     ../../app/dndlog/container.nix # FIRST lane-1 service (ADR-0080): nspawn container, no pod — [[nspawn-first-container]]
     ../../app/vault/container.nix # SECOND lane-1 service: dndlog's twin, the static-site mold extracted — [[service-shape-migrate-vault]]
     ../../app/claude-usage/container.nix # THIRD lane-1 service, the first running estate code: the application mold — [[service-shape-migrate-claude-usage]]
-    ../../app/vaultwarden/container.nix # FOURTH lane-1 service, the first STATEFUL one and the first with a secret inside — [[service-shape-migrate-vaultwarden]]
     ../../app/claude/container.nix # FIFTH lane-1 service: the LLM door, the npm pin retired, no local door at all — [[service-shape-migrate-claude]]
     ../../app/obsidianai/container.nix # SIXTH lane-1 service: the vault assistant — eight secrets in-container, two tied units, the LAST npm pin gone — [[service-shape-migrate-obsidianai]]
     ../../app/exit/container.nix # SEVENTH lane-1 service: the Mullvad exit node — a routing peer, a second tunnel, a kill switch, and the tunnel's first failure signal — [[service-shape-migrate-exit]]

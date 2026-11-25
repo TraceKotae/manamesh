@@ -34,17 +34,11 @@ keys:
   # nothing else in this repo. The box's own secrets live in its repo (architecture/wallbee).
   - &host_wallbee age1ukgvfc0e9d7v6t4vh9u85nsu9904m7hlcd04tkx5ph8gff5hhp6syz0ure
   # --- container keys (a lane-1 container decrypting its OWN secret, ADR-0080) ---
-  # vaultwarden's container identity ([[service-shape-migrate-vaultwarden]]). The estate
-  # convention is that a thing needing a secret unattended becomes a RECIPIENT, and an
-  # nspawn container is a NixOS system like any other — so sops-nix runs INSIDE it and the
-  # SMTP password is never rendered on msa2 at all. This key decrypts exactly ONE file
-  # (app/vaultwarden/secrets-container.yaml); its private half lives in
-  # secrets/hosts/msa2-vaultwarden-ctr.yaml, staged into the container by
-  # `vaultwarden-age-seed`. ⚠ NOT an admin key and NOT a host key — never widen its rules.
-  - &ctr_vaultwarden age1qc8ujlqwkm6p58qygf5hah7ahwgw5kdjucej97qsx8sq58r00dgs55y772
-  # claude's container identity ([[service-shape-migrate-claude]], 2026-08-30) — the same
-  # shape: decrypts exactly ONE file (app/claude/secrets-container.yaml, the OAuth token);
-  # private half in secrets/hosts/msa2-claude-ctr.yaml, staged by `claude-age-seed`.
+  # claude's container identity ([[service-shape-migrate-claude]], 2026-08-30) — the shape
+  # vaultwarden's container built first (it left lane 1 on 2026-11-25): sops-nix runs INSIDE
+  # the container, so the token is never rendered on msa2. Decrypts exactly ONE file
+  # (app/claude/secrets-container.yaml, the OAuth token); private half in
+  # secrets/hosts/msa2-claude-ctr.yaml, staged by `claude-age-seed`.
   # ⚠ NOT an admin key and NOT a host key — never widen its rules.
   - &ctr_claude age1lqfa8mycjgcjaa4uxstdmvwq2mdl78y83meg3497qkhycadxzggsjzck0v
   # obsidianai's container identity ([[service-shape-migrate-obsidianai]], 2026-08-30) — the
@@ -212,22 +206,6 @@ creation_rules:
   - path_regex: secrets/cloudflare-tofu\.yaml$
     key_groups:
       - age: [*host_forgebee, *yubikey1, *yubikey2, *breakglass]
-  # vaultwarden's container-side secret: decrypted INSIDE the lane-1 container by its own
-  # age identity, so the CONTAINER key is the unattended decryptor here and msa2's is not a
-  # recipient at all — the point of the shape is that the plaintext never exists on the host.
-  # The admin set recovers, as everywhere. Its own file (rather than a key inside
-  # app/vaultwarden/secrets.yaml) by the separate-file precedent below: a NEW file is a pure
-  # encrypt, needing only public keys.
-  - path_regex: app/vaultwarden/secrets-container\.yaml$
-    key_groups:
-      - age: [*ctr_vaultwarden, *yubikey1, *yubikey2, *breakglass]
-  # The PRIVATE half of that container identity, staged into the container tree by
-  # `vaultwarden-age-seed` (app/vaultwarden/container.nix). msa2 decrypts unattended; the
-  # admin set recovers. ⚠ This is a long-lived KEY, not a rotating secret — which is why a
-  # file copy is right for it and wrong for the SMTP password it protects.
-  - path_regex: secrets/hosts/msa2-vaultwarden-ctr\.yaml$
-    key_groups:
-      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # claude's container-side secret (the OAuth token): the CONTAINER key decrypts unattended,
   # msa2 is not a recipient. The host-side copy of the same token stays in
   # app/claude/secrets.yaml for obsidianai's pod template until its own migration.

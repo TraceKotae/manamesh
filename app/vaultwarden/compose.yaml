@@ -1,0 +1,118 @@
+# app/vaultwarden/ — Vaultwarden, the self-hosted Bitwarden-compatible password manager (ADR-0035): in-house
+# custody, mesh-only, in-house TLS, Kopia-backed.
+#
+# H2S pod (ADR-0003/0006/0012) on the image Vaultwarden's maker publishes (image.nix): sidecar + app + nginx
+# share the sidecar's ONE network namespace and reach each other on 127.0.0.1 — vaultwarden :8080, nginx :443.
+# Only nginx is reachable inbound (wt0:443 over the mesh, acc_vaultwarden -> :443, Daniel's devices only); a
+# netns guest can't publish a host port. Lifecycle is whole-stack (ADR-0003).
+#
+# Lane 2 again since 2026-11-25 ([[vaultwarden-docker]], ADR-0080's 2026-11-14 amendment, ADR-0035's of this
+# date): a pod until 2026-08-29 and a lane-1 container in between. What the container held comes over
+# unchanged:
+#   * the SAME mesh peer `vaultwarden`: its identity was carried into nb-state by vaultwarden-identity-carry
+#     (modules/identity-carry.nix), so this pod has no setup key;
+#   * the SAME tree, /var/lib/vaultwarden, at the image's own /data — the pod era's mount — and the same uid,
+#     1300;
+#   * the same settings, key for key (the container's rendered env file, read on msa2 2026-11-25), and the
+#     same front door (config/nginx.conf).
+#
+# WHY SQLITE (not the estate-standard postgres): Vaultwarden's recommended backend at personal scale — one
+# file (/data/db.sqlite3) gives a trivial integrity_check and an atomic stop -> snapshot -> start backup
+# (ADR-0011), and no db container or db secret. ALL state (db + attachments + the JWT rsa_key + sends) lives
+# under /data on msa2 NVMe (ADR-0014); nothing on the NAS.
+#
+# SECURITY POSTURE: client-side end-to-end encryption means the vault blobs are useless without Daniel's
+# master password (never stored — the irreplaceable key; backups protect against server loss, NOT against
+# forgetting it). Mobile PUSH is OFF (no push.bitwarden.com relay, no bitwarden.com installation id —
+# on-ethos); the apps sync on open and on an interval. /admin is DISABLED (ADMIN_TOKEN unset).
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `vaultwarden`). Kernel-mode WireGuard is MANDATORY to
+  # serve netns-sharing siblings (ADR-0003). Block mirrors app/ntfy. NB_SETUP_KEY is the unit's placeholder, a
+  # value no key ever had: the sidecar runs on the carried identity and never enrols.
+  sidecar:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: vaultwarden-sidecar
+    hostname: vaultwarden                # mesh peer name -> the netbird_peer "vaultwarden" data source (DNS record)
+    init: true                           # docker's tini as PID 1 (modules/service-pod.nix, "The sidecar's stop")
+    environment:
+      TINI_KILL_PROCESS_GROUP: "1"       # tini hands docker's stop to every process here, `netbird up` too
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?the placeholder from modules/identity-carry.nix — the identity is carried, never enrolled}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: vaultwarden
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # the peer's identity, carried in once and kept across down and up
+    restart: unless-stopped
+
+  # Vaultwarden — the official image, its own start script as it is. NON-root as the estate's uid 1300, the
+  # container's (the image's default is root), in LOCKSTEP with the tmpfiles owner of /var/lib/vaultwarden
+  # (hosts/msa2/services.nix). It binds 127.0.0.1:8080 in the shared netns (NOT the image's :80 — nginx owns
+  # :80 and :443 here, and a non-root process cannot bind below 1024); nginx is the door.
+  app:
+    image: ${VAULTWARDEN_IMAGE:?store-loaded image (app/vaultwarden/image.nix -> services.nix images)}
+    container_name: vaultwarden-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    user: "1300:1300"
+    environment:
+      DOMAIN: https://vaultwarden.manamesh.org   # REQUIRED — WebAuthn/2FA origin + attachment/Send URLs
+      ROCKET_ADDRESS: 127.0.0.1                   # loopback only; reachable solely via the sibling nginx
+      ROCKET_PORT: "8080"                         # nginx proxies to this (nginx owns :80/:443 in the netns)
+      SIGNUPS_ALLOWED: "false"                    # CLOSED 2026-06-21 — Daniel's account exists; the mesh ACL also gates the page
+      PUSH_ENABLED: "false"                       # no push.bitwarden.com relay (on-ethos; the apps sync on open/interval)
+      SHOW_PASSWORD_HINT: "false"                 # don't leak which emails exist
+      # ADMIN_TOKEN deliberately UNSET -> /admin disabled.
+      # --- SMTP (Mailgun EU, STARTTLS) — new-device-login alerts + Emergency Access invites ---
+      SMTP_HOST: smtp.eu.mailgun.org
+      SMTP_PORT: "587"
+      SMTP_SECURITY: starttls
+      SMTP_FROM: vaultwarden@mg.manamesh.org
+      SMTP_FROM_NAME: manamesh Vaultwarden
+      SMTP_USERNAME: vaultwarden@mg.manamesh.org  # dedicated, independently revocable Mailgun credential
+      # From the env file the host renders (hosts/msa2/services.nix, sops-nix from app/vaultwarden/secrets.yaml)
+      # — never a bind of a path sops manages (ADR-0080).
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?the env file msa2 renders (sops template vaultwarden-app.env in services.nix)}
+    volumes:
+      - /var/lib/vaultwarden:/data       # NVMe — db.sqlite3 + attachments/ + sends/ + the rsa_key (ADR-0014); the image's own path, so its declared volume is never an anonymous one
+    # The image's own probe: /healthcheck.sh asks /alive on ROCKET_ADDRESS:ROCKET_PORT. A failed streak marks
+    # the container unhealthy, which reds hosts_msa2 by name (hosts/msa2/container-health-check.nix) — what
+    # the container's inner-unit sweep said until 2026-11-25.
+    healthcheck:
+      test: ["CMD", "/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies Vaultwarden on loopback with
+  # WebSocket upgrade for the live-sync channel (/notifications/hub) — ADR-0006/0012; config/nginx.conf.
+  # Gated on app *started* (NOT healthy) so a slow first start can't block `up -d`.
+  nginx:
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
+    container_name: vaultwarden-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+      - ${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:
