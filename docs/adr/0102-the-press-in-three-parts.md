@@ -3140,3 +3140,25 @@ What the build settled, beside the calls:
   one to no system is not guessed at, the box not rebooted.
 - **The carried-on run's bound grows** by a turn for each box after msa2, the beat and the lift's
   wait: 10630 s.
+
+Proven on 2026-11-25, after !1896 (`c45f2eb0`, applied on msa2 by 22:10:39Z), by one whole run by
+hand with nothing staged, started at 22:31:15Z: all six boxes ready at the first ask; the stop and the
+snapshots; nas, kopia and msa2 back in 61, 75 and 76 s; green in 392 s; nixci back in 55 s, its runner
+idle; wallbee's beat of 30 s on the feed the wall's page reads, then back in 40 s and its kiosk lit
+again; forgebee's own unit taking the forge's three sources and rebooting, back 595 s after its word;
+`main` found open on the four repos after the forge's GitLab served again, nothing marked live; `live`
+at 23:03:04Z, 31 min 49 s in all, the unit clean and nothing started after msa2's boot.
+
+Other than he was told, each said to him in the session's report:
+
+- **The forge was dark 12 min 42 s, not about ten**: GitLab's snapshot took 8 min 51 s, twice #58's.
+  `services_forge` paged at its sixth failure, as any window over ten minutes does.
+- **The forge's window reds the boxes that read from it**: wallbee's `gatus-config`, which fetches at
+  every boot two minutes in, meets it in every run, wallbee rebooting right before forgebee; and a
+  half-hourly tick that falls inside it fails — wallbee's and probepi's did at 23:00, the window having
+  crossed the half hour the run's start was chosen to keep it clear of. Started again by hand once the
+  forge served; the estate green at 23:10:47Z. A press note for the forge's absence is
+  [[press-note-from-the-stop]]'s, the pages [[press-intended-downtime-quiet]]'s.
+- **The words**: a line under a station holds 25 characters on the wall's panel, so the beat says `goes
+  dark in a moment` and the calm line the sentence; two of #55's words are cut there today, `away —
+  waiting for its boot` and `asking it before its reboot`, his to reword.

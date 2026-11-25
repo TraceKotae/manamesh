@@ -2556,6 +2556,17 @@ then is, or never is; a run killed, and one told to stop, while a box is away, a
 as its reboot is sent, the box still on its boot of before; a staged update
 whose record names no system; a box with no `reboot` command; and the stop step waiting for
 every box it sent a reboot, starting nothing while one is away, its record unread included.
+Since #59 a whole run walks to `live` with nothing staged — box c, the rig's box after its own,
+the wall's and the watch-tower's, rebooted after the green once its beat is waited, `main` found
+open and nothing marked live — and with an update staged, every box read booted, the update
+marked live by the run and `main` opened on the stand-in GitLab (test_stage.py's); the beat seen
+on the band while the box waits it, with its flags, and no beat for any other box; box c not
+back once its reboot went out, a hold with no dark-services words, and not ready at its own
+station, `not live` with nothing sent; a record that holds it to no system, not rebooted;
+`main` that does not open while its GitLab answers 502, a hold at `open`, which the hand's lift
+then takes with the boxes read and the update marked live; and a GitLab that answers 502 a
+while and then serves, waited for. test_stage.py fires the lift on a hold at `open` — a box not
+booted keeps it — and the rule that reads the boxes there and nowhere else.
 What no stand-in can show — the real stop under the real unit, a box's real safe stop and boot,
 and its stop step on msa2's systemd — is proven on msa2 («Proven on msa2 (2026-11-23): part 3's
 start and its stop»).
@@ -4504,3 +4515,53 @@ nas would have needed msa2's services stopped first, for msa2 holds its `/tank` 
   its start after the lift — nothing was staged (D2 of #52); a landing on top of the stage after a
   lift, which the first ask of every box ends with nothing stopped; and a hold whose entry cannot be
   written — each fired in the suite alone.
+
+## Proven on msa2 (2026-11-25): part 3 whole — nixci, wallbee and forgebee after msa2, `main` opening, and the wall across wallbee's reboot
+
+[[press-boxes-after-msa2]], [[pi-consolidation]] #59, read on msa2 after !1896 (`c45f2eb0`, merged
+21:59:25Z, its gate green at 22:01:16Z, applied on msa2 by 22:10:39Z; nas and kopia took no new
+system) by one whole run by hand, nothing staged — Daniel's D6 (*"as recommended"*) — started at
+22:31:15Z with `systemctl start --no-block manamesh-press-live`, once Gatus's 81 rows were green, no
+pipeline ran on the forge and the estate was in sync, just after the half hour so that msa2's
+GitLab was away between forgebee's ticks. It was followed from the hub's feed and read back in its
+record, on each box's own journal and from NixMain.
+
+| Station | What it did |
+|---|---|
+| every box first | all six `ready` — nixci, wallbee and forgebee asked with nas, kopia and msa2 before anything stopped |
+| the stop, the snapshots | 29 of 29 stopped in 31.7 s, 4 already down; 16 of 16 taken in 369 s, the forge's left to its own box |
+| nas, kopia | `back in 61 s` (sent 22:37:58Z), `back in 75 s` |
+| msa2 | sent 22:40:14Z, carried on in its new boot at 22:41:30Z, `back in 76 s`; the hub away 60 s from NixMain |
+| green | `green in 392 s`, 14 asks, from 35 rows red to none — the three later boxes' reboot debt excused |
+| nixci | sent 22:48:02Z: its press reboot asked the runner to finish what it held — it held nothing — and rebooted plainly, its kernel unchanged; away at 22:48:27Z, `back in 55 s` on the system it was to boot |
+| wallbee | its station `goes dark in a moment` from 22:48:57Z, the hub's feed carrying it at 22:48:58Z, `wall` and `watch` on the station; sent at 22:49:27Z after its 30 s; away at 22:49:53Z, `back in 40 s`; its kiosk's session at 22:50:09Z, `the screen comes up on` |
+| forgebee | sent 22:50:08Z: its own unit copied and took the mesh's Terraform states, stopped the pod at 22:50:10Z, took `/var/lib/gitlab` in 8 min 51 s and the forge's mesh identity, and rebooted at 22:59:19Z; away at 22:59:31Z, `back in 595 s` on the system it was to boot |
+| open | 23:00:03Z to 23:03:04Z, 181 s: the four `main`s found open as the roster declares them — the forge's after its GitLab served again — and nothing marked live: `main stood open — nothing staged` |
+| how it ended | `live` at 23:03:04Z, 31 min 49 s after its start; its unit `inactive success`; its stop step started nothing, msa2's boot having started the services; the press's entry as before the run — `main` open, nothing staged, no hold, `live` still the update of 2026-11-23 |
+
+- **The forge was dark 12 min 42 s** by 2-second probes from NixMain (22:50:13Z to 23:02:55Z): GitLab's
+  snapshot took 8 min 51 s, where #58's took 4 min 20 s and the nightly 56 to 108 s, and its GitLab
+  answered 502 for some minutes after the box was back. `open` waited for it inside the lift's own 15
+  minutes. `services_forge` failed seven probes in a row, so it paged at its sixth: a window this long
+  is past what Daniel's six failures absorb ([[forgebee-in-the-press]]). `hosts_nixci` read
+  `forge-unreachable` and `deploy_forge-gate-manamesh` its pull, both red until their next read.
+- **What the forge's dark window took with it on the boxes that read from it**: wallbee's
+  `gatus-config`, which fetches manamesh's deploy two minutes after every boot, gave up at 22:59:44Z
+  after 7½ minutes — wallbee reboots right before forgebee, so that fetch meets the forge's window in
+  every run — and the half-hourly ticks of wallbee at 23:00Z and of probepi failed on its 502; each
+  box's row reddened on its failed unit. The three units were started again by hand at 23:05Z, once
+  the forge served, and went through; at 23:10:47Z none of Gatus's 81 rows was red. The box's tick
+  says why it took the failure for a fault: no press note said the forge was away
+  ([[press-note-from-the-stop]]); the pages of a press's own outage are
+  [[press-intended-downtime-quiet]]'s.
+- **The wall's last frame was not seen by eye**: what the page on the wall reads was measured — the
+  feed carried wallbee's station running, marked `wall`, with its beat's word, 29 s before the reboot
+  went out, the kiosk's page loaded hours before the station began — and the page's drawing from it is
+  the hub's check (`bandwall` and its four neighbours). The first real run, with Daniel at the wall,
+  is where the glass shows it ([[press-backup-and-reboot]]).
+- **Not seen on msa2:** an update staged — the boxes read booted and the update marked live by the run
+  (D2 of #52: each build session proves itself with nothing staged); a box after msa2 not back, or not
+  ready at its station; `main` that does not open, its hold, and the lift that reads the boxes there; a
+  GitLab that answers 502 at `open` beyond the lift's wait — each fired in the suites alone. The run's
+  ask of every box found all six ready, and nixci's runner idle, so neither its drain nor forgebee's
+  wait for a tick was met.
