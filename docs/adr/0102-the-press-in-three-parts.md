@@ -2860,8 +2860,8 @@ always starts the same services, regardless of what was on."*, *"D6 B"*, *"D7 ok
 - **Not green by the bound ends the run `not live` at `green`, the red rows named** (D4), as a
   bad reboot does since #55; the hold for it joins [[press-holds-at-a-box]]'s (#57). Put beside
   it: a hold written in #56.
-- **After msa2's reboot part 3 starts nothing** (D5, his words above): msa2's boot starts what
-  it starts, and a game pod or a Foundry world that was up before the run is down after it.
+- **After msa2's reboot part 3 starts nothing** (D5, his words above): what runs after it is what
+  msa2's boot starts, whatever ran before the run.
   Put beside it: part 3 starting exactly the units its stop stopped once msa2 is back, as its
   stop step does after a run that ends before msa2's reboot.
 - **Its proof is two runs on the live estate** (D6, B): one whole run by hand to `green`, nothing
@@ -2905,3 +2905,16 @@ What the build settled, the agent's:
 
 Nothing else of the part is built: the hold at a box is #57, forgebee's own unit #58, the boxes
 after msa2 and `main`'s opening #59.
+
+Proven on 2026-11-25 (the press README, «Proven on msa2 (2026-11-25): part 3 reboots msa2 and
+carries on after its boot»), after !1860 (`a0c314a9`), by two runs by hand. A whole run stopped
+msa2's services, took the snapshots and rebooted nas and kopia, then sent msa2 its safe stop —
+`prepared in 4.1s — clean` — and msa2's shutdown ended the run, its record still `running` and
+its stop step starting nothing; 45 s after msa2's kernel the trigger started the unit, which
+carried the same run on, read msa2 back in 76 s on the system it was to boot, and waited 813 s for
+green, the last red `hosts_nixci`, whose tick had failed while msa2's GitLab was away; the run ended
+`not live` at `green` and its stop step started nothing. A second run, killed with SIGKILL four
+asks into its green wait, was recorded `died` by its stop step, which started nothing. msa2 was
+dark 24 s and 20 s from its journal's end to its kernel, and its services were off about 11 minutes
+in each run. The pirates world, down before the first run, ran after its boot, started by the
+boot's own `foundryvtt-smoke-start`: what runs after msa2's reboot is what its boot starts.

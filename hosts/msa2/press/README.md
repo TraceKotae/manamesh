@@ -827,8 +827,9 @@ A run:
    step decides — unless the 20 minutes have passed, when the run is written `died`, msa2
    never having gone down. msa2's boot started its services, and **part 3 starts none after
    it**, the units its stop stopped included (Daniel, 2026-11-24, D5 of #56: *"A boot always
-   starts the same services, regardless of what was on."*): a game pod or a Foundry world that
-   was up before the run is down after it;
+   starts the same services, regardless of what was on."*): what runs after it is what msa2's
+   boot starts — its own units included, such as `foundryvtt-smoke-start`, which started the
+   pirates world at the first proof's boot though it was down before the run;
 8. **waits for the estate to turn green** (`green`): every row's newest result on the
    watch-tower's Gatus, asked of [`estate.py`](estate.py) — the one place that knows how, so
    that the day Gatus is replaced only that file changes (Daniel, 2026-11-14) — every 30 s, up
@@ -4227,3 +4228,52 @@ wall does not start it`.
   and its next push landed at 20:21:58Z. The check names the error's type and not its reason
   (`hosts/msa2/obsidianai-doors/doors_check.py`, `push`), so the cause is unread: a sighting for
   [[mesh-reachability-gaps]].
+
+## Proven on msa2 (2026-11-25): part 3 reboots msa2 and carries on after its boot
+
+[[press-carries-on-after-msa2]], [[pi-consolidation]] #56, read on msa2 after !1860 (`a0c314a9`,
+merged 08:26:12Z, applied on msa2 by 08:36:21Z; nas and kopia took no new system) with the estate in
+sync, Gatus green and nothing staged, by two runs by hand — on Daniel's D6 (*"B"*): one whole, to
+`green`, and one killed with SIGKILL while its carry-on waited for green. Each was started with
+`systemctl start --no-block manamesh-press-live` and followed from the hub's feed, and the kill was
+one ssh session on msa2 that waited for the green station to be under way. Before them, the landing
+itself started `manamesh-press-carry-on.timer`, whose first run, 30 s after the switch, said `no
+run of part 3 waits to be carried on — nothing to start` and ended clean; and the installed
+`press-feed`, an update staged in a scratch state folder under `/run`, answered `part 3 is built as
+far as the estate turning green, so the wall does not start it`.
+
+| | Run `20261125T083732Z`, whole | Run `20261125T090218Z`, killed in its green wait |
+|---|---|---|
+| started, the stop, the snapshots | 08:37:32Z; 29 of 29 stopped in 22.9 s, 4 already down; 16 of 16 in 289 s | 09:02:18Z; the same, the stop at 09:02:19Z |
+| nas, kopia | `back in 61 s`, `back in 75 s`, each on the system it was to boot, its pool ONLINE | `back in 61 s`, `back in 70 s` |
+| msa2's send | 08:45:03Z: its safe stop `0/0 stopped` — the services were off — the hub and the pager dropped, `prepared in 4.1s — clean` at 08:45:07Z | 09:12:33Z; `prepared in 4.2s — clean` at 09:12:37Z |
+| the shutdown's stop of the unit | 08:45:07Z: `msa2 goes down by part 3's own reboot (SIGTERM) … the run carries on after it`; its stop step the same second, `which is going down … nothing is started`; the unit `Deactivated successfully` — the record still `running`, `parked` | 09:12:37Z; the stop step at 09:12:38Z, the same words |
+| msa2 dark | journal stopped 08:45:10Z, kernel 08:45:34Z; the hub up at 08:45:50Z, the wall's feed away about a minute (08:45:13Z–08:46:13Z, read every 15 s) | journal stopped 09:12:40Z, kernel 09:13:00Z; the hub up at 09:13:17Z |
+| the trigger and the carry-on | 08:46:19Z: `msa2 is back from part 3's own reboot of run 20261125T083732Z — manamesh-press-live.service started`; the same second `carried on after msa2's reboot`, `msa2: back in 76 s`, on `jam4iw0x…`, the system it was to boot, a new boot id | 09:13:46Z, `back in 73 s` |
+| `green` | 28 asks, 19 rows red at most, green at 08:59:53Z — 813 s; the last red `hosts_nixci`, from nixci's update tick that failed while msa2's GitLab was away (red 08:47:53Z–08:59:44Z) | 4 asks, still red (`mesh_handshake-canary`, `services_obsidianai-doors`), when the kill came at 09:15:26Z |
+| how it ended | `not live` — `part 3 is built as far as the estate turning green, and a run ends there: msa2's boot started its services`; the stop step started nothing, the unit clean | the stop step recorded it `died` — `killed by SIGKILL — signal; found by its unit's stop step` — `green` bad, `ended without a word`; started nothing; the unit `failed`, `Result=signal`, reset by hand at 09:15:53Z; every row green again at 09:20:08Z, `services_obsidianai-doors` last |
+| the services off | 08:37:33Z until msa2's boot brought them back — gitlab, nextcloud and jellyfin at 08:48:11Z, about 10½ minutes | 09:02:19Z to 09:13:39Z, about 11 minutes |
+
+- **The press's own reboot hands over and nothing holds the shutdown**: the run's process ended at
+  the shutdown's SIGTERM in the second its safe stop finished, its stop step started nothing and
+  wrote nothing over the waiting run, and msa2 was dark 24 s (run 1) and 20 s (run 2) from its
+  journal's end to its kernel. The reporter's poke at that stop was refused by systemd — `Transaction
+  … is destructive` — and its `-` kept it from failing anything.
+- **The run waits to be carried on, and is**: `carry-on.json` stood from the send until the carry-on
+  took it, the wall drew the run at msa2's station across the reboot, and the trigger started the
+  unit once, 45 s after msa2's kernel (run 1: its timer's 30 s after the boot's timers). The run's
+  `away` for msa2 stayed empty: the shutdown's stop reached it before its next once-a-second read of
+  systemd saw `stopping`.
+- **What msa2's boot starts is what runs** (D5): the pirates world, down before run 1, ran after its
+  boot — started by `foundryvtt-smoke-start` (ADR-0052), the boot's own unit, not by part 3.
+- **The green wait waited out the press's own reds**, as #56 sized it: every row but `hosts_nixci`
+  was green within seven minutes of msa2's kernel — `services_gitlab` at 08:50:43Z,
+  `services_obsidianai-doors`, whose check had failed in the outage, at 08:52:18Z — and `hosts_nixci`
+  last, a tick inside the GitLab's absence. forgebee's ticks fell outside that absence in both runs,
+  and nixci's in the second. `reboot_nixci`, `reboot_wallbee` and `reboot_forgebee` were excused and
+  none was red.
+- **Not seen on msa2:** a send systemd refuses, an msa2 that never goes down, one that comes back on
+  another system or past its 20 minutes, a green that ends at its bound, and the trigger finding a
+  file it cannot read — each fired in the suite alone; msa2 back on another system is #57's to fire
+  live ([[press-holds-at-a-box]]). A run killed between msa2's send and its way down.
+
