@@ -697,8 +697,9 @@ let
   # it typed them, and their exit — a lift's 0 when `main` is open everywhere, a read's 0
   # when every box was read. What a lift says goes to the journal too, under its own name,
   # so that a lift is on record (`journalctl -t manamesh-press`); a read of the boxes is no
-  # event, and is not. A hold fails part 2's unit, which is what keeps hosts_msa2 red for
-  # as long as it stands: a lift that went through clears that.
+  # event, and is not. A hold fails its part's unit — part 2's, or part 3's since #57
+  # (press/live.py, WHERE A RUN HOLDS) — which is what keeps hosts_msa2 red for as long as it
+  # stands: a lift that went through clears both.
   manamesh-press = pkgs.writeShellApplication {
     name = "manamesh-press";
     runtimeInputs = [ press-prepare config.systemd.package pkgs.coreutils ];
@@ -715,7 +716,7 @@ let
         rc=0
         press-stage --roster ${rosterFile} "$@" 2>&1 | tee >(systemd-cat -t manamesh-press) || rc=$?
         if [ "$rc" -eq 0 ]; then
-          systemctl reset-failed 'manamesh-press-stage@*.service' 2>/dev/null || true
+          systemctl reset-failed 'manamesh-press-stage@*.service' ${liveUnit} 2>/dev/null || true
         fi
         exit "$rc"
       }

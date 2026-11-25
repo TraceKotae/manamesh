@@ -143,7 +143,10 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    starts and read back on a new boot, its system and its pool ([[press-reboots-nas-and-kopia]];
    `hosts/msa2/press/README.md`, «A run of part 3») — and step 4 too: it reboots msa2 through
    its safe stop, carries itself on after msa2's boot and waits for every Gatus row to turn
-   green ([[press-carries-on-after-msa2]]).
+   green ([[press-carries-on-after-msa2]]). Since 2026-11-25 a box that does not come back as it
+   was to, or an estate that does not turn green, holds the press by name until
+   `manamesh-press lift` ([[press-holds-at-a-box]]); a box it sent a reboot that is not back
+   keeps msa2's services dark, and a hand starts them once it is.
 4. **Reboot msa2**: `ssh root@msa2 manamesh-safe-stop reboot` — pods start on boot with
    `/tank` available. (If msa2 ever boots while nas is down, tank-backed pods strand with
    partial stacks: remedy = `ls /tank` to re-trigger the automount, then restart the

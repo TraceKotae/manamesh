@@ -242,6 +242,10 @@ class Suite(unittest.TestCase):
             ("staged, and the part built as far as feed.py says", dict(staged=staged, main="closed"),
              False, feed.LIVE_BUILT, feed.LIVE_PARTIAL % feed.built_words(feed.LIVE_BUILT)),
             ("staged, the part built whole", dict(staged=staged, main="closed"), False, None, None),
+            # A hold's lift opens main and leaves the stage: the row offers the same update again
+            # (Daniel, D3 of #52, built in #57).
+            ("staged, main open again after a hold's lift, the part built whole", dict(staged=staged),
+             False, None, None),
         ]
         for what, stands, running, built, why in cases:
             with self.subTest(what):

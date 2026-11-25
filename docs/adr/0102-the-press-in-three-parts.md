@@ -2918,3 +2918,63 @@ asks into its green wait, was recorded `died` by its stop step, which started no
 dark 24 s and 20 s from its journal's end to its kernel, and its services were off about 11 minutes
 in each run. The pirates world, down before the first run, ran after its boot, started by the
 boot's own `foundryvtt-smoke-start`: what runs after msa2's reboot is what its boot starts.
+
+## Amendment (2026-11-25): a box that does not boot what it staged holds part 3, and every box is asked before anything stops ([[pi-consolidation]] #57)
+
+Shown #57 with six calls and a recommendation each, Daniel answered *"D0 #57 alone as
+recomended"*, *"D1 - D5 as recommended"*, then *"go"*. His D3 of 2026-11-22 (above: a hold in
+part 3 is lifted as any hold is, and part 3 then walks again from its start) and his rule on
+26.11's boot counting stand, and are what this builds.
+
+- **#57 alone, in two landings** (D0): the change, then the records with the proof.
+- **What holds** (D1, A). Decision 7 for part 3: once a box's reboot went out and was not refused,
+  every bad ending holds the press — `not back in 20 min`, `booted another system`, a pool not
+  ONLINE or not there, a box unread on its new boot, `never went down`, msa2 read back after its
+  own boot among them — and so does an estate that does not turn green after msa2, at its bound.
+  Nothing before a box's send holds, nor a send refused, nor the backup box, the stop or the
+  snapshots: there the run ends `not live` and the third row offers part 3 again once mended, as
+  his D3 of 2026-11-23 said for a failed snapshot. Put beside it: only the three endings the task
+  named, a pool that came back degraded then ending `not live` and the row offering another outage
+  on it.
+- **What a hold is** (D2, A; part 2's hold, but `main`). The run ends `held` and its unit fails,
+  so `hosts_msa2` reds — the page that still goes when ntfy is what is down — and the reporter
+  pages the hold by name with no code of its own (#51). The hold names the box, or `green`, since
+  when, why in the station's own sentence, the lift and the run as it ended. **`main` is left as it
+  stands**: part 2's hold writes it closed, and part 3's must not, since a run of it by hand never
+  closed it. The services do as they would without a hold — started where every box rebooted is
+  back, dark while one is away (his D1 of 2026-11-24), nothing started after msa2's reboot (his D5
+  of that day). The lift clears part 3's failed unit as it clears part 2's. Put beside it: the
+  unit left clean, the press's own page alone.
+- **Every box first** (D3, A — how his *"part 3 then refuses"* after a landing on top is built):
+  before anything stops, a run asks every box it will reboot what that box's station asks right
+  before its send, and one that cannot be read, does not stand on the staged update, or whose pool
+  is not ONLINE ends the run `not live` with nothing stopped, by name, as a backup box that does
+  not answer does. It holds nothing, for nothing is broken; a box off the staged update names what
+  takes the stale stage out, the lift with `--anyway`. Each station still asks again before its
+  send. Put beside it: the box found at its own station, after the stop and the snapshots — an
+  outage for nothing; and a task of its own.
+- **The words** (D4, as offered): the page in #51's words and the wall in its own; a hold's `box`
+  is the box's name or `green`; a box before msa2 that is not back adds `— msa2's services stay
+  dark until it is back, and a hand starts them`; a box off the update ends `… does not stand on
+  the staged update — <its words>; nothing was stopped. An update that landed after a lift sits on
+  top of it: manamesh-press lift --anyway takes the stage out, and part 2 stages the next`.
+- **Its proof is three runs by hand on the live estate, nothing staged** (D5, A), each hold lifted
+  once read back: nas pointed once at its generation before by its loader (`bootctl set-oneshot`)
+  comes back on another system; after that lift, a run from its start, kopia's loader told to wait
+  past the reboots' 20 minutes (`bootctl set-timeout-oneshot`), so it is not back; after that lift,
+  the hello pod stopped after msa2's boot, so the estate is not green by its bound. msa2 itself not
+  back or on another system, and a staged update kept across a lift, are the suite's. Put beside
+  it: two runs, or one run and a clean walk after its lift, the rest in the suite.
+
+What the build settled, the agent's:
+
+- **A hold is told from the run's own record**: the estate not green holds at `green`; a box holds
+  once its entry says its reboot was sent (`asked`) and not refused (`taken` not false). One
+  function asks it for both places a run ends, the run and its carry-on after msa2's boot.
+- **It is written after the run's last status**, as part 2's, so the run it carries is the run as
+  it ended; one the entry will not take is said in the journal, and the run's record and its failed
+  unit say the rest.
+- **A run stopped, crashed or killed holds nothing**: it fails its unit, as before. An msa2 that
+  never comes back writes no hold, for nothing of the press runs.
+- **The first ask of every box is recorded** (`ready` in the run's record) and said under the
+  stop's station, which ends red with the boxes' few words where one was not ready.

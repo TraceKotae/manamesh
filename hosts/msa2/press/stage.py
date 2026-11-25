@@ -213,7 +213,9 @@ be lifted. It runs under the press's one lock, so never beside a part. What it f
 decides what it does (Daniel, 2026-11-20 and 2026-11-21):
     * A hold: it opens `main` and takes the hold away. What a lift does NOT do is undo a
       merge or a stage: after a hold the repos that merged stay merged and the boxes that
-      staged stay staged, and the record of the run that stopped says which.
+      staged stay staged, and the record of the run that stopped says which. A hold of
+      part 3's (live.py, WHERE A RUN HOLDS) is lifted alike: the stage stays, and part 3
+      then walks again on the same update, from its start (Daniel, 2026-11-22, D3 of #52).
     * An update staged, and no hold: it reads the six boxes FIRST. When each has booted
       what it staged (boxes.py, `boot`), it marks the update live — `live` in the entry,
       `staged` gone — and opens `main`. Otherwise it names the boxes and opens nothing.

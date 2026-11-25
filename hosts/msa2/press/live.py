@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """press-live — the press's part 3, as far as it is built (ADR-0102, and its amendments of
-2026-11-22, 2026-11-23 and 2026-11-24). Part 3 takes a staged update live: msa2's services stop,
-the snapshots are taken and every box reboots in the roster's order, each read back on what it
-staged, and `main` opens. It is built along its walk, a session a station ([[pi-consolidation]]
-#53 to #59), and this program walks as far as it is built: the stop since #53, the snapshots
-since #54, since #55 the reboots of the boxes the roster has before the press's own — nas and
-kopia, each through its safe stop — and since #56 the press's own box, msa2, through its safe
-stop, the run carried on after msa2's boot, and the estate turning green.
+2026-11-22, 2026-11-23, 2026-11-24 and 2026-11-25). Part 3 takes a staged update live: msa2's
+services stop, the snapshots are taken and every box reboots in the roster's order, each read
+back on what it staged, and `main` opens. It is built along its walk, a session a station
+([[pi-consolidation]] #53 to #59), and this program walks as far as it is built: the stop since
+#53, the snapshots since #54, since #55 the reboots of the boxes the roster has before the
+press's own — nas and kopia, each through its safe stop — and since #56 the press's own box,
+msa2, through its safe stop, the run carried on after msa2's boot, and the estate turning green.
+Since #57 every box is asked before anything stops (EVERY BOX FIRST), and a box that does not
+come back as it was to, or an estate that does not turn green, holds the press (WHERE A RUN
+HOLDS).
 
     press-live --roster FILE                a run (its unit's ExecStart) — or the carry-on of
                                             a run that waits for it (THE CARRY-ON)
@@ -36,6 +39,19 @@ once the part is built whole (feed.py, PART 3'S ANSWER). A run starts only insid
 anywhere else would leave them down. A start that finds a run waiting to be carried on after
 msa2's reboot (feed.py, A RUN THAT CARRIES ON) takes the lock past it, carries that run on or
 writes what became of it, and starts no other (THE CARRY-ON).
+
+EVERY BOX FIRST (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #57: «as recommended»). Before the
+backup box is asked and before anything stops, a run asks every box it will reboot what that
+box's own station asks right before its send (boxes.py, `ready`), each up to BEFORE_TRIES times a
+poll apart: its boot id, the system it boots next — held to the staged update where one is — and
+its pool. One that cannot be read, does not stand on the staged update, or whose pool is not
+ONLINE ends the run `not live` with nothing stopped, by name, as a backup box that does not
+answer does: the run would otherwise find it at that box's own station, after the stop and the
+snapshots — an outage for nothing. It holds nothing, for nothing is broken. A box that no longer
+stands on the staged update is what a landing after a lift leaves — the lift opens `main`, and a
+merge then stages on top of the update (WHERE A RUN HOLDS) — and the words say what takes the
+stale stage out: the lift with `--anyway`. Each station still asks its box again right before
+its send: a box can change in the minutes the stop and the snapshots take.
 
 THE BACKUP BOX. A run that walks the snapshots first asks the backup box whether it answers —
 the jobs' own pre-flight question, `kopia-mesh repository status`, as patient as theirs
@@ -90,10 +106,8 @@ before. Daniel's rule at #52 holds it to those three and nothing more. The recor
 sent the reboot before the send, so that the stop step of a run killed under it waits for the
 box. The station is done with `back in <n> s`; else bad by name — `reboot refused`, `never
 went down`, `not back in 20 min`, `booted another system`, `pool DEGRADED` (D4 of #55) — and
-the run ends there `not live`, the boxes after it waiting. A hold at the box is #57's
-([[press-holds-at-a-box]]; D3 of #55): until then a reboot that went wrong pages nothing of
-the press's own — the band, the record and the journal say it, Gatus's `hosts_<box>` pages a
-box that stays away, and the stop step's failure pages one that is not back (below).
+the run ends there, the boxes after it waiting: `not live` where no reboot went out — the box
+not rebooted, or its send refused — and `held` once one did (WHERE A RUN HOLDS).
 
 THE PRESS'S OWN REBOOT (`reboot-<own>`, msa2's: walk.py marks it `blind`, for it takes the hub
 and the wall's feed with it). The box the run itself runs on is asked and held as any box
@@ -109,8 +123,9 @@ POLL_S, until the box is going down, and the shutdown's stop then ends it: it wr
 as it stands — still `running`, the station on `safe stop and reboot` — and ends clean. A send
 systemd refuses is `reboot refused`; a box that is not going down PRESS_OWN_DOWN_S after the
 send — the safe stop's own bound and a minute — `never went down`; either way the file goes,
-the run ends `not live`, and the stop step starts the services again as after any run that
-ends before msa2's reboot.
+and the stop step starts the services again as after any run that ends before msa2's reboot:
+the refused send ends the run `not live`, the box that never went down `held` (WHERE A RUN
+HOLDS).
 
 THE CARRY-ON (Daniel, 2026-11-24, D1 of [[pi-consolidation]] #56: «as recommended»). Once msa2
 is back the boot's trigger — a timer on OnActiveSec, never OnBootSec, which a switch long after
@@ -121,7 +136,8 @@ that finds such a run carries it on in its own unit — the same run, record, lo
 — and starts no other: it reads msa2 back as any box (`back`: a new boot id, the system it was
 to boot, its pool ONLINE where it was before) and walks on to `green`. A box that answers
 past its time is `not back in 20 min`, and the run is not carried on; one on another system
-is `booted another system`, named. A start in the boot the run was sent from does nothing:
+is `booted another system`, named; either holds the press (WHERE A RUN HOLDS). A start in the
+boot the run was sent from does nothing:
 the run's own stop step decides (THE START-BACK) — unless the time to carry on has passed,
 when the box never went down and the run is written so. msa2's boot started its services:
 part 3 starts none after it, the units its stop stopped included (Daniel, 2026-11-24, D5 of
@@ -135,8 +151,32 @@ update fails inside that absence and keeps its row red until its next tick, 27 m
 2026-11-23. The reboot debt of every box the roster has after the press's own is excused (D2
 of #56; estate.py, WHAT IS EXCUSED). The station is done with `green in <n> s`; while it waits
 it says the rows that are red, or that Gatus was not read; at the bound it is bad by name —
-`still red at 50 min — <rows>`, `Gatus unread` — and the run ends `not live` there (D4 of #56;
-the hold for it is [[press-holds-at-a-box]]'s).
+`still red at 50 min — <rows>`, `Gatus unread` — and the run ends there `held`, at `green` (D4
+of #56; WHERE A RUN HOLDS).
+
+WHERE A RUN HOLDS (Daniel, 2026-11-25, D1 and D2 of [[pi-consolidation]] #57: «as recommended»;
+ADR-0102, decision 7). A box that does not come back as it was to once its reboot went out and
+was not refused — `not back in 20 min`, `booted another system`, `pool <state>`, `pool not there`,
+`unread on the box`, `never went down`, the press's own box read back after its boot among them —
+and an estate that does not turn green after msa2 hold the press. The run ends `held` and its
+unit fails, so hosts_msa2 reds — the page that still goes when ntfy is what is down, as for part
+2's holds — and `hold`, where the press stands (feed.py, WHERE THE PRESS STANDS), names the box,
+or `green`; since when; why, in the station's own sentence; the command that lifts it; and the run
+as it ended, which the wall's band draws for as long as the hold stands. It is written after the
+run's last status, as part 2's is, and the reporter pages it once, by name (report.py, A HOLD'S
+PAGE): part 3's unit is a part's unit. `main` is left as it stands — closed where an update is
+staged, open after a run by hand, which never closed it — where part 2's hold writes it closed.
+The why of a box before the press's own that is not back says that msa2's services stay dark
+until it is back, and that a hand starts them (THE START-BACK). Nothing before a box's send holds
+— a box not read, not staged or not ready, a send refused — nor the backup box, the stop or the
+snapshots (Daniel, 2026-11-23, D3 of #54: the row offers part 3 again once mended), nor a run
+stopped, crashed or killed, which fails its unit as before. The lift takes a hold away as it takes
+part 2's (stage.py, THE LIFT): it opens `main`, reads no box and leaves the stage, so part 3 then
+walks again from its start on the same update, a second whole outage (Daniel, 2026-11-22, D3 of
+#52: «B»); the hand's command clears part 3's failed unit with it (hosts/msa2/press.nix). The
+press builds no fall-back of its own: 26.11's boot counting brings it, and the press only reacts
+to one (Daniel, 2026-11-22). A press's own box that never comes back writes no hold: nothing of
+the press runs then.
 
 THE START-BACK. A run that ends before msa2's own reboot — every run, while the part is built as
 far as its snapshots — leaves the services to the unit's stop step, not to a line at the
@@ -174,10 +214,12 @@ which the press's entry on the hub's feed carries to the wall (feed.py). Kept se
 the other parts' runs are.
 
 HOW A RUN ENDS (`outcome`). `not live`: it walked every station that is built and ended there —
-or the backup box did not answer, or a station went bad — and the unit is clean: a part that
-declines to go on is no fault of its unit, and the record and the wall say why, as for part 2's
-gated runs. `stopped`, `crashed`: told to stop, or met what
-it has no name for; the unit fails, and hosts_msa2 pages. `died`: it ended without a word —
+or a box or the backup box was not ready, or a station went bad before any reboot went out —
+and the unit is clean: a part that declines to go on is no fault of its unit, and the record and
+the wall say why, as for part 2's gated runs. `held`: a box did not come back as it was to once
+its reboot went out, or the estate did not turn green (WHERE A RUN HOLDS); the unit fails,
+hosts_msa2 pages, and the reporter pages the hold by name. `stopped`, `crashed`: told to stop, or
+met what it has no name for; the unit fails, and hosts_msa2 pages. `died`: it ended without a word —
 written by its unit's stop step, or by the next start. `live`, the part's product, once the part
 is built whole. A run that msa2's reboot ended keeps `running` until it is carried on, and its
 record says so (`parked`); the carry-on writes `carried` and ends it as any run ends.
@@ -241,6 +283,9 @@ BEFORE_KEYS = ("boot_id", "booted", "profile", "pool")
 AFTER_KEYS = ("boot_id", "booted", "pool")
 # How a run ends that walked all that is built, or met a bad station — and the part's product.
 NOT_LIVE = "not live"
+# How a run ends that a box did not come back from as it was to, or where the estate did not turn
+# green — part 2's word for the same (WHERE A RUN HOLDS).
+HELD = "held"
 LIVE = feed.PRODUCT[PART]
 # The stop's published receipt (modules/stop-pods/stop_pods.py, `Progress`).
 RECEIPT_SCHEMA = "stop-pods/v1"
@@ -792,6 +837,41 @@ def stop_services(rec, conf, moved, child):
     return [words_ for words_, _ in problems]
 
 
+# ---------------------------------------------------------------- every box first
+
+def ask_boxes(rec, conf, moved, to_boot, want):
+    """EVERY BOX FIRST (the header), before anything stops: each box the run will reboot asked
+    what its own station asks right before its send (boxes.py, `ready`). Returns (the problems,
+    in the record's words; the boxes that do not stand on the staged update) — none when every
+    box is ready. `want` is {box: (commit, system)}, what part 2 staged, empty with nothing
+    staged."""
+    moved(walk.begin(rec["walk"], STOP, time.time(), doing="asking the boxes"))
+    rec["ready"] = {}
+    problems, off, briefs = [], [], []
+    for box in to_boot:
+        name = box["name"]
+        said, unread = ask_tries(box, conf)
+        if said is None:
+            how, brief, words = boxes.UNREAD, "unread", "it was not read, asked %d times: %s" % (
+                BEFORE_TRIES, unread)
+        else:
+            how, brief, words, _ = boxes.ready(said, want.get(name), conf["tries"])
+        rec["ready"][name] = {"ok": how == boxes.READY, "brief": brief, "words": words,
+                              "said": kept(said, BEFORE_KEYS)}
+        if how == boxes.READY:
+            continue
+        briefs.append("%s: %s" % (name, brief))
+        if words.startswith(boxes.OFF_UPDATE + ": "):
+            off.append(name)
+            problems.append("%s does not stand on the staged update — %s"
+                            % (name, words[len(boxes.OFF_UPDATE) + 2:]))
+        else:
+            problems.append("%s: %s" % (name, words))
+    if problems:
+        moved(walk.fail(rec["walk"], STOP, time.time(), clip(", ".join(briefs), 80)))
+    return problems, off
+
+
 # ---------------------------------------------------------------- the backup box, and the snapshots
 
 def job_unit(conf, job):
@@ -1318,6 +1398,60 @@ def reboots_sentence(rec):
     return ", ".join(parts)
 
 
+# ---------------------------------------------------------------- where a run holds
+
+def hold_of(rec, before):
+    """WHERE A RUN HOLDS (the header): (where, why) of the ending a run's record says — or None
+    where it holds nothing. The estate not turning green holds at `green`; a box holds once its
+    reboot went out and was not refused, read from its own entry: sent (`asked`), and not
+    `taken: false`. `before` names the boxes before the press's own, whose services stay dark
+    while one is not back (THE START-BACK)."""
+    green = rec.get("green")
+    if isinstance(green, dict) and green.get("ok") is False:
+        return GREEN, green.get("reason") or "the estate did not turn green"
+    acts = {act.get("id"): act for act in rec.get("walk") or []}
+    for name, one in (rec.get("reboots") or {}).items():
+        if not (isinstance(one, dict) and one.get("ok") is False and one.get("asked") is not None
+                and one.get("taken") is not False):
+            continue
+        why = one.get("reason") or "it did not come back as it was to"
+        brief = (acts.get(REBOOT + name) or {}).get("failed") or ""
+        if name in before and (brief.startswith("not back") or brief == "pool not there"):
+            why += " — msa2's services stay dark until it is back, and a hand starts them"
+        return name, why
+    return None
+
+
+def write_hold(roster, state, rec, where, why):
+    """The hold a run leaves where the press stands (feed.py, WHERE THE PRESS STANDS): where —
+    the box, or `green` — since when, why, the command that lifts it, and the run itself in the
+    entry's own shape, which the wall's band draws for as long as the hold stands. `main` is left
+    as it stands (Daniel, D2 of #57): part 2's hold writes it closed, and a run of part 3 by hand
+    never closed it. Written after the run's last status, so the run it carries is the run as it
+    ended."""
+    status = feed.read_status(feed.status_path(state, PART), what="part 3's status")
+    feed.write_stands(state, hold={
+        "box": where, "at": rec["ended"], "why": clip(why, 300),
+        "lift": roster["merge"]["lift"], "run": feed.run_of(PART, status)})
+
+
+def hold_it(roster, state, rec, held):
+    """Leave the hold a run owes (`write_hold`), as far as the entry lets it be written: one that
+    could not be is said, and the run's record and its failed unit say the rest. 0 when it was
+    written, 1 when not."""
+    where, why = held
+    try:
+        write_hold(roster, state, rec, where, why)
+    except (Exception, prepare.Stopped) as e:  # noqa: BLE001 — the run's record stands, and says the same
+        say("the hold was not written into the press's entry (%s) — the run's record and its "
+            "failed unit say it: held at %s — %s" % (clip("%s: %s" % (type(e).__name__, e), 200),
+                                                    where, clip(why, 200)))
+        return 1
+    say("the press is held at %s — %s; lifted by hand on msa2: %s"
+        % (where, clip(why, 300), roster["merge"]["lift"]))
+    return 0
+
+
 # ---------------------------------------------------------------- a run
 
 def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
@@ -1342,6 +1476,8 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         # The last station this run walks: as far as the part is built.
         "built": upto[-1],
         "update": update,
+        # Each box the run will reboot, asked before anything stops (`ask_boxes`).
+        "ready": None,
         "stop": {"unit": conf["unit"], "began": None, "ended": None, "took_s": None,
                  "exit": None, "said": None, "receipt": None, "keep_up": None, "ok": None,
                  "reason": None},
@@ -1366,7 +1502,8 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         "walk": walk.usual(walk.stations(PART, roster["boxes"]), earlier_walks(runs_dir)),
     }
     child = {"proc": None}
-    code = 0
+    # The hold a run that ends `held` owes (WHERE A RUN HOLDS): where, and why.
+    code, held = 0, None
 
     def moved(acts):
         told(state, run_dir, rec, acts)
@@ -1387,13 +1524,17 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
                 want = staged_systems(state, update, held_to)
             except prepare.Unread as e:
                 unknown = [str(e)]
+        # Every box the run will reboot, before anything stops: one that is not ready for its
+        # reboot ends the run here (EVERY BOX FIRST).
+        unready, off = (ask_boxes(rec, conf, moved, held_to, want) if held_to and not unknown
+                        else ([], []))
         # The backup box first, where the snapshots are walked: with no answer nothing stops.
-        silent = ask_box(rec, conf, moved) if snapshots and not unknown else []
-        stop_why = [] if (unknown or silent) else stop_services(rec, conf, moved, child)
+        silent = ask_box(rec, conf, moved) if snapshots and not (unknown or unready) else []
+        stop_why = [] if (unknown or unready or silent) else stop_services(rec, conf, moved, child)
         snap_why = (take_snapshots(rec, conf, moved, child)
-                    if snapshots and not (unknown or silent or stop_why) else [])
+                    if snapshots and not (unknown or unready or silent or stop_why) else [])
         boot_why = []
-        if not (unknown or silent or stop_why or snap_why):
+        if not (unknown or unready or silent or stop_why or snap_why):
             for box in rebooting:
                 boot_why = reboot_box(rec, conf, moved, box, want.get(box["name"]))
                 if boot_why:
@@ -1407,6 +1548,17 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
             rec["why"] = ["the staged update: %s — nothing was stopped" % line for line in unknown]
             rec["detail"] += (" — the staged update: %s; nothing was stopped, and nothing is "
                               "started again" % " · ".join(unknown))
+        elif unready:
+            # D4 of #57, Daniel's words: a box off the staged update names what takes the stale
+            # stage out — a landing after a lift leaves one so.
+            on_top = ("an update that landed after a lift sits on top of it: %s --anyway takes "
+                      "the stage out, and part 2 stages the next" % roster["merge"]["lift"])
+            rec["why"] = (["the boxes: %s; nothing was stopped" % line for line in unready]
+                          + ([on_top] if off else []))
+            rec["detail"] += (" — the boxes: %s; nothing was stopped, and nothing is started again"
+                              % " · ".join(unready))
+            if off:
+                rec["detail"] += ". " + on_top[:1].upper() + on_top[1:]
         elif silent:
             rec["why"] = ["the backup box: %s — nothing was stopped" % line for line in silent]
             rec["detail"] += (" — the backup box %s; nothing was stopped, and nothing is started "
@@ -1429,6 +1581,13 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
                               % (stopped_sentence(rec["stop"]["receipt"], conf["keep_up"]),
                                  snapshots_sentence(rec["backup"], conf["left"]),
                                  reboots_sentence(rec)))
+            # Once a reboot went out, a box that did not come back as it was to holds the press
+            # (WHERE A RUN HOLDS).
+            held = hold_of(rec, {box["name"] for box in rebooting})
+            if held is not None:
+                rec["outcome"], code = HELD, 1
+                rec["detail"] += "; held at %s — a hand lifts it on msa2: %s" % (
+                    held[0], roster["merge"]["lift"])
         else:
             rec["why"] = ["part 3 is built as far as %s, and a run ends there: its unit's stop "
                           "step starts the services again" % as_far_as(upto[-1])]
@@ -1472,6 +1631,8 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
         rec["detail"] += (" — crashed: %s; its unit's stop step starts again what the stop "
                           "stopped" % rec["why"][0])
+    if rec["outcome"] != HELD:
+        held = None
     rec["ended"] = iso(now())
     prepare.write_record(run_dir, rec)
     say("run %s: %s — %s" % (run_id, rec["outcome"], "; ".join(rec["why"])))
@@ -1483,7 +1644,15 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         traceback.print_exc()
         say("part 3's status was not written, and still names this run as running: %s"
             % clip("%s: %s" % (type(e).__name__, e)))
+        if held is not None:
+            say("the hold was not written into the press's entry, for part 3's status was not — "
+                "the run's record and its failed unit say it: held at %s — %s"
+                % (held[0], clip(held[1], 200)))
         return 1
+    if held is not None:
+        # After the run's last status, so the hold carries the run as it ended.
+        hold_it(roster, state, rec, held)
+        return code
     if code == 0:
         try:
             prepare.prune(state, roster["keep_days"], run_id, started,
@@ -1565,7 +1734,8 @@ def carry_on(roster, state, lock_fd, conf, carry, upto, ending):
     unpark(state, rec)
     rec["carried"] = {"at": iso(now()), "boot_id": heard.get("boot_id"), "since": carry["since"],
                       "until": carry["until"]}
-    code = 0
+    # The hold a run that ends `held` owes (WHERE A RUN HOLDS): where, and why.
+    code, held = 0, None
 
     def moved(acts):
         told(state, run_dir, rec, acts)
@@ -1595,6 +1765,13 @@ def carry_on(roster, state, lock_fd, conf, carry, upto, ending):
                                                       "; the estate green in %s s" % rec["green"]["took_s"]
                                                       if rec.get("green") else "",
                                                       as_far_as(upto[-1]), booted))
+        # The press's own box not back as it was to, or an estate that did not turn green,
+        # holds the press (WHERE A RUN HOLDS).
+        held = hold_of(rec, ()) if (back_why or green_why) else None
+        if held is not None:
+            rec["outcome"], code = HELD, 1
+            rec["detail"] += "; held at %s — a hand lifts it on msa2: %s" % (
+                held[0], roster["merge"]["lift"])
     except prepare.Stopped as e:
         rec["outcome"], rec["why"], code = "stopped", ["stopped by %s" % e], 1
         rec["walk"] = walk.stop(rec["walk"], time.time(), "stopped")
@@ -1604,6 +1781,8 @@ def carry_on(roster, state, lock_fd, conf, carry, upto, ending):
         rec["outcome"], rec["why"], code = "crashed", [clip("%s: %s" % (type(e).__name__, e))], 1
         rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
         rec["detail"] += " · carried on after its boot, then crashed: %s" % rec["why"][0]
+    if rec["outcome"] != HELD:
+        held = None
     rec["ended"] = iso(now())
     prepare.write_record(run_dir, rec)
     say("run %s: %s — %s" % (run_id, rec["outcome"], "; ".join(rec["why"])))
@@ -1613,7 +1792,15 @@ def carry_on(roster, state, lock_fd, conf, carry, upto, ending):
         traceback.print_exc()
         say("part 3's status was not written, and still names this run as running: %s"
             % clip("%s: %s" % (type(e).__name__, e)))
+        if held is not None:
+            say("the hold was not written into the press's entry, for part 3's status was not — "
+                "the run's record and its failed unit say it: held at %s — %s"
+                % (held[0], clip(held[1], 200)))
         return 1
+    if held is not None:
+        # After the run's last status, so the hold carries the run as it ended.
+        hold_it(roster, state, rec, held)
+        return code
     if code == 0:
         try:
             prepare.prune(state, roster["keep_days"], run_id, datetime.datetime.strptime(

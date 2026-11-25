@@ -88,6 +88,10 @@ ASK_S = 25
 STAGED, RUNNING, FAILED, WAITING, UNREAD = "staged", "running", "failed", "waiting", "unread"
 BOOTED, NOT_BOOTED = "booted", "not booted"
 READY, BACK = "ready", "back"
+# How `ready` begins the sentence of a box that does not stand on the staged update — which part
+# 3's ask of every box before anything stops tells from a box unread or unready (live.py, EVERY
+# BOX FIRST): one name, so the two cannot drift apart.
+OFF_UPDATE = "it does not stand staged on the update"
 # A pool's health as `zpool list -o health` says it when all is well, and what the lane prints
 # where it read no pool (estate-lib's reboot-lane.nix).
 POOL_OK = "ONLINE"
@@ -348,7 +352,7 @@ def ready(said, update=None, tries=2):
             return UNREAD, brief, words, None
         if how not in (STAGED, RUNNING):
             return FAILED, "not staged" if how == WAITING else brief, (
-                "it does not stand staged on the update: %s" % words), None
+                "%s: %s" % (OFF_UPDATE, words)), None
         want = system
     else:
         want = said["profile"]

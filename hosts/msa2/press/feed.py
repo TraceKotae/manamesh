@@ -66,7 +66,8 @@ write once they are built, and each key that is missing is the quiet answer:
              which the module seeds the file with (hosts/msa2/press.nix) — and `by`, who
              says so: the old press, or a hand's lift once every box had booted it
     main     `open` or `closed`: closed from part 2's merge until part 3 has ended
-    hold     null, or the press held where a part stopped and needs a hand: its `box`, `at`,
+    hold     null, or the press held where a part stopped and needs a hand: its `box` — a
+             box, or where else it stopped: `the merge`, `the boxes' stage`, `green` — `at`,
              `why`, `lift` — the command that lifts it, by hand on msa2 — and `run`, the
              run that stopped, in the shape of the entry's own `run`, which the band draws
              for as long as the hold stands
@@ -74,9 +75,12 @@ A file that is not there is all four quiet. One that cannot be read is said in `
 Its writers hold the press's one lock, so no two write at once: part 2's merge, which
 closes `main` there before it merges and leaves a hold when it stops half-way; its last
 station, which names the staged update once every box has staged it, and leaves a hold
-with the boxes named when one does not; and the lift by hand, which opens `main`, takes a
-hold away and — with an update staged — takes the stage away and names the update live
-once every box has booted it (stage.py). Each writes through `write_stands`: the keys it
+with the boxes named when one does not; part 3, which leaves a hold where a box did not
+come back as it was to or the estate did not turn green, and `main` as it stands (live.py,
+WHERE A RUN HOLDS); and the lift by hand, which opens `main`, takes a hold away and — with
+an update staged and no hold — takes the stage away and names the update live once every
+box has booted it (stage.py). A hold's lift leaves the stage, so part 3 can walk again on
+the same update. Each writes through `write_stands`: the keys it
 names change and the others stay — `live`, which the module seeds, among them — and a
 file that could not be read is never written over.
 
@@ -160,7 +164,8 @@ walks with no update staged too — every box then rebooted onto what it runs, w
 each build session of part 3 proves its stations on the live estate (Daniel, 2026-11-22,
 D2 of [[pi-consolidation]] #52). It names no update: part 3 takes the one update that is
 staged, and there is never a second for a start to choose (ADR-0102's amendment of
-2026-11-23). Not near the hosts' quiet hours either: they go for the whole estate once the
+2026-11-23). After a hold's lift `main` is open and the update still staged, so a start
+walks that same update again, from its start (Daniel, 2026-11-22, D3 of #52: «B»). Not near the hosts' quiet hours either: they go for the whole estate once the
 press is built (Daniel, 2026-11-23, [[quiet-hours-removed]]).
 
 PART 3'S ANSWER — what the wall's third row says, and what its start is asked. Its check
