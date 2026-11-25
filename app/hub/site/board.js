@@ -138,17 +138,41 @@ const reached = (st) => st !== "planned";
 // "nothing waits". The page then draws the board it drew before, the tool's order and the
 // `blocked by` line, and the band's ready and waiting read "–".
 const knows = () => Boolean(snap?.counts && "waiting" in snap.counts);
-const readyFirst = (ns) => (knows()
-  ? [...ns.filter((n) => !n.waits), ...ns.filter((n) => n.waits)] : ns);
 
-// An arc's place: 0 can start now; 1 can start once its next session's precondition holds —
-// prose, which nothing can read, so it may still have to wait; 2 waits on other work. A
-// running session's precondition has held.
-function tierOf(g) {
-  if (g.waits) return 2;
-  const n = g.walk?.next;
-  return n && n.status !== "running" && n.precondition ? 1 : 0;
+// ⭐ ONE RULE FOR THE ARCS AND THE PLAN (Daniel, [[board-shows-what-can-start]] session 4). A goal's
+// place is its next session's, as the collector's plan says it (`plan`, board/v4): it waits when
+// it, a goal above it, or a task of that session waits on open work. quiet-hours-removed shows why:
+// its own row waits on nothing, but its first session's task waits on pi-consolidation's work, so
+// the board filed it under "once its precondition holds" while the plan drew it waiting. A goal no
+// session is planned for has only its own wait; a feed from before the plan keeps the rule the page
+// used before it — the goal's own wait, then its next session's precondition.
+let laneIdx = { of: undefined, by: new Map() };
+function laneOf(slug) {
+  if (laneIdx.of !== snap) {
+    const lanes = Array.isArray(snap?.plan?.lanes) ? snap.plan.lanes : [];
+    laneIdx = { of: snap, by: new Map(lanes.map((l) => [l.goal, l])) };
+  }
+  return laneIdx.by.get(slug) ?? null;
 }
+function startOf(g) {
+  const lane = laneOf(g.slug);
+  if (lane) return lane.state;
+  if (g.waits) return "waits";
+  const n = g.walk?.next;
+  return n && n.status !== "running" && n.precondition ? "once" : "ready";
+}
+// What a goal waits on, as its arc says it: its next session's wait, which holds its own.
+const goalWait = (g) => (startOf(g) === "waits"
+  ? laneOf(g.slug)?.sessions?.[0]?.waits ?? g.waits : null);
+const waitOf = (n) => (n.walk ? goalWait(n) : n.waits);
+const readyFirst = (ns) => (knows()
+  ? [...ns.filter((n) => !waitOf(n)), ...ns.filter((n) => waitOf(n))] : ns);
+
+// An arc's place: 0 can start now, or runs; 1 can start once its next session's precondition
+// holds — prose, which nothing can read, so it may still have to wait — or once the work it is
+// planned after is done; 2 waits on other work.
+const TIER_OF = { ready: 0, running: 0, once: 1, waits: 2 };
+const tierOf = (g) => TIER_OF[startOf(g)] ?? 0;
 const TIER_LABEL = [null, "once its precondition holds", "waits on other work"];
 const byTier = (gs) => (knows() ? [0, 1, 2].flatMap((k) => gs.filter((g) => tierOf(g) === k)) : gs);
 
@@ -181,7 +205,7 @@ function arcTrack(sessions) {
 
 function arcBlock(goal, depth) {
   const box = document.createElement("section");
-  const waits = knows() && goal.waits;
+  const waits = knows() && goalWait(goal);
   box.className = `barc${depth ? " epic" : ""}${waits ? " waits" : ""}`;
 
   const head = document.createElement("div");
@@ -194,7 +218,7 @@ function arcBlock(goal, depth) {
   if (waits) {
     const line = document.createElement("div");
     line.className = "arcwait";
-    line.textContent = waitLine(goal.waits);
+    line.textContent = waitLine(waits);
     box.appendChild(line);
   }
 
@@ -219,6 +243,9 @@ function arcBlock(goal, depth) {
       // "waiting on" is a hard wait's word now; a precondition is prose that may already hold.
       if (!knows() && n.precondition) bits.push(`waiting on ${esc(n.precondition)}`);
       else if (n.precondition && n.status !== "running") bits.push(`once ${esc(n.precondition)}`);
+      // The work the plan has it after, which it does not wait on (a soft `after:`).
+      const after = laneOf(goal.slug)?.sessions?.[0]?.after ?? [];
+      if (after.length && n.status !== "running") bits.push(`after ${esc(after.join(", "))}`);
     } else {
       bits.push("every session settled");
     }
@@ -702,6 +729,270 @@ function drawHistory(force = false) {
   sum.textContent = `${last.v} open · ${changeWords(H, w, days)} · ${fin} finished`;
 }
 
+// ---------------------------------------------------------------- the plan
+//
+// ⭐ ORDER, NEVER TIME (Daniel, [[board-shows-what-can-start]]'s Briefing: "it should show more a 'i
+// can start this now' and 'this is blocked by that' rather than being an actual time prediction or
+// 'deadline' tool"). One row per goal with a planned session, one column per step: a session sits
+// one column after the session before it in its goal and after anything it waits on, so its column
+// counts the sessions in front of it — no dates, no durations, no window. The collector places
+// every session (`plan`, board_stats.py) and the page draws it: it decides no column, no state and
+// no order of its own, and joins each session to its goal's row only for its title.
+//
+// Five looks, told apart by shape and weight, never by hue: can start now (solid), running (solid,
+// brightest), once its precondition holds (outlined), after the session before it (dark), waits on
+// other work (dashed). Every wait between goals is a faint line; a finger or the pointer on a goal
+// brightens its own and its soft `after:`, and dims every goal it shares none with. The goals
+// others wait on come first with how many, then by name; what waits comes last, dimmed. A goal no
+// session is planned for is named beneath the plan, never drawn. A tap on a goal's name opens its
+// file, as everywhere on the board.
+//
+// ⚠ A feed from before the field has no plan, which is not "nothing is planned": the plan says
+// unread, and the arcs group by the rule the page used before it.
+// app.css's .pl-head, .pl-group and .pl-lab, and the bars' height.
+const PL_HEAD = 30, PL_GROUP = 26, PL_ROW = 46, PL_BAR = 18;
+const PL_STATES = ["ready", "running", "once", "queued", "waits"];
+const PL_WHY = { ready: "can start now", running: "running", queued: "after the session before it" };
+const PL_KEYS = [["ready", "can start now"], ["running", "running"],
+                 ["once", "can start once its precondition holds"],
+                 ["queued", "after the session before it"], ["waits", "waits on other work"]];
+
+// The collector's plan, checked before a single bar is drawn from it and joined to each goal's own
+// sessions for their titles — or {unread: why}.
+function planModel() {
+  if (!snap || snap.collected_at === null) return { unread: "the board has not been read" };
+  const p = snap.plan;
+  if (p === undefined || p === null) {
+    return { unread: "this feed carries no plan yet; the collector's next run adds it" };
+  }
+  const goals = indexNodes(snap);
+  const bad = { unread: "the feed's plan does not add up" };
+  if (!Array.isArray(p.lanes) || !Array.isArray(p.edges) || !Array.isArray(p.unplanned)) return bad;
+  const lanes = [];
+  for (const l of p.lanes) {
+    const g = goals.get(l?.goal);
+    if (!g || !Array.isArray(l.sessions) || !l.sessions.length || !PL_STATES.includes(l.state)) {
+      return bad;
+    }
+    const byN = new Map((g.sessions ?? []).map((s) => [s.n, s]));
+    const sessions = [];
+    for (const s of l.sessions) {
+      const own = byN.get(s?.n);
+      if (!own || !Number.isInteger(s.col) || s.col < 0 || !PL_STATES.includes(s.state)) return bad;
+      sessions.push({ n: s.n, col: s.col, state: s.state, waits: s.waits ?? null,
+                      after: Array.isArray(s.after) ? s.after : [], title: own.title,
+                      kind: own.kind, precondition: own.precondition, tasks: own.tasks ?? [] });
+    }
+    lanes.push({ goal: l.goal, state: l.state, sessions,
+                 unblocks: Array.isArray(l.unblocks) ? l.unblocks : [] });
+  }
+  return { lanes, edges: p.edges, unplanned: p.unplanned };
+}
+
+// The readout under a finger: what the session is, why it sits where it does, and what it holds.
+function planTip(L, s) {
+  const once = [s.precondition, ...s.after.map((a) => `${a} is done`)].filter(Boolean).join("; ");
+  const why = s.state === "waits" ? waitLine(s.waits)
+    : s.state === "once" ? `can start once ${once}`
+    : PL_WHY[s.state] + (s.state === "queued" && once ? ` · once ${once}` : "");
+  const ahead = s.col === 0 ? "nothing stands in front of it"
+    : `${s.col} session${s.col > 1 ? "s stand" : " stands"} in front of it`;
+  return `<div class="hc-tk">${esc(L.goal)} · ${esc(s.kind || "session")}</div>`
+       + `<div class="hc-tv">#${s.n} ${esc(s.title)}</div><div class="hc-tl">${esc(why)}</div>`
+       + `<div class="pl-tm">${esc(ahead)}</div>`
+       + (s.tasks.length ? `<div class="pl-tm">${esc(s.tasks.join(", "))}</div>` : "");
+}
+
+const plKey = (st, words) => `<span class="pl-key"><svg viewBox="0 0 26 10" aria-hidden="true">`
+  + `<rect class="pl-bar s-${st}" x=".75" y=".75" width="24.5" height="8.5" rx="3"/></svg>`
+  + `${esc(words)}</span>`;
+
+// What the plan was last drawn from: a minute's poll that brings nothing new leaves a finger's
+// readout where it is.
+let planDrawn = "";
+
+function drawPlan(force = false) {
+  if (!snap || $("plan-area").classList.contains("hidden")) return;
+  const box = $("pl-box"), M = planModel();
+  const key = JSON.stringify([M, box.clientWidth]);
+  if (!force && key === planDrawn) return;
+  planDrawn = key;
+  hideTip();
+  box.textContent = "";
+  const sum = $("pl-sum"), note = $("pl-note");
+  sum.textContent = "";
+  note.textContent = "";
+  if (M.unread) {
+    box.innerHTML = `<p class="hc-unread">unread — ${esc(M.unread)}</p>`;
+    return;
+  }
+  const named = M.unplanned.length
+    ? ` ${M.unplanned.length === 1 ? "One goal has" : `${M.unplanned.length} goals have`} no session `
+      + `planned and ${M.unplanned.length === 1 ? "is" : "are"} not drawn: `
+      + M.unplanned.map((g) => `<a class="pl-un" href="#${esc(g)}">${esc(g)}</a>`).join(", ") + "."
+    : "";
+  if (!M.lanes.length) {
+    box.innerHTML = '<p class="hc-unread">no session is planned</p>';
+    note.innerHTML = `<p>${named.trim()}</p>`;
+    return;
+  }
+
+  // The names, beside the rows they name: two columns that must line up, so every height here is
+  // the stylesheet's too, and check.py measures that each name sits on its own row.
+  const labs = document.createElement("div");
+  labs.className = "pl-labs";
+  const plot = document.createElement("div");
+  plot.className = "pl-plot";
+  box.append(labs, plot);
+  const head = document.createElement("div");
+  head.className = "pl-head";
+  labs.appendChild(head);
+  const firstWait = M.lanes.findIndex((L) => L.state === "waits");
+  const ys = [], labEls = [];
+  let y = PL_HEAD;
+  M.lanes.forEach((L, li) => {
+    if (li === firstWait) {
+      const g = document.createElement("div");
+      g.className = "pl-group";
+      g.textContent = TIER_LABEL[2];
+      labs.appendChild(g);
+      y += PL_GROUP;
+    }
+    ys.push(y);
+    y += PL_ROW;
+    const lab = document.createElement("div");
+    lab.className = `pl-lab${L.state === "waits" ? " waits" : ""}`;
+    lab.dataset.goal = L.goal;
+    const top = document.createElement("div");
+    top.className = "pl-top";
+    const a = document.createElement("a");
+    a.className = "pl-slug";
+    a.href = `#${L.goal}`;
+    a.textContent = L.goal;
+    top.appendChild(a);
+    if (L.unblocks.length) {
+      const many = document.createElement("span");
+      many.className = "pl-many";
+      many.textContent = `${L.unblocks.length} wait${L.unblocks.length > 1 ? "" : "s"} on it`;
+      top.appendChild(many);
+    }
+    lab.appendChild(top);
+    const s0 = L.sessions[0], nx = document.createElement("div");
+    nx.className = "pl-next";
+    nx.innerHTML = (L.state === "waits" ? `${esc(waitLine(s0.waits))} · `
+      : L.state === "running" ? "running " : "") + `<b>#${s0.n} ${esc(s0.title)}</b>`;
+    lab.appendChild(nx);
+    labs.appendChild(lab);
+    labEls.push(lab);
+  });
+
+  const Ht = y;
+  const N = Math.max(1, ...M.lanes.flatMap((L) => L.sessions.map((s) => s.col + 1)));
+  const colW = Math.min(96, Math.max(46, (plot.clientWidth - 8) / N));
+  const W = Math.ceil(colW * N) + 8;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${Ht}`, width: W, height: Ht, role: "img",
+                             "aria-label": "the plan: every planned session in order — what can "
+                                         + "start now, and what waits on what" }, plot);
+  const x = (k) => 1 + k * colW;
+  for (let k = 1; k < N; k++) {
+    svgEl("line", { class: "pl-col", x1: x(k), x2: x(k), y1: PL_HEAD - 4, y2: Ht }, svg);
+  }
+  svgEl("rect", { class: "pl-now", x: 1, y: PL_HEAD - 4, width: colW,
+                  height: Ht - PL_HEAD + 4 }, svg);
+  svgText({ class: "pl-nowl", x: 8, y: 16 }, "now", svg);
+  for (let k = 5; k < N; k += 5) {
+    svgText({ class: "hc-lab mid", x: x(k) + colW / 2, y: 16 }, `${k} ahead`, svg);
+  }
+  ys.forEach((yy) => svgEl("line", { class: "pl-rule", x1: 0, x2: W, y1: yy, y2: yy }, svg));
+
+  // Every wait between goals, faint, beneath the bars; the lines of the goal under a finger, bright,
+  // above them.
+  const base = svgEl("g", { class: "pl-edges" }, svg);
+  const geo = new Map(), laneGs = [];
+  M.lanes.forEach((L, li) => {
+    const g = svgEl("g", { class: `pl-lane${L.state === "waits" ? " waits" : ""}`,
+                           "data-goal": L.goal }, svg);
+    laneGs.push(g);
+    const yc = ys[li] + PL_ROW / 2;
+    for (const s of L.sessions) {
+      const x0 = x(s.col) + 3, w = colW - 6;
+      geo.set(`${L.goal}#${s.n}`, { x0, x1: x0 + w, y: yc });
+      const hit = svgEl("rect", { class: "pl-hit", x: x0 - 3, y: ys[li] + 3, width: colW,
+                                  height: PL_ROW - 6 }, g);
+      const bar = svgEl("rect", { class: `pl-bar s-${s.state}`, x: x0, y: yc - PL_BAR / 2, width: w,
+                                  height: PL_BAR, rx: 4, "data-goal": L.goal, "data-n": s.n }, g);
+      svgText({ class: `pl-n${s.state === "ready" || s.state === "running" ? "" : " out"}`,
+                x: x0 + 7, y: yc + 3.5 }, `#${s.n}`, g);
+      const show = (ev) => {
+        bar.classList.add("hot");
+        focus(li);
+        showTip(planTip(L, s), ev.clientX, ev.clientY);
+      };
+      hit.addEventListener("pointermove", show);
+      hit.addEventListener("pointerdown", show);
+      hit.addEventListener("pointerleave", () => {
+        bar.classList.remove("hot");
+        focus(null);
+        hideTip();
+      });
+    }
+  });
+  const route = (e) => {
+    const a = geo.get(`${e.from?.goal}#${e.from?.n}`), b = geo.get(`${e.to?.goal}#${e.to?.n}`);
+    if (!a || !b) return null;
+    const xm = (a.x1 + b.x0) / 2;
+    return { d: `M${a.x1},${a.y} H${xm} V${b.y} H${b.x0}`, cx: b.x0, cy: b.y };
+  };
+  for (const e of M.edges) {
+    const p = e.soft ? null : route(e);
+    if (p) {
+      svgEl("path", { class: "pl-edge", d: p.d, "data-from": `${e.from.goal}#${e.from.n}`,
+                      "data-to": `${e.to.goal}#${e.to.n}` }, base);
+    }
+  }
+  const hot = svgEl("g", { class: "pl-hot" }, svg);
+  const at = new Map(M.lanes.map((L, i) => [L.goal, i]));
+  const near = M.lanes.map(() => new Set());
+  for (const e of M.edges) {
+    const a = at.get(e.from?.goal), b = at.get(e.to?.goal);
+    if (a !== undefined && b !== undefined) {
+      near[a].add(b);
+      near[b].add(a);
+    }
+  }
+  function focus(li) {
+    hot.textContent = "";
+    const off = (k) => li !== null && k !== li && !near[li].has(k);
+    laneGs.forEach((g, k) => g.classList.toggle("dim", off(k)));
+    labEls.forEach((e, k) => e.classList.toggle("dim", off(k)));
+    base.classList.toggle("dim", li !== null);
+    if (li === null) return;
+    for (const e of M.edges) {
+      if (e.from?.goal !== M.lanes[li].goal && e.to?.goal !== M.lanes[li].goal) continue;
+      const p = route(e);
+      if (!p) continue;
+      svgEl("path", { class: `pl-edge on${e.soft ? " soft" : ""}`, d: p.d }, hot);
+      svgEl("circle", { class: "pl-end", cx: p.cx, cy: p.cy, r: 2.5 }, hot);
+    }
+  }
+  labEls.forEach((lab, li) => {
+    lab.addEventListener("pointerenter", () => focus(li));
+    lab.addEventListener("pointerleave", () => focus(null));
+  });
+
+  const n = (st) => M.lanes.filter((L) => L.state === st).length;
+  const total = M.lanes.reduce((acc, L) => acc + L.sessions.length, 0);
+  sum.textContent = [n("running") ? `${n("running")} running` : null, `${n("ready")} can start now`,
+                     `${n("once")} once a precondition holds`, `${n("waits")} waiting`,
+                     `${total} sessions in ${M.lanes.length} goals`].filter(Boolean).join(" · ");
+  const keys = PL_KEYS.filter(([st]) => st !== "running" || n("running"));
+  note.innerHTML = `<div class="pl-keys">${keys.map(([st, w]) => plKey(st, w)).join("")}</div>`
+    + "<p>Columns are <b>order, not time</b>: each session sits one column after the session "
+    + "before it in its goal and after anything it waits on, so its column counts the sessions in "
+    + "front of it — never a date. A precondition written in prose cannot be read, so an outlined "
+    + `bar may still have to wait.${named}</p>`;
+}
+
 $("board-views").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-view]");
   if (!b) return;
@@ -720,7 +1011,10 @@ $("hist-range").addEventListener("click", (ev) => {
 let resizeTimer = 0;
 addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => drawHistory(), 150);
+  resizeTimer = setTimeout(() => {
+    drawHistory();
+    drawPlan();
+  }, 150);
 });
 
 // ---------------------------------------------------------------- markdown
@@ -989,7 +1283,10 @@ function setArea(reader) {
   $("plan-area").classList.toggle("hidden", reader || !plan);
   $("reader-area").classList.toggle("hidden", !reader);
   if (!reader) shown = null;
-  if (!reader && plan) drawHistory();
+  if (!reader && plan) {
+    drawHistory();
+    drawPlan();
+  }
 }
 
 function paintLoading(slug) {

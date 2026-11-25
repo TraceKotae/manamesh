@@ -2080,8 +2080,8 @@ orders and dims by that alone:
   press-refinements` for a task whose goal waits;
 * the arcs come in three groups, each under a legend: can start now; once its precondition holds,
   since a session's `precondition:` is prose that nothing can read and may hold already; and waits
-  on other work, dimmed, each naming what it waits on. `next up` names the first arc that can
-  start now;
+  on other work, dimmed, each naming what it waits on. An arc's group is its next session's place
+  in the plan (below) — one rule in both views. `next up` names the first arc that can start now;
 * the band counts the **tasks** that can start and the tasks that wait — a goal and a watch are
   rows, not work that starts. The `blocked` count, which counted goals and missed every task
   that waits through its goal, is gone, and so are `front` and `next`, which the buckets' own
@@ -2129,6 +2129,49 @@ the URL, the line, the bars and the sum at every window, the band's trend, the w
 note, the readout, no hue and nothing off the panel — on a series of the check's own
 (`boardhistory`, opened on the plan from the URL as a reload does), whatever the queue's own history
 holds that day, and on the old feed (`boardv2`).
+
+**The plan: what can start now, and what waits on what** (Daniel, [[board-shows-what-can-start]]: *"it
+should show more a "i can start this now" and "this is blocked by that" rather than being an actual
+time prediction or "deadline" tool"*). Under the chart the plan view draws every planned session, one
+row per goal that has one and one column per step. A column is **order, never time**: a session sits
+one column after the session before it in its goal and after anything it waits on, so its column
+counts the sessions in front of it — no dates, no durations, no window.
+
+* **The collector places every session; the page draws it.** `plan` on the feed (`board/v4`): each
+  goal's running session, then its planned ones in file order — the schedule — each with its column,
+  its state and what it waits on; the waits between goals as edges; and the goals no session is
+  planned for (`unplanned`). The page decides no column, no state and no order, and joins each
+  session to its goal's row only for its title.
+* **Five looks, told by shape and never by hue:** can start now (solid, `--ink-2`), running (solid,
+  `--ink`), once its precondition holds (outlined) — prose nothing can read, or an open soft
+  `after:`, so it may still have to wait — after the session before it (dark), and waits on other
+  work (dashed, `--dim`).
+* **What makes a session wait:** for the first, its goal's own wait as its row says it; for any, a
+  task of its own that waits on work its goal's earlier sessions neither hold nor already wait on, or
+  is `status: blocked`. A wait on a goal places the session after that goal's last planned session;
+  on a task, after the last session of each goal that holds it. A wait on work no session holds — a
+  task in no session, a goal with none — cannot be ordered: it moves no column, and the session still
+  waits and names it. A soft `after:` sets the column and never makes a session wait; a running
+  session is in the first column whatever its goal waits on.
+* **One rule in both views** (Daniel, session 4 of the goal). A goal's place is its next session's:
+  it waits when it, a goal above it, or a task of that session waits on open work, and the board's
+  arcs group by the plan's word for it. Until then `quiet-hours-removed`, whose own row waits on
+  nothing while its first session's task waits on `pi-consolidation`'s work, sat among the arcs that
+  can start once a precondition holds while the plan drew it waiting.
+* **The rows' order:** the goals others wait on first, with how many (`2 wait on it`), then by name;
+  what waits last, under its legend, dimmed. Every wait between goals is a faint line; a finger or the
+  pointer on a goal brightens its own and its soft `after:` (dotted), dims every goal it shares none
+  with, and the readout says what the session is, why it sits where it does and what it holds. A tap
+  on a goal's name opens its file in the reader. On a phone the names keep a narrow column and the
+  plan scrolls sideways beside them.
+* A feed from before the field has no plan, which is not "nothing is planned": the plan says
+  `unread`, and the arcs group by the rule the page used before it.
+
+`check.py --scenario board` holds the drawn plan against the payload in every pass — the rows in the
+payload's order with their counts, legend and links, every session in its column and state, each name
+on its own row of bars, the lines, a finger on a goal, the sum, the key and the goals named beneath,
+no hue, nothing off the panel — on goals of the check's own (`boardplan`), whatever the queue holds
+that day, and on the old feed (`boardv3`).
 
 It adds **no device**. A goal's sessions are an ordered walk, so they draw as the
 **pipe** — the same `.cistage` + `.node` + `.rlink` object the press ladder and the CI

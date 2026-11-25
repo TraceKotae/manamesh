@@ -23,9 +23,11 @@
 
      ⭐ TWO VIEWS, ONE SWITCH (Daniel, board-shows-what-can-start: "the switch"). `board` is the
      board; `plan` draws how the queue moves — the tasks open at the end of each day as a line,
-     the tasks finished beneath it as bars, over 30 to 180 days. The view and its window live
-     in the URL (`?view=plan&days=60`), so the reload a merge sets off leaves you where you were.
-     The band's `open` is the open count with its change over the chart's window.
+     the tasks finished beneath it as bars, over 30 to 180 days — and the plan: every planned
+     session in order, what can start now and what waits on what, as order and never as time.
+     The view and its window live in the URL (`?view=plan&days=60`), so the reload a merge sets
+     off leaves you where you were. The band's `open` is the open count with its change over the
+     chart's window. A goal's place is one rule in both views: the arcs group by the plan's.
 
      ⭐ A QUEUED ROW DRAWS NO MARK. 78 of 79 live tasks are queued (measured 2026-09-06),
      so a glyph on every row is 98% noise carrying no information. Only active, blocked
@@ -167,6 +169,16 @@
         </div>
         <div class="hc-box" id="hist"></div>
         <p class="hc-note hidden" id="hist-note"></p>
+      </section>
+      <!-- The plan: every planned session in order — one row per goal, one column per step, each
+           session after the session before it and after anything it waits on. Order, never time:
+           no dates, no durations. Drawn from the collector's `plan`, never from the rows above. -->
+      <section class="card">
+        <div class="hc-head">
+          <h2 class="legend">the plan <span class="count" id="pl-sum"></span></h2>
+        </div>
+        <div class="pl-box" id="pl-box"></div>
+        <div class="pl-note" id="pl-note"></div>
       </section>
     </div>
 

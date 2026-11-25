@@ -756,6 +756,7 @@ def scenario_boardunread(fx):
         b["collected_at"] = None
         b["counts"] = None
         b["history"] = None
+        b["plan"] = None
         b["goals"] = []
         b["buckets"] = {"front": [], "next": [], "later": []}
         b["watches"] = []
@@ -974,6 +975,16 @@ def scenario_boardwaits(fx):
             for s in g.get("sessions") or []:
                 if s.get("status") == "running":
                     s["status"] = "planned"
+    # A board/v4 capture places every goal's sessions (`plan`), and the arcs group by it: the
+    # scene's two goals get the lanes the collector would give them ([[board-plan-view]]).
+    lanes = (b.get("plan") or {}).get("lanes")
+    if isinstance(lanes, list):
+        lanes += [{"goal": "_wait-once", "state": "once", "unblocks": [], "sessions": [
+                      {"n": 1, "col": 0, "state": "once", "waits": None, "after": []}]},
+                  {"goal": "_wait-goal", "state": "waits", "unblocks": [], "sessions": [
+                      {"n": 1, "col": 0, "state": "waits",
+                       "waits": {"on": [blk], "blocked": True, "via": None}, "after": []}]}]
+        lanes.sort(key=_plan_order)
     c = b["counts"]
     for k, n in (("tasks", 4), ("ready", 1), ("waiting", 3), ("goals", 2), ("front", 1),
                  ("later", 2)):
@@ -996,6 +1007,7 @@ def scenario_boardv1(fx):
         return fx
     b["schema"] = "board/v1"
     b.pop("history", None)
+    b.pop("plan", None)
     nodes = list(_board_nodes(b))
     live = {n["slug"] for n in nodes}
     for n in nodes:
@@ -1017,6 +1029,100 @@ def scenario_boardv2(fx):
         return fx
     b["schema"] = "board/v2"
     b.pop("history", None)
+    b.pop("plan", None)
+    return fx
+
+
+def scenario_boardv3(fx):
+    """The feed a board/v3 collector wrote — no `plan`. What the page reads in the minutes
+    between a landing and the collector's first run on the new code: the plan says it is unread,
+    never that nothing is planned, and the arcs group by the rule the page used before the plan —
+    the goal's own wait, then its next session's precondition ([[board-plan-view]])."""
+    b = fx.get("board")
+    if not isinstance(b, dict) or not isinstance(b.get("counts"), dict):
+        return fx
+    b["schema"] = "board/v3"
+    b.pop("plan", None)
+    return fx
+
+
+def _plan_order(lane):
+    """The collector's order of the plan's lanes (board_stats.py, `plan`): the goals others wait
+    on first, with how many, then by name; what waits last."""
+    return (lane["state"] == "waits", -len(lane["unblocks"]), lane["goal"].encode())
+
+
+def scenario_boardplan(fx):
+    """The captured board with the check's own goals on its plan, opened on the plan view
+    ([[board-plan-view]]). Whatever the queue holds that day, every shape the plan must draw is
+    here: a goal another waits on, and so first with its count; a session that can start now, one
+    once its precondition holds, one running ahead of an earlier planned one, and the sessions
+    after them; a session mid-lane that waits on work no session holds, and so moves no column; a
+    goal whose own row waits on nothing while its first session's task waits on another goal's
+    work — quiet-hours-removed's shape, which the arcs must group as waiting too; a wait between
+    goals and a soft `after:`; and a goal no session is planned for, named beneath the plan.
+    Each slug starts with `_`, which no task file's does.
+
+    A capture from before the plan cannot carry the scene: it is left unset, and the check fails
+    it by name."""
+    b = fx.get("board")
+    if (not isinstance(b, dict) or not isinstance(b.get("counts"), dict)
+            or not isinstance(b.get("plan"), dict)):
+        return fx
+
+    def ses(n, title, status="planned", tasks=(), pre="", after=()):
+        return {"n": n, "title": title, "status": status, "kind": "build", "tasks": list(tasks),
+                "precondition": pre, "exit": "", "after": list(after), "record": ""}
+
+    def goal(slug, what, sessions, status="queued", waits=None):
+        nx = next((s for st in ("running", "planned") for s in sessions if s["status"] == st), None)
+        return {"slug": slug, "title": slug, "desc": f"the check's own goal: {what}", "area": "hub",
+                "type": "goal", "status": status, "priority": "", "size": "", "adr": "",
+                "blocked_by": [], "parent": "", "opened": "2026-11-25", "waits": waits,
+                "children": [], "sessions": sessions,
+                "walk": {"total": len(sessions), "done": 0,
+                         "next": None if nx is None else {k: nx[k] for k in (
+                             "n", "title", "status", "kind", "precondition")}}}
+
+    def lane(g, state, sessions, unblocks=()):
+        return {"goal": g, "state": state, "unblocks": list(unblocks), "sessions": [
+            {"n": n, "col": col, "state": st, "waits": w, "after": list(af)}
+            for n, col, st, w, af in sessions]}
+
+    wait_ft = {"on": ["_plan-ft"], "blocked": False, "via": None}
+    wait_loose = {"on": ["_plan-loose"], "blocked": False, "via": None}
+    b["goals"][:0] = [
+        goal("_plan-runs", "a session running ahead of an earlier planned one",
+             [ses(1, "planned after another goal's first session", after=["_plan-ft1"]),
+              ses(2, "a session that runs", status="running")], status="active"),
+        goal("_plan-first", "a goal another waits on",
+             [ses(1, "a session that can start now", tasks=["_plan-ft1"]),
+              ses(2, "after the session before it", tasks=["_plan-ft2"]),
+              ses(3, "the work another goal waits on", tasks=["_plan-ft"])]),
+        goal("_plan-once", "a goal whose first session has a precondition",
+             [ses(1, "once its precondition holds", pre="the check's own precondition"),
+              ses(2, "waits on work no session holds", tasks=["_plan-ot"])]),
+        goal("_plan-waits", "a goal that waits through its first session's task",
+             [ses(1, "waits on another goal's work", tasks=["_plan-wt"]),
+              ses(2, "after the session before it", tasks=["_plan-wt"])]),
+        goal("_plan-intent", "a goal no session is planned for", []),
+    ]
+    p = b["plan"]
+    p["lanes"] += [
+        lane("_plan-first", "ready", [(1, 0, "ready", None, ()), (2, 1, "queued", None, ()),
+                                      (3, 2, "queued", None, ())], unblocks=["_plan-waits"]),
+        lane("_plan-once", "once", [(1, 0, "once", None, ()), (2, 1, "waits", wait_loose, ())]),
+        lane("_plan-runs", "running", [(2, 0, "running", None, ()),
+                                       (1, 1, "queued", None, ("_plan-ft1",))]),
+        lane("_plan-waits", "waits", [(1, 3, "waits", wait_ft, ()), (2, 4, "queued", None, ())]),
+    ]
+    p["lanes"].sort(key=_plan_order)
+    p["edges"] = [{"from": {"goal": "_plan-first", "n": 1}, "to": {"goal": "_plan-runs", "n": 1},
+                   "soft": True},
+                  {"from": {"goal": "_plan-first", "n": 3}, "to": {"goal": "_plan-waits", "n": 1},
+                   "soft": False}] + p["edges"]
+    p["unplanned"] = sorted(p["unplanned"] + ["_plan-intent"], key=str.encode)
+    b["counts"]["goals"] += 5
     return fx
 
 
@@ -3226,6 +3332,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "boardreader": scenario_boardreader,
              "boardwaits": scenario_boardwaits, "boardv1": scenario_boardv1,
              "boardv2": scenario_boardv2, "boardhistory": scenario_boardhistory,
+             "boardv3": scenario_boardv3, "boardplan": scenario_boardplan,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
              "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow,
              "boardfollow": scenario_boardfollow}

@@ -1663,6 +1663,77 @@ body { overscroll-behavior-y: contain; }
 .os-area { fill: var(--ink); opacity: .06; }
 .os-dot  { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
 
+/* ── the plan: order, never time ([[board-plan-view]]) ───────────────────────────
+   Every planned session, one row per goal and one column per step: a session sits one column
+   after the session before it and after anything it waits on. Five looks, told apart by shape
+   and weight and never by hue — can start now solid, running brightest, once its precondition
+   holds outlined, after the session before it dark, waits on other work dashed — each in --ink,
+   --ink-2 or --dim. Every class and ID here is `pl-` and new to the whole site.
+   ⚠ The names and the bars are two columns that must line up: .pl-head, .pl-group and .pl-lab
+   are board.js's PL_HEAD, PL_GROUP and PL_ROW, and check.py measures each name on its row. */
+.pl-box { display: grid; grid-template-columns: 330px minmax(0, 1fr); }
+.pl-labs { display: flex; flex-direction: column; min-width: 0; }
+.pl-head { flex: 0 0 30px; }
+.pl-group { flex: 0 0 26px; display: flex; align-items: flex-end; padding-bottom: 6px;
+            font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .16em;
+            text-transform: uppercase; color: var(--dim); }
+.pl-lab { flex: 0 0 46px; display: flex; flex-direction: column; justify-content: center;
+          min-width: 0; padding-right: 18px; border-top: 1px solid var(--rule);
+          transition: opacity .2s; }
+.pl-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pl-slug { flex: 0 1 auto; min-width: 0; font-family: var(--mono); font-size: 13px;
+           color: var(--ink-2); text-decoration: none; overflow: hidden; text-overflow: ellipsis;
+           white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+.pl-slug:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pl-many { margin-left: auto; flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
+           font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.pl-next { margin-top: 1px; font-size: 11.5px; color: var(--dim); overflow: hidden;
+           text-overflow: ellipsis; white-space: nowrap; }
+.pl-next b { font-weight: 400; color: var(--ink-2); }
+/* What waits sinks and dims (Daniel, 2026-11-24) — a fact about the schedule, never a fault. */
+.pl-lab.waits .pl-slug, .pl-lab.waits .pl-next b { color: var(--dim); }
+.pl-lab.dim, .pl-lane.dim { opacity: .28; }
+.pl-plot { min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.pl-plot svg { display: block; overflow: visible; }
+.pl-rule { stroke: var(--rule); stroke-width: 1; shape-rendering: crispEdges; }
+.pl-col  { stroke: var(--rule); stroke-width: 1; opacity: .35; shape-rendering: crispEdges; }
+.pl-now  { fill: var(--ink); opacity: .035; }
+.pl-nowl { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .14em;
+           text-transform: uppercase; fill: var(--ink); }
+.pl-lane { transition: opacity .2s; }
+.pl-bar           { stroke-width: 0; }
+.pl-bar.s-ready   { fill: var(--ink-2); }                                    /* can start now */
+.pl-bar.s-running { fill: var(--ink); }                                      /* running */
+.pl-bar.s-once    { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }   /* once it holds */
+.pl-bar.s-queued  { fill: var(--dim); fill-opacity: .4; }                    /* after the one before */
+.pl-bar.s-waits   { fill: none; stroke: var(--dim); stroke-width: 1.2;       /* waits on other work */
+                    stroke-dasharray: 3 3; }
+.pl-bar.hot       { filter: brightness(1.25); }
+.pl-n     { font-family: var(--mono); font-size: 10px; fill: var(--ground); pointer-events: none; }
+.pl-n.out { fill: var(--ink-2); }
+.pl-hit   { fill: transparent; cursor: pointer; }
+/* "this is blocked by that": every wait between goals faint, the ones under the finger bright, a
+   soft `after:` — order, never a wait — dotted. */
+.pl-edge       { fill: none; stroke: var(--dim); stroke-width: 1; opacity: .45; }
+.pl-edge.on    { opacity: .95; }
+.pl-edge.soft  { stroke-dasharray: 1 3; stroke-linecap: round; }
+.pl-edges.dim  { opacity: .3; }
+.pl-end        { fill: var(--ink-2); }
+.pl-note   { margin-top: 14px; font-size: 12px; color: var(--dim); }
+.pl-note p { max-width: 140ch; }
+.pl-note b { color: var(--ink-2); font-weight: 400; }
+.pl-un     { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); text-decoration: none; }
+.pl-keys   { display: flex; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 8px; }
+.pl-key    { display: inline-flex; align-items: center; gap: 6px; }
+.pl-key svg { width: 26px; height: 10px; overflow: visible; }
+.pl-tm     { margin-top: 4px; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+/* On a phone the names keep a narrow column and the plan scrolls sideways beside them. */
+@media (max-width: 900px) {
+  .pl-box { grid-template-columns: 150px minmax(0, 1fr); }
+  .pl-lab { padding-right: 10px; }
+  .pl-top { gap: 6px; }
+}
+
 /* ── the queue: plain rows, no rail ────────────────────────────────────────── */
 .qlist { display: flex; flex-direction: column; }
 .qrow { display: block; padding: 9px 0; border-bottom: 1px solid var(--rule);

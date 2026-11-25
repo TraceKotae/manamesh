@@ -259,6 +259,228 @@ class WhatCanStart(unittest.TestCase):
         self.assertNotIn("blocked", c)
 
 
+class ThePlan(unittest.TestCase):
+    """Every planned session in order, what can start now and what waits on what
+    ([[board-plan-view]]). Daniel: "i can start this now" and "this is blocked by that", never a
+    time prediction — so a column counts the sessions in front of a session, and nothing else."""
+
+    def setUp(self):
+        self.t = Tree()
+        self.addCleanup(self.t.close)
+
+    def add(self, slug, **fm):
+        fm.setdefault("title", slug.upper())
+        fm.setdefault("description", "d")
+        fm.setdefault("area", "a")
+        fm.setdefault("type", "change")
+        fm.setdefault("status", "queued")
+        self.t.add(slug, task(**fm))
+
+    def goal(self, slug, *sessions, **fm):
+        """A goal whose sessions are (n, status, {key: value}), in file order."""
+        body = "## Sessions\n" + "".join(
+            f"### {n} · s{n} — {st}\n" + "".join(f"{k}: {v}\n" for k, v in keys.items())
+            for n, st, keys in sessions)
+        self.add(slug, type="goal", _body=body, **fm)
+
+    def plan(self):
+        return self.t.build()[0]["plan"]
+
+    @staticmethod
+    def lane(p, g):
+        return next(lane for lane in p["lanes"] if lane["goal"] == g)
+
+    def at(self, p, g):
+        """Each session of G as (n, column, state)."""
+        return [(s["n"], s["col"], s["state"]) for s in self.lane(p, g)["sessions"]]
+
+    def test_a_goals_sessions_sit_one_column_after_another(self):
+        self.add("x", parent="g")
+        self.goal("g", (1, "done", {"tasks": "[[x]]"}), (2, "planned", {"tasks": "[[x]]"}),
+                  (3, "planned", {"tasks": "[[x]]"}), (4, "dropped", {"tasks": "[[x]]"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "g"), [(2, 0, "ready"), (3, 1, "queued")])
+        self.assertEqual(self.lane(p, "g")["state"], "ready")
+
+    def test_a_precondition_holds_back_only_the_first_session(self):
+        self.goal("g", (1, "planned", {"tasks": "[[x]]", "precondition": "a delivery"}),
+                  (2, "planned", {"tasks": "[[x]]", "precondition": "another"}))
+        self.add("x", parent="g")
+        self.assertEqual(self.at(self.plan(), "g"), [(1, 0, "once"), (2, 1, "queued")])
+
+    def test_a_running_session_is_first_and_in_the_first_column_whatever_waits(self):
+        """At most one runs per goal (lint); whatever its goal waits on, it is being worked on."""
+        self.add("blocker")
+        self.add("x", parent="g")
+        self.goal("g", (1, "planned", {"tasks": "[[x]]"}), (2, "running", {"tasks": "[[x]]"}),
+                  status="active", blocked_by="blocker")
+        p = self.plan()
+        self.assertEqual(self.at(p, "g"), [(2, 0, "running"), (1, 1, "queued")])
+        self.assertIsNone(self.lane(p, "g")["sessions"][0]["waits"])
+
+    def test_a_goals_wait_holds_its_first_session_after_the_goal_it_waits_on(self):
+        self.add("a1", parent="a")
+        self.goal("a", (1, "planned", {"tasks": "[[a1]]"}), (2, "planned", {"tasks": "[[a1]]"}))
+        self.add("b1", parent="b")
+        self.goal("b", (1, "planned", {"tasks": "[[b1]]"}), (2, "planned", {"tasks": "[[b1]]"}),
+                  status="blocked", blocked_by="a")
+        p = self.plan()
+        self.assertEqual(self.at(p, "b"), [(1, 2, "waits"), (2, 3, "queued")])
+        self.assertEqual(self.lane(p, "b")["sessions"][0]["waits"],
+                         {"on": ["a"], "blocked": True, "via": None})
+        self.assertEqual(p["edges"], [{"from": {"goal": "a", "n": 2}, "to": {"goal": "b", "n": 1},
+                                       "soft": False}])
+
+    def test_a_wait_through_a_goal_above_names_it(self):
+        self.add("x")
+        self.add("arc", type="goal", blocked_by="x")
+        self.add("e1", parent="epic")
+        self.goal("epic", (1, "planned", {"tasks": "[[e1]]"}), parent="arc")
+        p = self.plan()
+        self.assertEqual(self.at(p, "epic"), [(1, 0, "waits")])
+        self.assertEqual(self.lane(p, "epic")["sessions"][0]["waits"],
+                         {"on": ["x"], "blocked": False, "via": "arc"})
+
+    def test_a_blocker_an_earlier_session_of_the_goal_holds_is_order_not_a_wait(self):
+        """boxes-stay-on-mesh #5's task waits on #4's: the goal's own order, drawn as nothing more."""
+        self.add("t1", parent="g")
+        self.add("t2", parent="g", blocked_by="t1")
+        self.goal("g", (1, "planned", {"tasks": "[[t1]]"}), (2, "planned", {"tasks": "[[t2]]"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "g"), [(1, 0, "ready"), (2, 1, "queued")])
+        self.assertEqual(p["edges"], [])
+
+    def test_a_task_that_waits_on_another_goals_work_holds_its_session_and_its_goal(self):
+        """quiet-hours-removed: the goal has no blocker of its own, but its first session's task
+        waits on a task pi-consolidation's session holds — so the session, and the goal with it,
+        waits. The board's arcs read the goal's state from here (Daniel, session 4: one rule)."""
+        self.add("p1", parent="p")
+        self.add("p2", parent="p")
+        self.goal("p", (1, "planned", {"tasks": "[[p1]]"}), (2, "planned", {"tasks": "[[p2]]"}),
+                  (3, "planned", {"tasks": "[[p1]]"}))
+        self.add("q1", parent="q", blocked_by="p2")
+        self.goal("q", (1, "planned", {"tasks": "[[q1]]", "precondition": "prose"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "q"), [(1, 2, "waits")])
+        self.assertEqual(self.lane(p, "q")["state"], "waits")
+        self.assertEqual(self.lane(p, "q")["sessions"][0]["waits"],
+                         {"on": ["p2"], "blocked": False, "via": None})
+        self.assertIsNone(rows(self.t.build()[0])["q"]["waits"], "the goal's own row waits on nothing")
+
+    def test_a_task_spanning_sessions_is_done_with_its_last(self):
+        self.add("p1", parent="p")
+        self.goal("p", (1, "planned", {"tasks": "[[p1]] (part 1 of 2)"}),
+                  (2, "planned", {"tasks": "[[p1]] (part 2 of 2)"}))
+        self.add("q1", parent="q", blocked_by="p1")
+        self.goal("q", (1, "planned", {"tasks": "[[q1]]"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "q"), [(1, 2, "waits")])
+        self.assertEqual([e["from"] for e in p["edges"]], [{"goal": "p", "n": 2}])
+
+    def test_a_wait_on_work_no_session_holds_waits_and_moves_no_column(self):
+        """A task in no session, and a goal with no session, cannot be ordered — but the session
+        still waits on them, and says so."""
+        self.add("loose")
+        self.add("intent", type="goal")
+        self.add("q1", parent="q", blocked_by="loose")
+        self.goal("q", (1, "planned", {"tasks": "[[q1]]"}), (2, "planned", {"tasks": "[[q1]]"}))
+        self.add("r1", parent="r")
+        self.goal("r", (1, "planned", {"tasks": "[[r1]]"}), blocked_by="intent")
+        p = self.plan()
+        self.assertEqual(self.at(p, "q"), [(1, 0, "waits"), (2, 1, "queued")])
+        self.assertEqual(self.lane(p, "q")["sessions"][0]["waits"]["on"], ["loose"])
+        self.assertEqual(self.at(p, "r"), [(1, 0, "waits")])
+        self.assertEqual(p["edges"], [])
+        self.assertEqual(p["unplanned"], ["intent"])
+
+    def test_a_closed_blocker_is_satisfied(self):
+        self.t.add("gone", task(title="Gone", description="d", area="a", type="change",
+                                status="done"), done=True)
+        self.add("q1", parent="q", blocked_by="gone")
+        self.goal("q", (1, "planned", {"tasks": "[[q1]]", "after": "[[gone]]"}), blocked_by="gone")
+        self.assertEqual(self.at(self.plan(), "q"), [(1, 0, "ready")])
+
+    def test_a_task_blocked_with_nothing_to_name_holds_its_session_anywhere_in_the_lane(self):
+        self.add("t1", parent="g")
+        self.add("t2", parent="g", status="blocked")
+        self.goal("g", (1, "planned", {"tasks": "[[t1]]"}), (2, "planned", {"tasks": "[[t2]]"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "g"), [(1, 0, "ready"), (2, 1, "waits")])
+        self.assertEqual(self.lane(p, "g")["sessions"][1]["waits"],
+                         {"on": [], "blocked": True, "via": None})
+
+    def test_a_soft_after_sets_the_column_and_never_makes_a_session_wait(self):
+        self.add("p1", parent="p")
+        self.goal("p", (1, "planned", {"tasks": "[[p1]]"}), (2, "planned", {"tasks": "[[p1]]"}))
+        self.add("q1", parent="q")
+        self.add("q2", parent="q")
+        self.goal("q", (1, "planned", {"tasks": "[[q1]]", "after": "[[p]]"}),
+                  (2, "planned", {"tasks": "[[q2]]", "after": "[[p1]]"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "q"), [(1, 2, "once"), (2, 3, "queued")])
+        self.assertEqual([s["after"] for s in self.lane(p, "q")["sessions"]], [["p"], ["p1"]])
+        self.assertEqual({e["soft"] for e in p["edges"]}, {True})
+        self.assertEqual(self.lane(p, "p")["unblocks"], [], "a soft after makes nothing wait on it")
+
+    def test_what_an_earlier_session_carries_is_order_and_draws_once(self):
+        """release-2611-upgrade's #2 to #6 each say `after: [[press-after-the-pis]]`, and a task
+        spanning two sessions waits on one blocker: the first that carries it draws its line and
+        waits; the rest come after the session before them."""
+        self.add("p1", parent="p")
+        self.goal("p", (1, "planned", {"tasks": "[[p1]]"}))
+        self.add("x")
+        self.add("q1", parent="q", blocked_by="x")
+        self.add("q2", parent="q")
+        self.goal("q", (1, "planned", {"tasks": "[[q1]] (part 1 of 2)"}),
+                  (2, "planned", {"tasks": "[[q1]] (part 2 of 2)"}),
+                  (3, "planned", {"tasks": "[[q2]]", "after": "[[p1]]"}),
+                  (4, "planned", {"tasks": "[[q2]]", "after": "[[p1]]"}))
+        p = self.plan()
+        self.assertEqual(self.at(p, "q"), [(1, 0, "waits"), (2, 1, "queued"), (3, 2, "queued"),
+                                           (4, 3, "queued")])
+        self.assertEqual([s["after"] for s in self.lane(p, "q")["sessions"]], [[], [], ["p1"], []])
+        self.assertEqual(p["edges"], [{"from": {"goal": "p", "n": 1}, "to": {"goal": "q", "n": 3},
+                                       "soft": True}])
+
+    def test_the_goals_others_wait_on_come_first_then_by_name_and_what_waits_last(self):
+        self.add("a1", parent="zz-a")
+        self.goal("zz-a", (1, "planned", {"tasks": "[[a1]]"}))          # two wait on it, through b
+        self.add("b1", parent="mm-b")
+        self.goal("mm-b", (1, "planned", {"tasks": "[[b1]]"}), blocked_by="zz-a")
+        self.add("c1", parent="aa-c", blocked_by="b1")
+        self.goal("aa-c", (1, "planned", {"tasks": "[[c1]]"}))
+        self.add("d1", parent="kk-d")
+        self.goal("kk-d", (1, "planned", {"tasks": "[[d1]]", "precondition": "prose"}))
+        self.add("e1", parent="bb-e")
+        self.goal("bb-e", (1, "planned", {"tasks": "[[e1]]"}))
+        p = self.plan()
+        self.assertEqual([(lane["goal"], lane["unblocks"]) for lane in p["lanes"]],
+                         [("zz-a", ["aa-c", "mm-b"]), ("bb-e", []), ("kk-d", []),
+                          ("mm-b", ["aa-c"]), ("aa-c", [])])
+        self.assertEqual([lane["state"] for lane in p["lanes"]],
+                         ["ready", "ready", "once", "waits", "waits"])
+
+    def test_a_goal_whose_sessions_have_all_settled_is_named_with_those_never_planned(self):
+        self.add("x", parent="g")
+        self.goal("g", (1, "done", {"tasks": "[[x]]", "record": "done"}),
+                  (2, "dropped", {"tasks": "[[x]]", "record": "dropped"}))
+        self.add("bare", type="goal")
+        p = self.plan()
+        self.assertEqual(p["lanes"], [])
+        self.assertEqual(p["unplanned"], ["bare", "g"])
+
+    def test_a_cycle_places_nothing_and_never_hangs(self):
+        """Lint's to refuse; the collector must still finish and draw every session."""
+        self.add("a1", parent="a", blocked_by="b1")
+        self.goal("a", (1, "planned", {"tasks": "[[a1]]"}))
+        self.add("b1", parent="b", blocked_by="a1")
+        self.goal("b", (1, "planned", {"tasks": "[[b1]]", "after": "[[a]]"}))
+        p = self.plan()
+        self.assertEqual(sorted(lane["goal"] for lane in p["lanes"]), ["a", "b"])
+        self.assertEqual({lane["state"] for lane in p["lanes"]}, {"waits"})
+        self.assertLessEqual(max(s["col"] for lane in p["lanes"] for s in lane["sessions"]), 1)
+
+
 class OpenTasksOverTime(unittest.TestCase):
     """The plan view's chart ([[board-open-tasks-chart]]): the tasks open at the end of each day,
     and the tasks finished as done that day — Daniel's line and bars, read from the files' own
@@ -380,6 +602,7 @@ class UnreadableSource(unittest.TestCase):
         self.assertIsNone(p["collected_at"], "null says the board was NEVER read")
         self.assertIsNone(p["counts"], "zeros would read as a board with nothing on it")
         self.assertIsNone(p["history"], "an empty series would read as a queue with no past")
+        self.assertIsNone(p["plan"], "an empty plan would read as nothing planned")
         self.assertIn("No such file", p["source"]["error"])
 
     def test_a_later_failure_keeps_the_last_good_payload(self):

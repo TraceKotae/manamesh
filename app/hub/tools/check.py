@@ -1018,8 +1018,73 @@ function readHue() {
     return c;
   };
   const st = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p) : null; };
-  return { dim: tok("--dim"), ink2: tok("--ink-2"), bar: st("#hist .hc-bar:not(.part)", "fill"),
+  return { dim: tok("--dim"), ink2: tok("--ink-2"), ink: tok("--ink"),
+           bar: st("#hist .hc-bar:not(.part)", "fill"),
            line: st("#hist .hc-line", "stroke"), spark: st("#open-spark .os-line", "stroke") };
+}
+// ⭐ The plan as order ([[board-plan-view]]): every name and bar as drawn, the waits drawn between
+// goals, a finger on the first goal any wait touches, and how each look is coloured — read off the
+// page, for the assertions to hold against the feed's own `plan`.
+async function readOrder() {
+  const box = document.getElementById("pl-box");
+  const panel = document.querySelector(".panel").getBoundingClientRect();
+  const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+  const now = box.querySelector(".pl-now");
+  const o = {
+    unread: box.querySelector(".hc-unread")?.textContent.trim() ?? null,
+    sum: document.getElementById("pl-sum").textContent.trim(),
+    colW: now ? Number(now.getAttribute("width")) : null,
+    labs: [...box.querySelectorAll(".pl-labs > .pl-group, .pl-labs > .pl-lab")].map((e) =>
+      (e.matches(".pl-group") ? { group: e.textContent.trim() }
+        : { goal: e.dataset.goal, waits: e.classList.contains("waits"),
+            href: e.querySelector(".pl-slug")?.getAttribute("href") ?? null,
+            many: e.querySelector(".pl-many")?.textContent ?? null,
+            next: e.querySelector(".pl-next")?.textContent ?? null, mid: mid(e) })),
+    lanes: [...box.querySelectorAll(".pl-lane")].map((g) => ({
+      goal: g.dataset.goal,
+      bars: [...g.querySelectorAll(".pl-bar")].map((b) => ({
+        n: Number(b.dataset.n), x: Number(b.getAttribute("x")), mid: mid(b),
+        state: [...b.classList].find((c) => c.startsWith("s-"))?.slice(2) ?? null })),
+    })),
+    edges: [...box.querySelectorAll(".pl-edges .pl-edge")].map((e) => [e.dataset.from, e.dataset.to]),
+    named: [...document.querySelectorAll("#pl-note .pl-un")].map((a) => a.textContent),
+    keys: [...document.querySelectorAll("#pl-note .pl-key")].map((k) => k.textContent.trim()),
+    overflow: box.getBoundingClientRect().right > panel.right + 1,
+    docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+  };
+  const ed = Array.isArray(snap?.plan?.edges) ? snap.plan.edges : [];
+  const goal = o.lanes.map((l) => l.goal)
+    .find((g) => ed.some((e) => e.from?.goal === g || e.to?.goal === g));
+  if (goal) {
+    const hit = box.querySelector(`.pl-lane[data-goal="${CSS.escape(goal)}"] .pl-hit`);
+    const r = hit.getBoundingClientRect();
+    hit.dispatchEvent(new PointerEvent("pointermove", { clientX: r.left + r.width / 2,
+                                                        clientY: r.top + r.height / 2, bubbles: true }));
+    await sleep(60);
+    const tip = document.getElementById("hist-tip");
+    o.focus = {
+      goal,
+      hot: box.querySelectorAll(".pl-hot .pl-edge").length,
+      soft: box.querySelectorAll(".pl-hot .pl-edge.soft").length,
+      dimLanes: [...box.querySelectorAll(".pl-lane.dim")].map((g) => g.dataset.goal),
+      dimLabs: [...box.querySelectorAll(".pl-lab.dim")].map((g) => g.dataset.goal),
+      baseDim: box.querySelector(".pl-edges")?.classList.contains("dim") ?? null,
+      tip: tip.classList.contains("hidden") ? null : [...tip.children].map((c) => c.textContent.trim()),
+    };
+    hit.dispatchEvent(new PointerEvent("pointerleave"));
+    await sleep(30);
+    o.focus.after = { tipGone: tip.classList.contains("hidden"),
+                      dim: box.querySelectorAll(".dim").length,
+                      hot: box.querySelectorAll(".pl-hot *").length };
+  }
+  const st = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p) : null; };
+  o.hue = { ready: st(".pl-bar.s-ready", "fill"), running: st(".pl-bar.s-running", "fill"),
+            queued: st(".pl-bar.s-queued", "fill"), queuedOp: st(".pl-bar.s-queued", "fill-opacity"),
+            once: st(".pl-bar.s-once", "stroke"), waits: st(".pl-bar.s-waits", "stroke"),
+            waitsDash: st(".pl-bar.s-waits", "stroke-dasharray"), edge: st(".pl-edge", "stroke"),
+            name: st(".pl-lab:not(.waits) .pl-slug", "color"),
+            nameWaits: st(".pl-lab.waits .pl-slug", "color") };
+  return o;
 }
 async function readPlan() {
   const tap = async (sel) => {
@@ -1038,6 +1103,7 @@ async function readPlan() {
   }
   o.hover = await hoverLast();
   o.hue = readHue();
+  o.order = await readOrder();
   await tap('#hist-range [data-days="90"]');
   await tap('#board-views [data-view="board"]');
   o.board = viewOf();
@@ -3632,12 +3698,39 @@ def board_nodes(board):
     return out
 
 
-def arc_tier(g):
-    """0 can start now; 1 once its next session's precondition holds; 2 waits on other work."""
+def plan_lanes(board):
+    """The feed's plan by goal ([[board-plan-view]]), or nothing for a feed from before it."""
+    p = board.get("plan")
+    lanes = p.get("lanes") if isinstance(p, dict) else None
+    return {lane["goal"]: lane for lane in lanes} if isinstance(lanes, list) else {}
+
+
+def start_of(g, lanes):
+    """A goal's place, one rule for the arcs and the plan (Daniel, [[board-shows-what-can-start]]
+    session 4): its next session's state as the plan says it; a goal with no planned session has
+    only its own wait; a feed from before the plan, the goal's own wait then its precondition."""
+    lane = lanes.get(g["slug"])
+    if lane:
+        return lane["state"]
     if g.get("waits"):
-        return 2
+        return "waits"
     n = (g.get("walk") or {}).get("next")
-    return 1 if n and n.get("status") != "running" and n.get("precondition") else 0
+    return "once" if n and n.get("status") != "running" and n.get("precondition") else "ready"
+
+
+def arc_tier(g, lanes):
+    """0 can start now or runs; 1 once its next session's precondition holds; 2 waits on other work."""
+    return {"once": 1, "waits": 2}.get(start_of(g, lanes), 0)
+
+
+def wait_of(n, lanes):
+    """What a row says it waits on: a goal its next session's wait, which holds its own; a task its own."""
+    if "walk" not in n:
+        return n.get("waits")
+    if start_of(n, lanes) != "waits":
+        return None
+    lane = lanes.get(n["slug"])
+    return (lane["sessions"][0].get("waits") if lane else None) or n.get("waits")
 
 
 def assert_board_waits(m, r, scenario, board):
@@ -3669,16 +3762,17 @@ def assert_board_waits(m, r, scenario, board):
                 f"waiting {t.get('waiting')!r}")
         return
 
-    idx = board_nodes(board)
+    idx, lanes = board_nodes(board), plan_lanes(board)
     # Every row that waits is drawn as waiting and names what it waits on — and the goal it
-    # waits through — and no row that can start is dimmed or carries a line.
+    # waits through — and no row that can start is dimmed or carries a line. An arc says what its
+    # next session waits on, as the plan does ([[board-plan-view]]).
     wrong, n_wait = [], 0
     for it in rows:
         node = idx.get(it["slug"])
         if node is None:
             wrong.append(f"{it['slug']!r} is drawn but in no list of the payload")
             continue
-        w, line = node.get("waits"), it["line"] or ""
+        w, line = wait_of(node, lanes), it["line"] or ""
         if w:
             n_wait += 1
             named = w["on"] + ([w["via"]] if w.get("via") else [])
@@ -3731,8 +3825,8 @@ def assert_board_waits(m, r, scenario, board):
         for stack, drawn in sib.items():
             groups += 1
             kids = [n["slug"] for n in payload_children(lst["where"], list(stack))]
-            want = ([s for s in kids if not idx[s].get("waits")]
-                    + [s for s in kids if idx[s].get("waits")])
+            want = ([s for s in kids if not wait_of(idx[s], lanes)]
+                    + [s for s in kids if wait_of(idx[s], lanes)])
             if drawn != want:
                 bad.append(f"{lst['where']}{' > ' + stack[-1] if stack else ''}: {drawn[:4]}… "
                            f"want {want[:4]}…")
@@ -3745,7 +3839,7 @@ def assert_board_waits(m, r, scenario, board):
     # The arcs in three groups, each in the tool's order, and a legend where each later one starts.
     want = []
     for k in (0, 1, 2):
-        gs = [g["slug"] for g in board["goals"] if arc_tier(g) == k]
+        gs = [g["slug"] for g in board["goals"] if arc_tier(g, lanes) == k]
         if gs and k:
             want.append(("legend", TIER_LABEL[k], str(len(gs))))
         want += [("arc", s) for s in gs]
@@ -3756,7 +3850,7 @@ def assert_board_waits(m, r, scenario, board):
     r.check("the arcs come in three groups — can start now, once its precondition holds, waits "
             "on other work — each in the tool's order",
             at is None and (scenario != "boardwaits"
-                            or {1, 2} <= {arc_tier(g) for g in board["goals"]}),
+                            or {1, 2} <= {arc_tier(g, lanes) for g in board["goals"]}),
             f"{sum(d[0] == 'arc' for d in drawn)} arcs, legends "
             f"{[(i, d[1], d[2]) for i, d in enumerate(drawn) if d[0] == 'legend']}" if at is None
             else f"at {at}: drawn {(drawn + [None] * len(want))[at]}, want {(want + [None] * len(drawn))[at]}")
@@ -3773,7 +3867,7 @@ def assert_board_waits(m, r, scenario, board):
     # never one that waits, or waits on its precondition.
     if b["flightFree"]:
         first = next((g["walk"]["next"] for g in board["goals"]
-                      if arc_tier(g) == 0 and (g.get("walk") or {}).get("next")), None)
+                      if arc_tier(g, lanes) == 0 and (g.get("walk") or {}).get("next")), None)
         want_next = f"next up #{first['n']} {first['title']}" if first else ""
         r.check("next up is the first arc that can start now", b["nextUp"] == want_next,
                 f"{b['nextUp']!r}, want {want_next!r}")
@@ -4218,6 +4312,8 @@ def run_press_close(fixtures_dir, chromium) -> int:
 # between a landing and the collector's first run on the new code ([[board-ready-first]]).
 # `boardhistory` brings the plan view's own series and opens on it from the URL, as a reload after a
 # merge does; `boardv2` is the feed from before `history` ([[board-open-tasks-chart]]).
+# `boardplan` brings the plan's own goals, every shape it draws among the captured ones; `boardv3`
+# is the feed from before `plan` ([[board-plan-view]]).
 BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
                    ("boardunread", None, "unread"),
@@ -4225,7 +4321,9 @@ BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("boardwaits", None, "waits"),
                    ("boardv1", None, "v1"),
                    ("boardv2", None, "v2"),
-                   ("boardhistory", None, "history"))
+                   ("boardhistory", None, "history"),
+                   ("boardv3", None, "v3"),
+                   ("boardplan", None, "plan"))
 BOARD_QUERY = {"boardhistory": "view=plan&days=180"}
 
 
@@ -4418,6 +4516,172 @@ def assert_board_plan(m, r, scenario, board):
             f"{hue.get('spark')} (--ink-2 {hue.get('ink2')})")
 
 
+# ── the plan as order ([[board-plan-view]]) ───────────────────────────────────────
+#
+# The collector places every planned session — its column, its state, the waits between goals,
+# the goals' order — and the page draws it; each assertion holds the drawn plan against the payload
+# it was served. Daniel's words: "i can start this now" and "this is blocked by that", never a time
+# prediction.
+
+PL_KEYS = (("ready", "can start now"), ("running", "running"),
+           ("once", "can start once its precondition holds"),
+           ("queued", "after the session before it"), ("waits", "waits on other work"))
+
+
+def wait_line(w):
+    """board.js's waitLine: what a waiting row or session says it waits on."""
+    on = f"waits on {', '.join(w['on'])}" if w.get("on") else "waits — blocked"
+    return f"{on} · through {w['via']}" if w.get("via") else on
+
+
+def plan_tip(goal, s, own):
+    """The readout under a finger on session S of GOAL, OWN its record on the goal's row."""
+    once = "; ".join([x for x in [own.get("precondition")] if x]
+                     + [f"{a} is done" for a in s.get("after") or []])
+    why = {"waits": wait_line(s["waits"]) if s.get("waits") else None,
+           "once": f"can start once {once}", "ready": "can start now", "running": "running",
+           "queued": "after the session before it" + (f" · once {once}" if once else "")}[s["state"]]
+    col = s["col"]
+    ahead = ("nothing stands in front of it" if col == 0
+             else f"{col} session{'s stand' if col > 1 else ' stands'} in front of it")
+    return ([f"{goal} · {own.get('kind') or 'session'}", f"#{s['n']} {own.get('title')}", why, ahead]
+            + ([", ".join(own["tasks"])] if own.get("tasks") else []))
+
+
+def assert_board_order(m, r, scenario, board):
+    o = ((m.get("plan") or {}).get("order"))
+    if not isinstance(o, dict):
+        r.check("the plan was read", False, m.get("error") or "no plan measurement")
+        return
+    p = board.get("plan")
+    if not isinstance(p, dict):
+        if scenario == "boardplan":
+            r.check("the scene could be set — the capture carries a plan", False,
+                    f"schema {board.get('schema')!r}: capture again after the collector's first "
+                    "run on board/v4")
+            return
+        # ⚠ A feed from before the field, or a board never read, has no plan — and that is not
+        # "nothing is planned": the plan says unread and draws nothing.
+        r.check("with no plan in the feed the plan says unread, and draws nothing",
+                (o["unread"] or "").startswith("unread") and not o["lanes"] and not o["labs"]
+                and not o["sum"], f"{o['unread']!r}, {len(o['lanes'])} lanes, sum {o['sum']!r}")
+        return
+
+    idx, lanes = board_nodes(board), p["lanes"]
+    own = {(g, s["n"]): s for g, n in idx.items() for s in n.get("sessions") or []}
+    mine = scenario == "boardplan"     # the check's own goals: every shape must be there to look at
+
+    # The goals in the payload's order, each name on its own row and a link to its file; the
+    # legend where what waits begins, and only there.
+    want_labs, grouped = [], False
+    for lane in lanes:
+        if lane["state"] == "waits" and not grouped:
+            want_labs.append({"group": "waits on other work"})
+            grouped = True
+        s0, k = lane["sessions"][0], len(lane["unblocks"])
+        o0 = own.get((lane["goal"], s0["n"]), {})
+        nxt = f"#{s0['n']} {o0.get('title')}"
+        want_labs.append({
+            "goal": lane["goal"], "waits": lane["state"] == "waits", "href": f"#{lane['goal']}",
+            "many": f"{k} wait{'s' if k == 1 else ''} on it" if k else None,
+            "next": (f"{wait_line(s0['waits'])} · {nxt}" if lane["state"] == "waits"
+                     else f"running {nxt}" if lane["state"] == "running" else nxt)})
+    got_labs = [{k: v for k, v in lab.items() if k != "mid"} for lab in o["labs"]]
+    at = next((i for i, (x, y) in enumerate(zip(got_labs + [None] * len(want_labs),
+                                                want_labs + [None] * len(got_labs))) if x != y), None)
+    r.check("one row per goal in the payload's order — what others wait on first with how many, "
+            "what waits last under its legend — each name a link to its file",
+            at is None and (not mine or any("group" in x for x in want_labs)),
+            f"{sum('goal' in x for x in got_labs)} goals" if at is None else
+            f"at {at}: drawn {(got_labs + [None] * len(want_labs))[at]}, want "
+            f"{(want_labs + [None] * len(got_labs))[at]}")
+
+    # Every planned session drawn once, in its column and its state — the payload's, never the
+    # page's own idea of either.
+    colW, bad, drawn_states = o["colW"], [], set()
+    for lane, got in zip(lanes, o["lanes"] + [None] * len(lanes)):
+        want = [(s["n"], s["col"], s["state"]) for s in lane["sessions"]]
+        have = None if got is None or not colW else [
+            (b["n"], round((b["x"] - 4) / colW), b["state"]) for b in got["bars"]]
+        if got is None or got["goal"] != lane["goal"] or have != want:
+            bad.append(f"{lane['goal']}: drawn {have}, want {want}")
+        drawn_states |= {b["state"] for b in (got or {}).get("bars", [])}
+    n_sessions = sum(len(lane["sessions"]) for lane in lanes)
+    r.check("every planned session is drawn once, in its column and its state",
+            not bad and len(o["lanes"]) == len(lanes)
+            and (not mine or set(dict(PL_KEYS)) <= drawn_states),
+            "; ".join(bad[:2]) or f"{n_sessions} sessions in {len(lanes)} goals, "
+            f"{len(o['lanes'])} drawn; looks {sorted(drawn_states)}")
+
+    # Each name sits on its own row: the names and the bars are two columns that must line up.
+    mids = {lab["goal"]: lab["mid"] for lab in o["labs"] if "goal" in lab}
+    off = [f"{g['goal']} {mids.get(g['goal'])} vs {g['bars'][0]['mid']}" for g in o["lanes"]
+           if g["bars"] and (mids.get(g["goal"]) is None or abs(mids[g["goal"]] - g["bars"][0]["mid"]) > 1.5)]
+    r.check("each goal's name sits on its own row of bars", not off and bool(o["lanes"]),
+            "; ".join(off[:2]) or f"{len(o['lanes'])} rows")
+
+    # Every wait between goals is a line, faint, and a soft `after:` draws none until a finger asks.
+    hard = sorted((f"{e['from']['goal']}#{e['from']['n']}", f"{e['to']['goal']}#{e['to']['n']}")
+                  for e in p["edges"] if not e["soft"])
+    r.check("every wait between goals is a line, and only those",
+            sorted(tuple(e) for e in o["edges"]) == hard
+            and (not mine or (hard and any(e["soft"] for e in p["edges"]))),
+            f"{len(o['edges'])} drawn, want {len(hard)}: {hard[:3]}")
+
+    # A finger on a goal: its own waits bright, soft ones too; every goal it shares none with dims;
+    # the readout says what the session is and why it sits where it does; all gone when it lifts.
+    f = o.get("focus")
+    if f:
+        g = f["goal"]
+        touch = [e for e in p["edges"] if g in (e["from"]["goal"], e["to"]["goal"])]
+        near = {g} | {e[k]["goal"] for e in touch for k in ("from", "to")}
+        apart = [lane["goal"] for lane in lanes if lane["goal"] not in near]
+        lane = next(x for x in lanes if x["goal"] == g)
+        s0 = lane["sessions"][0]
+        tip = plan_tip(g, s0, own.get((g, s0["n"]), {}))
+        r.check("a finger on a goal brightens its own waits, dims what shares none, and says why "
+                "its session sits where it does — and all of it goes when the finger does",
+                f["hot"] == len(touch) and f["soft"] == sum(e["soft"] for e in touch)
+                and f["dimLanes"] == apart and f["dimLabs"] == apart and f["baseDim"] is True
+                and f["tip"] == tip and f["after"] == {"tipGone": True, "dim": 0, "hot": 0},
+                f"{g}: {f['hot']} lines ({f['soft']} soft), want {len(touch)}; "
+                f"{len(f['dimLanes'])} goals dimmed, want {len(apart)}; tip {f['tip']}, want {tip}; "
+                f"after {f['after']}")
+    elif mine or any(True for _ in p["edges"]):
+        r.check("a finger on a goal brightens its own waits", False,
+                "no goal with a wait between goals was found to put a finger on")
+
+    total = sum(len(lane["sessions"]) for lane in lanes)
+    cnt = {st: sum(lane["state"] == st for lane in lanes) for st in dict(PL_KEYS)}
+    want_sum = " · ".join(x for x in [
+        f"{cnt['running']} running" if cnt["running"] else None, f"{cnt['ready']} can start now",
+        f"{cnt['once']} once a precondition holds", f"{cnt['waits']} waiting",
+        f"{total} sessions in {len(lanes)} goals"] if x) if lanes else ""
+    r.check("the plan's sum counts the goals by what their next session can do",
+            o["sum"] == want_sum, f"{o['sum']!r}, want {want_sum!r}")
+    want_keys = [w for st, w in PL_KEYS if st != "running" or cnt["running"]] if lanes else []
+    r.check("the key names every look drawn, and the goals with no session are named beneath",
+            o["keys"] == want_keys and o["named"] == p["unplanned"]
+            and (not mine or bool(p["unplanned"])),
+            f"keys {o['keys']}; named {o['named'][:4]}…, want {p['unplanned'][:4]}…")
+
+    # Hue is severity: every look is --ink, --ink-2 or --dim, and what waits is told by its shape.
+    h, hue = o.get("hue") or {}, (m.get("plan") or {}).get("hue") or {}
+    ink, ink2, dim = hue.get("ink"), hue.get("ink2"), hue.get("dim")
+    r.check("the plan wears no hue: can start now in --ink-2, running in --ink, once outlined in "
+            "--ink-2, after the one before in --dim at .4, what waits dashed in --dim, its waits in "
+            "--dim",
+            bool(ink) and bool(ink2) and bool(dim) and h.get("ready") == ink2
+            and (h.get("running") == ink if mine else h.get("running") in (None, ink))
+            and h.get("once") == ink2
+            and h.get("queued") == dim and h.get("queuedOp") == "0.4" and h.get("waits") == dim
+            and h.get("waitsDash") not in (None, "none") and h.get("edge") == dim
+            and (h.get("nameWaits") is None or h.get("nameWaits") == dim != h.get("name")),
+            f"{h}; --ink {ink}, --ink-2 {ink2}, --dim {dim}")
+    r.check("nothing in the plan runs off the panel", not o["overflow"] and not o["docOverflow"],
+            f"box past the panel {o['overflow']}, page {o['docOverflow']}")
+
+
 def run_board(fixtures_dir, chromium) -> int:
     failed = 0
     for scenario, open_slug, kind in BOARD_SCENARIOS:
@@ -4450,6 +4714,7 @@ def run_board(fixtures_dir, chromium) -> int:
             assert_board_waits(m, r, scenario, fixtures["board"])
         assert_board_follow(m, r, scenario)
         assert_board_plan(m, r, scenario, fixtures["board"])
+        assert_board_order(m, r, scenario, fixtures["board"])
         if open_slug:
             assert_reader(m, r, kind)
         failed += r.failed

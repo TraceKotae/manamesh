@@ -39,7 +39,9 @@ from datetime import date, datetime, timezone
 # tasks can start and how many wait (`ready`, `waiting`) in place of `blocked`.
 # v3 (2026-11-25): `history` — the tasks open at the end of each day and the tasks finished
 # that day, for the board page's plan view.
-SCHEMA = "board/v3"
+# v4 (2026-11-25): `plan` — every planned session in order, what can start now and what waits on
+# what, for the plan view; the board's arcs take each goal's place from it too.
+SCHEMA = "board/v4"
 SCHEMA_CLOSED = "board-closed/v1"
 
 # ── the file format (docs/tasks/README.md is the law) ────────────────────────────
@@ -409,6 +411,188 @@ def history(live, done, today):
             "finished": finished, "unplaced": unplaced}
 
 
+# ── the plan: every planned session, in order ───────────────────────────────────
+# Daniel, 2026-11-25 ([[board-shows-what-can-start]]'s Briefing): the plan should show "a 'i can
+# start this now' and 'this is blocked by that' rather than being an actual time prediction or
+# 'deadline' tool". So a column is ORDER, never time: a session sits one column after the session
+# before it in its goal and after anything it waits on, so its column counts the sessions in front
+# of it. No dates, no durations.
+#
+# A goal's lane is its running session, then its planned ones in file order — the schedule (the
+# tool's law). Each session is in one state:
+#   running — it is being worked on, so nothing it waits on holds it any more;
+#   waits   — waits on other work: for the first, its goal's own wait as every row says it
+#             (`waits`); for any, a task of its own that waits on work this goal's earlier
+#             sessions neither hold nor already wait on, or is `status: blocked` and no earlier
+#             one already says so;
+#   once    — the first, when its `precondition` (prose, which nothing can read) or an open soft
+#             `after:` stands in front of it: it may start, or may still have to wait;
+#   ready   — the first, when nothing stands in front of it: it can start now;
+#   queued  — any later one: after the session before it.
+# A wait on a goal places the session after that goal's last planned session; a wait on a task,
+# after the last session of each goal that holds it, since its work ends there. A soft `after:`
+# places the session the same way and never makes it wait. What an earlier session of the goal
+# already waits on or is planned after is order, and neither waits nor draws a line again. A wait
+# on work no session holds — a task in no session, a goal with none — cannot be ordered: it adds
+# no column, and still makes the session wait. A goal's state is its first session's, and the
+# board's arcs group by it, so the two views can never disagree about a goal (Daniel, session 4:
+# one rule for both).
+#
+# ⚠ A cycle — what lint refuses — is never ours to hang on: a session met again on its own path
+# places nothing.
+
+PLANNED = ("running", "planned")
+
+
+def plan(live):
+    """{lanes, edges, unplanned}: each goal with a planned session, its sessions' columns and
+    states in order; the waits between goals as edges; and the goals no session is planned for."""
+    lanes = {}
+    for g, t in live.items():
+        if t["type"] == "goal":
+            ss = [x for st in PLANNED for x in t["sessions"] if x["status"] == st]
+            if ss:
+                lanes[g] = ss
+    holders = {}
+    for g, ss in lanes.items():
+        for i, x in enumerate(ss):
+            for tk in links_in(x["keys"].get("tasks", "")):
+                holders.setdefault(tk, []).append((g, i))
+
+    def ends(b):
+        """The sessions B's work ends with: a goal's last planned one, or a task's last holder in
+        each goal that holds it — a task spanning sessions is done with its last."""
+        if b in lanes:
+            return [(b, len(lanes[b]) - 1)]
+        last = {}
+        for hg, hi in holders.get(b, []):
+            last[hg] = max(hi, last.get(hg, -1))
+        return list(last.items())
+
+    def above(g):
+        """G and the goals above it: a wait that comes through any of them is the lane's own."""
+        out, p, n = {g}, live[g]["parent"], 0
+        while p and p in live and n < 32:
+            out.add(p)
+            p, n = live[p]["parent"], n + 1
+        return out
+
+    memo, edges = {}, set()
+
+    def place(g, i, path):
+        if (g, i) in memo:
+            return memo[(g, i)]
+        if (g, i) in path:
+            return None
+        path = path | {(g, i)}
+        x = lanes[g][i]
+        # `seen`, `told` and `later`: the blockers and the blocked tasks an earlier session of this
+        # goal already waits on, and the work one is already planned after — order, which the
+        # session before it carries, never a wait or a line of this one's again.
+        r = {"col": 0, "on": [], "blocked": False, "via": None, "after": [],
+             "seen": frozenset(), "told": frozenset(), "later": frozenset()}
+
+        def behind(b, soft, mine_is_order):
+            """Put this session after the work B is; False when B is order this goal keeps."""
+            ts = ends(b)
+            if mine_is_order and ts and all(hg == g and hi <= i for hg, hi in ts):
+                return False
+            for hg, hi in ts:
+                if hg == g and hi <= i:
+                    continue
+                q = place(hg, hi, path)
+                if q is not None:
+                    r["col"] = max(r["col"], q["col"] + 1)
+                if hg != g:
+                    edges.add((hg, hi, g, i, soft))
+            return True
+
+        if x["status"] == "running":
+            memo[(g, i)] = r
+            return r
+        seen, told, later = frozenset(), frozenset(), frozenset()
+        if i:
+            q = place(g, i - 1, path)
+            if q is not None:
+                r["col"] = q["col"] + 1
+                seen, told, later = q["seen"], q["told"], q["later"]
+        w = waits(live, g) if i == 0 else None
+        if w:
+            for b in w["on"]:
+                behind(b, False, False)
+            r["on"] += w["on"]
+            r["blocked"], r["via"] = w["blocked"], w["via"]
+        own = above(g)
+        for tk in links_in(x["keys"].get("tasks", "")):
+            w = waits(live, tk) if tk in live and tk not in own else None
+            if not w or (w["via"] is not None and w["via"] in own):
+                continue
+            on = [b for b in w["on"] if b not in seen and behind(b, False, True)]
+            blocked = w["blocked"] and tk not in told
+            if on or blocked:
+                r["on"] += on
+                r["blocked"] = r["blocked"] or blocked
+                r["via"] = r["via"] or w["via"]
+                told = told | ({tk} if blocked else set())
+        for a in links_in(x["keys"].get("after", "")):
+            if a in live and a not in seen | later and behind(a, True, True):
+                r["after"].append(a)
+        r["seen"], r["told"], r["later"] = seen | set(r["on"]), told, later | set(r["after"])
+        memo[(g, i)] = r
+        return r
+
+    out = []
+    for g, ss in lanes.items():
+        sessions = []
+        for i, x in enumerate(ss):
+            r = place(g, i, frozenset())
+            on = list(dict.fromkeys(r["on"]))
+            if x["status"] == "running":
+                state = "running"
+            elif on or r["blocked"]:
+                state = "waits"
+            elif i == 0:
+                state = "once" if x["keys"].get("precondition") or r["after"] else "ready"
+            else:
+                state = "queued"
+            sessions.append({"n": int(x["n"]), "col": r["col"], "state": state,
+                             "waits": ({"on": on, "blocked": r["blocked"], "via": r["via"]}
+                                       if state == "waits" else None),
+                             "after": list(dict.fromkeys(r["after"]))})
+        out.append({"goal": g, "state": sessions[0]["state"], "sessions": sessions})
+
+    # What waits on each goal: every goal reached from its sessions through the waits between
+    # goals and each goal's own order. Soft `after:` is order, never a wait, and carries nothing.
+    nxt = {}
+    for hg, hi, g, i, soft in edges:
+        if not soft:
+            nxt.setdefault((hg, hi), set()).add((g, i))
+    for lane in out:
+        g = lane["goal"]
+        todo = [(g, i) for i in range(len(lanes[g]))]
+        reached = set(todo)
+        while todo:
+            k = todo.pop()
+            step = set(nxt.get(k, ()))
+            if k[1] + 1 < len(lanes[k[0]]):
+                step.add((k[0], k[1] + 1))
+            for s in step - reached:
+                reached.add(s)
+                todo.append(s)
+        lane["unblocks"] = sorted({k[0] for k in reached} - {g}, key=str.encode)
+
+    # The goals others wait on first, with how many, then by name; what waits at the bottom
+    # (Daniel, 2026-11-25). Lanes are built in the files' byte order, and the sort is stable.
+    out.sort(key=lambda lane: (lane["state"] == "waits", -len(lane["unblocks"])))
+    sn = {(g, i): int(x["n"]) for g, ss in lanes.items() for i, x in enumerate(ss)}
+    return {"lanes": out,
+            "edges": [{"from": {"goal": hg, "n": sn[(hg, hi)]}, "to": {"goal": g, "n": sn[(g, i)]},
+                       "soft": soft}
+                      for hg, hi, g, i, soft in sorted(edges, key=lambda e: (
+                          e[0].encode(), e[1], e[2].encode(), e[3], e[4]))],
+            "unplanned": [g for g, t in live.items() if t["type"] == "goal" and g not in lanes]}
+
+
 # ── the payload ─────────────────────────────────────────────────────────────────
 
 NODE_FIELDS = ("slug", "title", "desc", "area", "type", "status", "priority",
@@ -539,6 +723,7 @@ def build(repo, tasks_dir, branch=None, today=None):
         "source": source_of(repo, branch),
         "counts": counts,
         "history": history(live, done, today or stamp.date()),
+        "plan": plan(live),
         "goals": goals,
         "buckets": buckets,
         "watches": watches,
@@ -606,7 +791,7 @@ def degraded(path, reason):
         prev = {"schema": SCHEMA, "collected_at": None,
                 "source": {"ref": None, "sha": None, "short": None,
                            "committed_at": None, "error": None},
-                "counts": None, "history": None,
+                "counts": None, "history": None, "plan": None,
                 "goals": [], "buckets": {"front": [], "next": [], "later": []},
                 "watches": [], "bodies": {}}
     prev.setdefault("source", {})["error"] = reason
