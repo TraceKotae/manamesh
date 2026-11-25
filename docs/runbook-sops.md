@@ -78,6 +78,18 @@ arguments:
 the file left alone, and so is a run that cannot open the file. The data key and the recipients
 stay byte for byte as they were, so every recipient still opens it (fired 2026-10-30, sops 3.13.3).
 
+## When a reader moves to a copy it already has
+
+A value encrypted twice — a container's own file and a host's (`new-service-onboarding.md`, the
+lane-1 secret) — can change readers with no edit at all: the change points the new reader at the
+copy it can open, and the dry activation proves the copies equal before the merge. Build and
+dry-activate it on the host («Before a re-key is merged», its step 3): sops-nix renders the new
+reader's file in a new generation under `/run/secrets.d/`, and its hash goes against the live copy
+where the old reader holds it — inside a container, `systemd-run -M <name> --wait --pipe -q
+--collect` running `sha256sum` on the file — compared on the box, printing EQUAL or DIFFER and never
+a hash. A copy nothing has read back since it was written is the case this proves: vaultwarden's
+two, one made from the other in August, were EQUAL on 2026-11-25, so its move needed no YubiKey.
+
 ## Editing another repo's secrets
 
 `cd` into that repo, use ITS devShell if it has one (age-plugin-yubikey must be in
