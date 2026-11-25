@@ -40,7 +40,7 @@ services:
       NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
       NB_USE_NETSTACK_MODE: ${NB_USE_NETSTACK_MODE:-false}
       NB_HOSTNAME: hello
-      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-warn}
     cap_add:
       - NET_ADMIN                        # kernel mode: create wt0 (ignored by netstack)
     devices:

@@ -9,7 +9,7 @@
 # (One-off keys are spent at first use and a host's SSH->age key changes on reinstall,
 # so the sops'd key is for the current host, not hands-off disaster recovery.)
 #
-# THE LEVEL ([[reduce-log-noise]], 2026-11-25). Every NetBird client the estate runs logs
+# THE LEVEL ([[reduce-log-noise]], 2026-11-25). Every NetBird client this repo runs logs
 # warnings and errors only: this agent, each NixOS container's client (refused below at any
 # other level) and each pod's sidecar (modules/service-pod.nix, "the sidecar's level"). At
 # INFO they wrote about 40 % of msa2's journal text and more than half of nas's and kopia's,
@@ -96,7 +96,7 @@ in {
         message = ''
           ${config.networking.hostName}: NetBird clients that do not log at "warn":
           ${lib.concatMapStringsSep "\n" (c: "  ${c.where}.logLevel = \"${c.logLevel}\"") off}
-          Every NetBird client the estate runs logs warnings and errors only; at INFO they wrote
+          Every NetBird client this repo runs logs warnings and errors only; at INFO they wrote
           about half of the boxes' journals (modules/netbird-host.nix, "The level"). Declare
           `logLevel = "warn";` on the client. To read more from one client while debugging, raise
           it at runtime (`netbird-<client> debug log level info`); its next restart puts warn back.

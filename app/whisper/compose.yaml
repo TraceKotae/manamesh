@@ -23,7 +23,7 @@ services:
       NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template whisper-nb.env}
       NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
       NB_HOSTNAME: whisper
-      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-warn}
     cap_add:
       - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
     devices:

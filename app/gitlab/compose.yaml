@@ -28,7 +28,7 @@ services:
       NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
       NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
       NB_HOSTNAME: gitlab
-      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-warn}
     cap_add:
       - NET_ADMIN                        # create wt0 in the shared netns
     devices:

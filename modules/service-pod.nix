@@ -22,6 +22,8 @@
 #     unit's TimeoutStopSec derived from it — see `stopLeash` below.
 #   * the SIDECAR'S STOP: every sidecar seat runs under docker's own init, which hands
 #     docker's stop to every process of the seat — see `sidecarSeats` below.
+#   * the SIDECAR'S LEVEL: every sidecar seat logs warnings and errors only, like every
+#     NetBird client this repo runs — see `logsWarn` below.
 #   * the PAGE RULE: every nginx seat that serves pages mounts the estate's page rule
 #     (modules/nginx-page-revalidate.nix) — see `nginxSeats` below.
 #
@@ -494,6 +496,16 @@ let
   stopsWhole = block:
     builtins.match ".*\n    init:[[:space:]]+true([[:space:]].*)?" block != null
     && builtins.match ".*\n      TINI_KILL_PROCESS_GROUP:[[:space:]]+\"1\"([[:space:]].*)?" block != null;
+
+  # ── the sidecar's level (2026-11-25, [[reduce-log-noise]]) ──
+  #
+  # Every NetBird client this repo runs logs warnings and errors only: at INFO the sidecars alone
+  # wrote about 30 % of msa2's journal text. Why, what warn gives up and how to read more from one
+  # sidecar while debugging: modules/netbird-host.nix, "The level". Declared in each compose file
+  # like the stop above, one spelling, and refused below for a seat that declares anything else —
+  # the image's own default is INFO, so a seat that declares nothing logs at INFO.
+  logsWarn = block:
+    builtins.match ".*\n      NB_LOG_LEVEL:[[:space:]]+[$][{]NB_LOG_LEVEL:-warn[}]([[:space:]].*)?" block != null;
 in {
   imports = [ ./gpu.nix ./nginx-page-revalidate.nix ];
 
@@ -786,6 +798,24 @@ in {
             `netbird up` waits on NetBird's management — the whole leash, then a force-kill, in
             every NetBird outage (modules/service-pod.nix, "the sidecar's stop"). A pod with a
             sidecar and no seat read here fails too: write the image line as `image: ''${NETBIRD_IMAGE…}`.
+          '';
+        }
+      ])
+      enabledPods)
+    # Every sidecar seat logs warnings and errors only (`logsWarn` above).
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: lib.optionals pod.sidecar [
+        {
+          assertion = sidecarSeats pod != [ ] && lib.all logsWarn (sidecarSeats pod);
+          message = ''
+            manamesh.pods.${name}: every sidecar seat in its compose.yaml must declare, in that
+            service's environment:
+
+                  NB_LOG_LEVEL: ''${NB_LOG_LEVEL:-warn}
+
+            Every NetBird client this repo runs logs warnings and errors only; at INFO the sidecars
+            alone wrote about 30 % of msa2's journal text (modules/service-pod.nix, "the sidecar's
+            level"; modules/netbird-host.nix, "The level", says how to read more while debugging).
           '';
         }
       ])
