@@ -148,7 +148,8 @@ in
       # The media library on the tank. Its writers on msa2 are YTPTube (a download lands in its target
       # folder by rename from .ytptube-tmp/, the same dataset on purpose, then its .nfo, .info.json and
       # thumbnail), tts (the daily briefing and audiobooks, renamed into place from a `.part` beside
-      # them — Nextcloud's scanner skips *.part), ytqueue-prune, and files dropped on the host; each
+      # them — Nextcloud's scanner skips *.part), ytqueue-prune, ytqueue-automove (a video YTPTube
+      # left in the root, renamed into Youtube/ — both folders watched), and files dropped on the host; each
       # lands in one of these folders, and the watch rings through msa2's NFS client. YTPTube's
       # scratch is never walked: what is in it is half-written. nas's own tmpfiles ages briefings out,
       # which no event on msa2 can hear — the backstop has those. admin and daniel see the storage.

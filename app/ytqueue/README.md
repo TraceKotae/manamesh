@@ -26,7 +26,7 @@ today's sink; **Jellyfin and Nextcloud are downstream consumers** of that tree, 
   *Backups*).
 - **Downloads** — the NAS `tank/media` dataset, bind-mounted **read-write** at `/media`
   (`YTP_DOWNLOAD_PATH=/media`); files land in `<target>/` subfolders. A **subtree of the existing media
-  library** (not a new dataset): `tank/media/Youtube/` beside `tank/media/Movies/`. `tank/media` is
+  library** (not a new dataset): `tank/media/Youtube/`. `tank/media` is
   `33:33 2775` (setgid), so YTPTube (running `33:33`) lands files group-uniform with the rest of the library —
   Jellyfin reads them `:ro`, Nextcloud reads/writes as uid 33. **Not** Kopia-backed (mirror-protected +
   re-acquirable, the jellyfin precedent).
@@ -41,23 +41,26 @@ today's sink; **Jellyfin and Nextcloud are downstream consumers** of that tree, 
 ## The target registry (the contract)
 The single source of truth for *where a job lands, which Jellyfin library shows it, and how long it lives*.
 The submission (`folder` + `preset`) and the age-prune (the transient targets + their retention) both derive
-from it. v1:
+from it:
 
 | target | subfolder (`folder`) | retention | Jellyfin library | preset |
 |---|---|---|---|---|
-| `Youtube` | `Youtube/` | age 60d (transient, ctime) | "YouTube" | media-server (`.nfo`) + bgutil |
-| `Movies` | `Movies/` | permanent | "Movies" (TMDB) | media-server (`.nfo`) + bgutil |
+| `Youtube` | `Youtube/` | age 60d (transient, ctime) | "Youtube" | `pipeline` — its folder, so the default target |
 
-`music-videos` is deferred until wanted (a one-row add + a Jellyfin library + a preset). The **age-prune**
+One target. The `Movies` row was dropped (Daniel, 2026-11-25): Jellyfin never had a library for it, so
+a job sent there was as invisible as one in the root. `music-videos` is deferred until wanted (a one-row
+add + a Jellyfin library + a preset). The **age-prune**
 is a defensively-scoped `systemd` timer (`hosts/msa2/services.nix`, daily) whose allowlist IS the transient
 rows of this table — see *Retention & prune* below.
 
 ### Retention & prune
 `ytqueue-prune.timer` (daily, `hosts/msa2/services.nix`) evicts files older than each transient target's
-retention — **Youtube = 60d** (`Movies/` is permanent, never touched). Notes:
+retention — **Youtube = 60d**. Notes:
 - **By ctime, not mtime.** yt-dlp's default `--mtime` can backdate a file's mtime to the video's *upload* date
   (the format string's single-stream fallbacks), which would evict a freshly-downloaded old video at once.
   `ctime` is the moment the file landed on disk, so retention always means "keep N days **after download**."
+  A file moved into `Youtube/` later, by `ytqueue-automove` or by hand, counts from the move: a rename on
+  the tank sets ctime (measured on nas, 2026-11-25), and the mover's chmod marks it in any case.
 - **Safety.** Runs as root over the `no_root_squash` NFS mount: hardcoded paths, `-mindepth 1`, a `-d` guard,
   and only the allowlisted subfolders — never the `/tank/media` parent.
 - **Jellyfin.** On an eviction it POSTs `/Library/Refresh` directly (its own sops key + the `srv_acc_jellyfin`
@@ -67,23 +70,46 @@ retention — **Youtube = 60d** (`Movies/` is permanent, never touched). Notes:
   pruned URL is a **no-op** (yt-dlp treats it as already-downloaded). To deliberately re-pull, first remove its
   line from `/var/lib/ytqueue/config/archive.log`.
 
+## A download that lands in the root
+YTPTube writes a job to `/media/<folder>/`, the folder from the job or, when it brings none, from its
+preset. `pipeline` carries `Youtube` and is the default preset (`YTP_DEFAULT_PRESET` in `compose.yaml`),
+so a job or a channel task that leaves its folder empty lands in `Youtube/`. A job that picks another
+preset and leaves the folder empty still lands in the root, `/tank/media/` itself: no Jellyfin library
+looks there and the prune never reaches it. YTPTube's shipped presets have no folder, and it refuses
+edits to them.
+
+**`ytqueue-automove`** (`hosts/msa2/ytqueue-automove.nix`) moves such a video into `Youtube/`
+every 15 minutes, with the thumbnail and sidecars named after it, then pokes Jellyfin:
+- It moves only what YTPTube's history says it wrote to the root. A file Nextcloud or a hand put there
+  stays, and so does an audio-only download, which is not a video. It never overwrites: a name
+  `Youtube/` already holds stays in the root, and the run fails.
+- **A failed run fails the unit**, which turns `hosts_msa2` red (`N-failed-units`);
+  `journalctl -u ytqueue-automove` names the file and the reason. A run with nothing to move prints nothing.
+- YTPTube's history keeps the path a moved file had, so the UI's link to that file goes nowhere;
+  Jellyfin and Nextcloud see the new one.
+
 ## In-app setup (not declarative — like Jellyfin libraries / Foundry worlds)
 YTPTube presets and Jellyfin libraries live in their apps' state (persist in `/config`), set once and
 recorded here. They agree with the registry above **by convention**.
 
-1. **YTPTube presets** (Settings → Presets). Create one media-server preset (used by both targets), with
-   yt-dlp command options:
-   - format + remux to a container Jellyfin likes (e.g. `bestvideo*+bestaudio/best`, merge to mp4/mkv);
-   - write Jellyfin sidecars: `.nfo` + thumbnail + `.info.json` (YTPTube ships a media-servers preset as the
-     starting point — adapt it);
+1. **YTPTube presets** (Settings → Presets). One media-server preset, **`pipeline`**, which every job
+   uses, with **folder `Youtube`** (set 2026-11-25) and these yt-dlp options:
+   - format: `-S vcodec:h264 --format 'bv[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b[ext=webm]'`;
+   - thumbnail: `--write-thumbnail --convert-thumbnails jpg --embed-thumbnail`; the `.jpg` beside the
+     video is Jellyfin's poster;
    - **PO-token backstop**: `--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"`
      (the bgutil plugin is pre-installed; this points it at the provider sibling);
    - **per-job watchdog** (there is no per-job timeout in this tool class — the #1 structural risk):
-     `--socket-timeout 30 --retries 10 --fragment-retries 20`.
-2. **Jellyfin libraries** (Dashboard → Libraries). One library per target pointed at the subfolder:
+     `--socket-timeout 30 --retries 10 --fragment-retries 20`;
+   - and YTPTube's own `--download-archive %(archive_file)s`.
+
+   The first recipe also wrote Jellyfin sidecars (`.nfo` + `.info.json`). `pipeline` writes neither, so
+   Jellyfin titles a video by its file name, with no description or upload date; adding them is open.
+   A **task** (a channel or playlist on a timer) takes its preset's folder when its own is empty, so
+   leave it empty.
+2. **Jellyfin library** (Dashboard → Libraries). One, pointed at the target's subfolder:
    - `Youtube/` → content type **Movies**, **online metadata agents OFF**, **NFO reader ON** (Jellyfin reads
-     yt-dlp's `.nfo` richest in a Movies/Shows library, not *Home Videos*);
-   - `Movies/` → your normal Movies library (TMDB on) — already set up.
+     yt-dlp's `.nfo` richest in a Movies/Shows library, not *Home Videos*).
 
 ## Reliability — PO tokens, freshness
 - **yt-dlp defaults to the `tv` client, which needs no PO token**, so the stock path frequently works

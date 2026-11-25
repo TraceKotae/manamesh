@@ -1209,7 +1209,9 @@
 
   # ytqueue retention prune (ADR-0042 follow-up): daily, defensively-scoped eviction of aged downloads from the
   # NAS media tree. `transientTargets` is the prune's SAFETY ALLOWLIST — only these named subfolders under
-  # /tank/media are ever touched (Movies is intentionally absent = permanent). msa2 mounts /tank via NFS with
+  # /tank/media are ever touched; Youtube is the registry's one target since the Movies row was dropped
+  # (Daniel, 2026-11-25), and ytqueue-automove moves a video YTPTube wrote to the root into it
+  # (hosts/msa2/ytqueue-automove.nix; checks.ytqueue-automove-tests holds the two on one folder). msa2 mounts /tank via NFS with
   # no_root_squash and this runs as root, so every path is hardcoded, -d-guarded, and never the /tank/media
   # parent (-mindepth 1). Prune is by CTIME not mtime: yt-dlp's default --mtime can backdate a single-stream
   # file's mtime to the video's UPLOAD date (the format string has non-merged fallbacks), which would evict a

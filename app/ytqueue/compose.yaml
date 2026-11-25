@@ -64,6 +64,11 @@ services:
       YTP_TEMP_PATH: /media/.ytptube-tmp # SAME fs as the final tree -> completion is an atomic rename
       YTP_YTDLP_AUTO_UPDATE: "true"      # ⭐ yt-dlp freshness (ADR-0028 felddy precedent); persists in /config.
                                          #   Weighed at the lane-2 migration and KEPT (Daniel 2026-09-01) — the recipes pin everything else.
+      # ⭐ A job or task that names no preset takes `pipeline`, whose folder is Youtube (an in-app
+      #   preset, README «In-app setup»), never YTPTube's shipped `default`, which has no folder and
+      #   wrote a job to the media root, outside every Jellyfin library (Daniel, 2026-11-25). A
+      #   /config without `pipeline` logs an error at start and falls back to `default`.
+      YTP_DEFAULT_PRESET: pipeline
       # ⭐ NO APP LOGIN — the mesh is the gate (ADR-0042, amended 2026-09-17). YTPTube 2.7.0 added
       #   accounts, ON by default: once the press that moved the image to v2.7.2 (5185cee) was
       #   live, every API call without a session answered 401 and the UI opened on "Create your

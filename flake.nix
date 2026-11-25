@@ -1097,6 +1097,34 @@
             touch $out
           '';
 
+        # ytqueue-automove (ADR-0042, amended 2026-11-25) is a root job over the media tree, so every
+        # exit it names is fired against a tree and a YTPTube history of its own, above all the two
+        # it must never lose: it moves nothing YTPTube did not write to the root, and it overwrites
+        # nothing. The three paths its unit sets are held against what they mirror: compose's
+        # download folder and its bind, and the folder ytqueue-prune empties. A rename on one side
+        # reds here, not as videos moved where nothing looks, or where nothing ever expires them.
+        ytqueue-automove-tests =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            inherit (nixpkgs) lib;
+            services = self.nixosConfigurations.msa2.config.systemd.services;
+            env = services.ytqueue-automove.environment;
+            compose = lib.splitString "\n" (builtins.readFile ./app/ytqueue/compose.yaml);
+            hasLine = re: lib.any (l: builtins.match re l != null) compose;
+          in
+          assert lib.assertMsg (hasLine " *YTP_DOWNLOAD_PATH: ${env.YTQ_CONTAINER_ROOT}( .*)?")
+            "checks.ytqueue-automove-tests: app/ytqueue/compose.yaml's YTP_DOWNLOAD_PATH is not ${env.YTQ_CONTAINER_ROOT}, the root hosts/msa2/ytqueue-automove.nix reads YTPTube's history for";
+          assert lib.assertMsg (hasLine " *- ${env.YTQ_HOST_ROOT}:${env.YTQ_CONTAINER_ROOT}( .*)?")
+            "checks.ytqueue-automove-tests: app/ytqueue/compose.yaml binds no ${env.YTQ_HOST_ROOT} at ${env.YTQ_CONTAINER_ROOT}, the folder hosts/msa2/ytqueue-automove.nix moves out of";
+          assert lib.assertMsg (lib.hasInfix "target=\"${env.YTQ_HOST_ROOT}/${env.YTQ_DEST}\"" services.ytqueue-prune.script)
+            "checks.ytqueue-automove-tests: ytqueue-prune (hosts/msa2/services.nix) does not empty ${env.YTQ_HOST_ROOT}/${env.YTQ_DEST}, the folder hosts/msa2/ytqueue-automove.nix moves into";
+          pkgs.runCommand "ytqueue-automove-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/ytqueue-automove}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # The nextcloud reconcilers' shared readiness gate (hosts/msa2/nextcloud-ready.nix), every
         # branch against a stub occ — above all the version-move window, where the OLD install
         # reads ready while the image copies its code in: it must DEFER, never proceed

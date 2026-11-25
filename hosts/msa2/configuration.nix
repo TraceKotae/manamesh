@@ -45,6 +45,7 @@
     ./obsidianai-doors.nix # the agent box's two doors: their addresses, the router's list squid refuses, the gateway's token copy, each run's credentials, their logs and the check (ADR-0095 §4)
     ./obsidianai-box.nix # the agent's box: a small VM per run on a socket only the obsidianai container sees, its relays to the two doors, and its hourly self-test (ADR-0095 §1, §5, §9)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
+    ./ytqueue-automove.nix # a video YTPTube wrote to the media root moves into Youtube/, where Jellyfin and the prune look (ADR-0042)
     ./recording-lane-reporter.nix # push whether a recorded session is stuck for good (a failed transcription, notes never asked for or given up on) to Gatus (ADR-0027)
     ./silverbullet-sync-reporter.nix # push what silverbullet-sync's passes found (a file turned away, a failing pass, an unheard push) to Gatus (ADR-0092)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)

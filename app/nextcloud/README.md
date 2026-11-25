@@ -198,7 +198,7 @@ while a walk ran and a write nothing rang for. It is one module,
 | Storage | Nextcloud folder | What rings it |
 |---|---|---|
 | Imagegen | `/Imagegen` (daniel) | the imagegen supervisor's receipt, appended when a prompt or a session ends |
-| Media | `/Media` (admin, daniel) | an entry landing in, or leaving, the root, `Youtube`, `Movies`, `audiobooks` or `briefings` — YTPTube, tts, ytqueue-prune, a file dropped on msa2 |
+| Media | `/Media` (admin, daniel) | an entry landing in, or leaving, the root, `Youtube`, `Movies`, `audiobooks` or `briefings` — YTPTube, tts, ytqueue-prune, ytqueue-automove (the root into `Youtube`), a file dropped on msa2 |
 | Edgewalk CI | `/Edgewalk CI` (daniel) | `edgewalk-archive-one` writing `/var/lib/edgewalk-ci-ring/archived` once a pipeline's binaries have all landed; the retention prune finishing |
 | Recordings | `/recordings/craig-recordings` (admin, daniel) | each `recording-ingest` run finishing — a cook's `.poke` starts one, its timer another every 15 minutes |
 

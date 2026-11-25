@@ -45,7 +45,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0039](0039-msa2-igpu-vaapi.md) | msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability | Accepted |
 | [0040](0040-jellyfin-media-server.md) | Jellyfin: a self-hosted media server on the mesh | Accepted |
 | [0041](0041-kestra-orchestration.md) | Kestra: declarative workflow orchestration on the mesh | Accepted |
-| [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted (amended by 0064; 2026-09-17 no app login under YTPTube 2.7, its bundled provider held off) |
+| [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted (amended by 0064; 2026-09-17 no app login under YTPTube 2.7, its bundled provider held off; 2026-11-25 one target, Youtube, and a video in the media root moves into it) |
 | [0043](0043-tts-portal.md) | tts: a self-hosted text-to-speech job portal on the mesh | Accepted (amended 2026-07-02 — the engine is Kokoro; amended 2026-11-15 — retention enforced by the box that holds each target's folder, held to the registry by the gate) |
 | [0044](0044-taskmesh-task-sync.md) | taskmesh: bidirectional task sync with a git-markdown hub | Accepted |
 | [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Accepted (amends 0011, 0016; amended by 0052, 0058) |
