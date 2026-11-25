@@ -1,12 +1,15 @@
 """Hermetic tests for the claude-usage meter — NO network, NO CLI, NO real creds.
 
 ``usage.fetch_raw`` / ``cli_refresh`` / ``read_access_token`` / ``requests.get`` are
-monkeypatched. SAMPLE is the real ``/api/oauth/usage`` shape captured live
+monkeypatched, and ``subprocess.run`` where ``cli_refresh`` itself is tested. SAMPLE is the real ``/api/oauth/usage`` shape captured live
 2026-07-21 (post-Fable): the flat per-model keys are null and Fable reports only
 as the ``weekly_scoped`` entry in ``limits`` (ADR-0050).
 """
 import json
+import logging
+import subprocess
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import main as M
@@ -249,6 +252,72 @@ class TestFetchRawRefresh:
         monkeypatch.setattr(U, "read_access_token", boom)
         status, data = U.fetch_raw()
         assert status == U.NO_CREDENTIAL and data is None
+
+
+# The CLI's result object for a dead login, from the 2.1.318 the meter ran on 2026-11-25,
+# in a throwaway config dir (counters trimmed) — the same with the deadline passed and with
+# the refresh token revoked; stderr was empty both times.
+DEAD_LOGIN_RESULT = {
+    "type": "result", "subtype": "success", "is_error": True,
+    "terminal_reason": "api_error", "api_error_status": None,
+    "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+}
+# What that CLI printed to stderr on the meter's refresh — on its successful runs too.
+CLI_STDERR_NOISE = '[claude-code:unrecognized_model] {"model":"claude-fable-5-2","query_source":"sdk"}'
+
+
+class TestCliRefresh:
+    @staticmethod
+    def _run(monkeypatch, returncode, stdout, stderr):
+        seen = {}
+
+        def fake_run(argv, **kw):
+            seen.update(argv=argv, env=kw["env"])
+            return subprocess.CompletedProcess(argv, returncode, stdout, stderr)
+
+        monkeypatch.setattr(U.subprocess, "run", fake_run)
+        return U.cli_refresh(), seen
+
+    def test_a_dead_login_is_logged_in_the_clis_own_words(self, monkeypatch, caplog):
+        # 2026-11-25: the journal said `claude refresh exited 1: [claude-code:unrecognized_model]`,
+        # a diagnostic, and the reason was in the result object the meter threw away.
+        caplog.set_level(logging.WARNING, logger="app.usage")
+        ok, _ = self._run(monkeypatch, 1, json.dumps(DEAD_LOGIN_RESULT), CLI_STDERR_NOISE)
+        assert ok is False
+        assert caplog.messages == [
+            "claude refresh exited 1: Failed to authenticate: OAuth session expired and could not be refreshed"
+        ]
+
+    @pytest.mark.parametrize("stdout, stderr, said", [
+        (json.dumps({"is_error": True, "result": "API Error: 529", "api_error_status": 529}), "",
+         "API Error: 529 (API status 529)"),
+        (json.dumps({"is_error": True, "subtype": "error_during_execution"}), CLI_STDERR_NOISE,
+         "error_during_execution"),
+        # not an error by its own account: the answer is no reason, how the run ended is
+        (json.dumps({"is_error": False, "result": "pong", "terminal_reason": "completed"}), "",
+         "completed"),
+        ("", "node: out of memory\n", "node: out of memory"),
+        ("not json", "", "not json"),
+        ("", "", "no output"),
+        (json.dumps({"is_error": True, "result": "x" * 500}), "", "x" * 200),
+    ])
+    def test_the_reason_when_the_result_does_not_give_one(self, monkeypatch, caplog, stdout, stderr, said):
+        caplog.set_level(logging.WARNING, logger="app.usage")
+        ok, _ = self._run(monkeypatch, 1, stdout, stderr)
+        assert ok is False and caplog.messages == [f"claude refresh exited 1: {said}"]
+
+    def test_success_logs_nothing_and_the_login_is_the_meters_own(self, monkeypatch, caplog):
+        caplog.set_level(logging.WARNING, logger="app.usage")
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "the-estate-setup-token")
+        ok, seen = self._run(
+            monkeypatch, 0, json.dumps({"is_error": False, "subtype": "success", "result": "pong"}),
+            CLI_STDERR_NOISE,
+        )
+        assert ok is True and caplog.messages == []
+        # The reason is read from the json result: the argv and the parser change together.
+        assert seen["argv"] == [U.CLAUDE_BIN, "-p", "ping", "--output-format", "json"]
+        assert "CLAUDE_CODE_OAUTH_TOKEN" not in seen["env"]
+        assert seen["env"]["CLAUDE_CONFIG_DIR"] == U.CLAUDE_CONFIG_DIR
 
 
 class TestEndpoints:

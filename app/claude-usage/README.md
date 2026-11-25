@@ -100,14 +100,17 @@ one `members` entry (`172.31.253.0/24`).
   ```
   (`172.31.253.2` is the container's veth address, reachable from the host;
   from an ACL'd mesh peer use the mesh IP.)
-  `/healthz` names which way it died. **`reauth_required`** with
-  `credential.refresh_token: "blank"` is the **2026-07-18** signature: the CLI
-  rewrote `.credentials.json` with `refreshToken: ""` but kept the expired
-  access token. **`no_credential`** — no usable token at all — is the
-  **2026-09-25** one: the deadline passed and the CLI blanked *both* tokens.
-  Either way no refresh can succeed again; only a re-seed fixes it. To read the
-  refresh token's length and the deadline without printing any secret (msa2 has
-  no `python3`, so this borrows the meter's own):
+  `/healthz` says the login is dead, not why: the fetch whose refresh fails
+  answers **`reauth_required`**, and every read after the CLI blanked the file
+  answers **`no_credential`**. The journal says why, in the CLI's own words:
+  `ssh root@msa2 'TZ=UTC journalctl -M claudeusage -u claude-usage | grep "claude refresh" | tail -3'`.
+  A dead login reads `claude refresh exited 1: Failed to authenticate: OAuth
+  session expired and could not be refreshed` whether its deadline passed or its
+  refresh token was revoked (both measured 2026-11-25), so the deadline below
+  tells the two apart: past it, the monthly chore; before it, something revoked
+  the login. Either way no refresh can succeed again; only a re-seed fixes it.
+  To read the refresh token's length and the deadline without printing any
+  secret (msa2 has no `python3`, so this borrows the meter's own):
   ```bash
   ssh root@msa2 'PY=$(systemctl -M claudeusage show claude-usage -p ExecStart --value | grep -o "/nix/store/[^ ]*-env" | head -1)/bin/python3
   "$PY" -c "import json, datetime as d; o = json.load(open(\"/var/lib/claude-usage/usage-claude/.credentials.json\"))[\"claudeAiOauth\"]
@@ -158,7 +161,7 @@ when the next re-seed is due.
   a `NB_SETUP_KEY_FILE` credential (a host-rendered sops file bind-mounted in; the key
   never lands in the repo in plaintext) — and expect a **new mesh IP**.
 - **Mesh IP changed** (only on a re-enrollment): update the pinned IP in **two**
-  places — `CLAUDE_USAGE_URL` in `app/obsidianai/compose.yaml` and the probe URL
+  places — `claudeUsageUrl` in `app/obsidianai/container.nix` and the probe URL
   in `control/watchpi/gatus/config.yaml` — then redeploy both. Read the new IP with
   `ssh root@msa2 'machinectl shell claudeusage /run/current-system/sw/bin/netbird status | grep "NetBird IP"'`.
 - **Quick health check any time:**

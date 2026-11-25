@@ -33,7 +33,8 @@ OAUTH_BETA_HEADER = "oauth-2025-04-20"
 CLAUDE_CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR", "/data/usage-claude")
 CREDENTIALS_PATH = Path(CLAUDE_CONFIG_DIR) / ".credentials.json"
 CLAUDE_BIN = os.environ.get("CLAUDE_CODE_PATH", "claude")
-# Mirror the pinned CLI's request to the usage endpoint (keep in sync with the Dockerfile).
+# The usage endpoint sees the CLI's own User-Agent: container.nix derives it from the
+# package the meter runs.
 USER_AGENT = os.environ.get("CLAUDE_USAGE_USER_AGENT", "claude-code/2.1.232")
 CACHE_TTL = int(os.environ.get("USAGE_CACHE_TTL", "300"))            # 5 min on-demand cache
 REFRESH_FLOOR = int(os.environ.get("USAGE_REFRESH_FLOOR", "10800"))  # 3 h baseline floor
@@ -86,13 +87,40 @@ def credential_state():
     return state
 
 
+def _refresh_failure_reason(stdout, stderr):
+    """The CLI's own words for a refresh run that failed, held to one sentence.
+
+    ``--output-format json`` reports a failure in the result object on stdout:
+    ``is_error`` set and the words in ``result`` — a dead login reads "Failed to
+    authenticate: OAuth session expired and could not be refreshed", its deadline
+    passed or its refresh token revoked alike (measured 2026-11-25 on 2.1.318).
+    stderr is then empty, or holds a diagnostic the CLI prints on a success too
+    (that day's ``[claude-code:unrecognized_model]`` line), so it speaks only when
+    stdout holds no result.
+    """
+    try:
+        res = json.loads(stdout or "")
+    except ValueError:
+        res = None
+    if isinstance(res, dict):
+        said = (res.get("result") if res.get("is_error") else None) or (
+            res.get("terminal_reason") or res.get("subtype")
+        )
+        if said:
+            status = res.get("api_error_status")
+            return (f"{said} (API status {status})" if status else str(said))[:200]
+    return ((stderr or "").strip() or (stdout or "").strip() or "no output")[:200]
+
+
 def cli_refresh():
     """Force the claude CLI to refresh the access token.
 
     The CLI 401s on the stale token, exchanges the rotating refresh token, writes
     the new credential back into ``CLAUDE_CONFIG_DIR`` (verified Phase 0), and the
     cheap ``-p`` generation completes. ``CLAUDE_CODE_OAUTH_TOKEN`` is unset so the
-    estate setup-token can't override the user:profile login. Returns True on rc 0.
+    estate setup-token can't override the user:profile login. Returns True on rc 0;
+    a failure is logged in the CLI's own words (``_refresh_failure_reason``), which
+    is why the output stays ``json``.
     """
     env = dict(os.environ)
     env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
@@ -103,7 +131,10 @@ def cli_refresh():
             env=env, capture_output=True, text=True, timeout=REFRESH_CMD_TIMEOUT,
         )
         if r.returncode != 0:
-            logger.warning("claude refresh exited %s: %s", r.returncode, (r.stderr or "")[:200])
+            logger.warning(
+                "claude refresh exited %s: %s",
+                r.returncode, _refresh_failure_reason(r.stdout, r.stderr),
+            )
         return r.returncode == 0
     except (subprocess.SubprocessError, OSError):
         logger.warning("claude refresh subprocess failed", exc_info=True)
