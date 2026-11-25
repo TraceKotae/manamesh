@@ -2993,3 +2993,55 @@ taken with his *"Ok proceed as recommended"*: the box pointed at its older gener
 nas, for both boxes' older generations carry the lane from before 2026-11-24, whose `reboot` is a
 bare `systemctl reboot`, and kopia's own safe stop could take it back onto its current generation
 before the lift — nas would have needed msa2's services stopped first.
+
+## Amendment (2026-11-25): forgebee stops the forge and takes its snapshot in its own reboot unit ([[pi-consolidation]] #58)
+
+Shown #58 with five calls and a recommendation each, Daniel answered *"D0 58 alone"*, *"D1 A"*,
+*"D2 A"*, *"D3 B"*, *"D4 C"*, then *"go"*. Decisions 5 and 6 stand as written: the forge stays up
+until forgebee's turn, the last in the order, and the box's own reboot unit stops it and takes its
+snapshot right before the box goes down. This builds that unit.
+
+- **#58 alone, in two landings** (D0): forgebee's change in its own repo, landed by hand, then the
+  records with the proof.
+- **A snapshot that fails at forgebee's turn ends the reboot there** (D1, A — his D3 of 2026-11-23:
+  a failed backup is a red light for the press). The box does not go down: the forge is started
+  again, the unit fails, so `hosts_forgebee` reds on its failed unit, and the press, once #59 walks
+  forgebee's station, holds there at `never went down` after its 20 minutes (decision 7, as amended
+  this morning). Put beside it: a reboot anyway, the night's snapshot standing in; and a line the lane
+  prints, so that part 3 names the failed snapshot at once — estate-lib's and #59's.
+- **The forge's row is sized again on forgebee's measured window** (D2, A). The reboot's window grows
+  by the forge's stop and snapshot. It is measured in the proof, and where it is over four minutes —
+  three probes two minutes apart can then fall inside it — `services_forge`'s ntfy threshold goes from
+  3 to 4, eight minutes, and the row's note is written for forgebee. A forge that is really dead then
+  pages at eight minutes in place of six; `hosts_forgebee`'s heartbeat is unchanged. Put beside it: 3
+  kept, a press paging at forgebee's turn until [[press-intended-downtime-quiet]]; and the number
+  decided after the proof.
+- **The proof fires both endings on forgebee itself** (D3, B): the lane's `reboot` sent by hand from
+  msa2, once on the good path — the forge stopped, its three sources snapshotted, the box rebooted
+  and read back on the system it was to boot — and once with a snapshot failed on purpose by a
+  runtime drop-in, as craig's job was failed on 2026-11-23, read back with the forge up again and the
+  box never gone down; the sad paths are fired in forgebee's gate too, each red first on purpose. Put
+  beside it: the good path alone live.
+- **Decision 6's other half is a task of its own, before the first run** (D4, C). The forge's
+  migrations finished before forgebee may stage, as msa2's GitLab has it — today forgebee's guard
+  refuses every move of GitLab, press or not — is [[forge-gitlab-door]], #63, after #60 and before
+  #13, whose last step is GitLab's hop. Put beside it: in #60, the agent's recommendation; in #58.
+
+Said to him beside the calls and not asked, so the agent's:
+
+- **The unit is `forgebee-press-reboot.service`, the lane's `rebootUnit` on forgebee** — nixci's shape:
+  the lane's `reboot` starts it without waiting, and sudo allows that start and no plain reboot. It
+  waits out a self-update tick in flight, 45 minutes at most (nixci's number), refusing past it with
+  nothing stopped; takes the forge job's own three sources by the very text the nightly job runs —
+  the mesh's Terraform states copied under the applier's lock while the forge still answers, then,
+  with the pod stopped, `/var/lib/gitlab` and the forge's mesh identity; and reboots only when all
+  three were taken. The nightly job is unchanged.
+- **The forge's way back is the unit's `ExecStopPost`, never a trap**: every ending but a reboot that
+  systemd took starts the forge again where it ran at the start — a failed snapshot, a reboot refused,
+  the unit stopped or killed — keyed on a marker the unit writes right before the reboot verb.
+- No check of the loader's one-shot or default entry before the stop: forgebee has no one try of its
+  own to guard, and part 3 holds at `booted another system`.
+- The forge's stamp on msa2 stays the nightly job's alone: the reboot's snapshot writes none, which
+  matters once the press takes the backups ([[press-takes-the-backups]]).
+- Nothing changes on msa2: part 3 walks no forgebee station until #59, so until then a run of part 3
+  takes no snapshot of the forge, and the nightly job does.
