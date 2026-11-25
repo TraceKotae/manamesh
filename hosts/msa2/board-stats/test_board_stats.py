@@ -37,8 +37,8 @@ class Tree:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
 
-    def build(self):
-        return bs.build(self.dir.name, self.tasks)
+    def build(self, today=None):
+        return bs.build(self.dir.name, self.tasks, today=today)
 
     def close(self):
         self.dir.cleanup()
@@ -259,6 +259,107 @@ class WhatCanStart(unittest.TestCase):
         self.assertNotIn("blocked", c)
 
 
+class OpenTasksOverTime(unittest.TestCase):
+    """The plan view's chart ([[board-open-tasks-chart]]): the tasks open at the end of each day,
+    and the tasks finished as done that day — Daniel's line and bars, read from the files' own
+    dates. A dropped task leaves the line and draws no bar."""
+
+    TODAY = bs.date(2026, 11, 25)
+
+    def setUp(self):
+        self.t = Tree()
+        self.addCleanup(self.t.close)
+
+    def add(self, slug, done=False, **fm):
+        fm.setdefault("title", slug.upper())
+        fm.setdefault("description", "d")
+        fm.setdefault("area", "a")
+        fm.setdefault("type", "change")
+        fm.setdefault("status", "done" if done else "queued")
+        self.t.add(slug, task(**fm), done=done)
+
+    def history(self):
+        p = self.t.build(today=self.TODAY)[0]
+        return p["history"], p["counts"]
+
+    def test_a_task_is_open_from_its_opened_day_until_the_day_it_closed(self):
+        self.add("a", done=True, opened="2026-11-21", closed="2026-11-23")
+        h, _ = self.history()
+        self.assertEqual((h["from"], h["to"]), ("2026-11-21", "2026-11-25"))
+        self.assertEqual(h["open"], [1, 1, 0, 0, 0])
+        self.assertEqual(h["finished"], [0, 0, 1, 0, 0])
+
+    def test_a_live_task_is_open_to_the_runs_own_day(self):
+        self.add("a", opened="2026-11-23")
+        self.add("b", opened="2026-11-24")
+        h, c = self.history()
+        self.assertEqual(h["open"], [1, 2, 2])
+        self.assertEqual(h["open"][-1], c["tasks"], "the line ends at the band's count")
+
+    def test_a_task_closed_the_day_it_opened_draws_a_bar_and_never_the_line(self):
+        """Half of all done tasks close the day they open (measured 2026-11-24); none is open at
+        a day's end."""
+        self.add("first", opened="2026-11-22")
+        self.add("same", done=True, opened="2026-11-24", closed="2026-11-24")
+        h, _ = self.history()
+        self.assertEqual(h["open"], [1, 1, 1, 1])
+        self.assertEqual(h["finished"], [0, 0, 1, 0])
+
+    def test_a_dropped_task_leaves_the_line_and_draws_no_bar(self):
+        self.add("gone", done=True, status="dropped", opened="2026-11-22", closed="2026-11-24")
+        h, _ = self.history()
+        self.assertEqual(h["open"], [1, 1, 0, 0])
+        self.assertEqual(h["finished"], [0, 0, 0, 0])
+
+    def test_goals_and_watches_are_neither_open_nor_finished(self):
+        """Rows, not work — as in the band's count. A goal opened before every task does not
+        start the series either."""
+        self.add("arc", type="goal", opened="2026-11-01")
+        self.add("w", type="watch", opened="2026-11-02")
+        self.add("old-arc", done=True, type="goal", opened="2026-11-03", closed="2026-11-24")
+        self.add("t", opened="2026-11-24")
+        h, c = self.history()
+        self.assertEqual(h["from"], "2026-11-24")
+        self.assertEqual((h["open"], h["finished"]), ([1, 1], [0, 0]))
+        self.assertEqual(h["open"][-1], c["tasks"])
+
+    def test_a_date_after_the_runs_day_counts_on_it(self):
+        """The tool writes UTC dates; a file dated ahead of the run is open, and finished, on the
+        run's own day — never on a day the series does not have."""
+        self.add("a", opened="2026-11-24")
+        self.add("ahead", opened="2026-11-26")
+        self.add("closed-ahead", done=True, opened="2026-11-24", closed="2026-11-26")
+        h, c = self.history()
+        self.assertEqual(h["to"], "2026-11-25")
+        self.assertEqual(h["open"], [2, 2])
+        self.assertEqual(h["finished"], [0, 1])
+        self.assertEqual(h["open"][-1], c["tasks"])
+
+    def test_a_task_the_dates_cannot_place_is_named_and_never_dropped(self):
+        """`opened` is optional in the tool's form, and lint checks only a date's shape. A task the
+        line cannot place is named, and the live ones still count in the band."""
+        self.add("dated", opened="2026-11-24")
+        self.add("undated")
+        self.add("no-such-day", opened="2026-02-30")
+        self.add("closed-undated", done=True, closed="2026-11-24")
+        self.add("closed-before-opened", done=True, opened="2026-11-24", closed="2026-11-20")
+        self.add("closed-no-close", done=True, opened="2026-11-24")
+        h, c = self.history()
+        self.assertEqual(h["unplaced"], [
+            {"slug": "no-such-day", "live": True}, {"slug": "undated", "live": True},
+            {"slug": "closed-before-opened", "live": False},
+            {"slug": "closed-no-close", "live": False}, {"slug": "closed-undated", "live": False}])
+        self.assertEqual(h["open"], [1, 1])
+        self.assertEqual(h["open"][-1] + sum(u["live"] for u in h["unplaced"]), c["tasks"])
+
+    def test_no_dated_task_is_an_empty_series_never_a_line_at_zero(self):
+        self.add("undated")
+        h, _ = self.history()
+        self.assertEqual((h["from"], h["to"], h["open"], h["finished"]),
+                         (None, "2026-11-25", [], []))
+        self.assertEqual(h["unplaced"], [{"slug": "undated", "live": True}])
+
+
 class UnreadableSource(unittest.TestCase):
     """"Could not look" is not "nothing there" — the estate's rollup lesson."""
 
@@ -278,6 +379,7 @@ class UnreadableSource(unittest.TestCase):
         p = self.read()
         self.assertIsNone(p["collected_at"], "null says the board was NEVER read")
         self.assertIsNone(p["counts"], "zeros would read as a board with nothing on it")
+        self.assertIsNone(p["history"], "an empty series would read as a queue with no past")
         self.assertIn("No such file", p["source"]["error"])
 
     def test_a_later_failure_keeps_the_last_good_payload(self):

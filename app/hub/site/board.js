@@ -333,11 +333,12 @@ function renderBoard() {
   $("srcline").classList.toggle("bad", Boolean(src.error));
 
   // Ready and waiting count TASKS (Daniel): a goal and a watch are rows, not work that starts.
-  for (const [id, v] of [["n-tasks", c?.tasks], ["n-ready", c?.ready],
+  for (const [id, v] of [["n-ready", c?.ready],
                          ["n-waiting", c?.waiting], ["n-arcs", c?.goals],
                          ["n-closed", c?.closed]]) {
     $(id).textContent = v === undefined || v === null ? "–" : String(v);
   }
+  renderOpenTile();
   const goals = byTier(snap.goals);
 
   // The in-flight sentence: the one running session, if there is one. `active` is the
@@ -396,6 +397,331 @@ function renderBoard() {
   $("c-later").textContent = c ? c.later : "";
   $("c-watches").textContent = c ? c.watches : "";
 }
+
+// ---------------------------------------------------------------- the plan view
+//
+// ⭐ TWO VIEWS, ONE SWITCH (Daniel, [[board-shows-what-can-start]]'s Briefing: "the switch"). The
+// plan view draws how the queue moves — "a linechart, only caring about open tasks. closed tasks
+// can be bars" (Daniel): the tasks open at the end of each day as a line, and the tasks finished
+// beneath it on a strip of their own, because a stock and a flow never share a scale. Per day to
+// 60 days, per Monday week beyond; 30, 60, 90 or 180 days, 90 first. The collector works the
+// series out from the task files' own dates (`history`, board_stats.py) and the page draws it: it
+// decides nothing about what was open when. A dropped task leaves the line and draws no bar.
+//
+// ⭐ The view and its window live in the URL, as the reader's task lives in the hash: the page
+// reloads itself whenever one of its files changes (any merge lands one), and a view kept in a
+// variable would drop back to the board on somebody else's merge. The band's `open` is the open
+// count with its change over the same window, whichever view is showing.
+//
+// ⚠ A feed from before the field — read in the minutes between a landing and the collector's
+// first run on the new code — has no history, and that is not "nothing was open": the chart says
+// unread, and the band's trend reads "–".
+const VIEWS = ["board", "plan"];
+const WINDOWS = [30, 60, 90, 180];
+const DAY = 86_400_000;
+
+function viewState() {
+  const q = new URLSearchParams(location.search);
+  const view = q.get("view"), days = Number(q.get("days"));
+  return { view: VIEWS.includes(view) ? view : "board", days: WINDOWS.includes(days) ? days : 90 };
+}
+
+// Replaced, never pushed: a switch is not a page to go back to.
+function setViewState(view, days) {
+  const q = new URLSearchParams(location.search);
+  if (view === "board") q.delete("view"); else q.set("view", view);
+  if (days === 90) q.delete("days"); else q.set("days", String(days));
+  const s = q.toString();
+  history.replaceState(history.state, "", `${location.pathname}${s ? `?${s}` : ""}${location.hash}`);
+}
+
+function paintSwitch() {
+  const { view, days } = viewState();
+  const mark = (c, on) => {
+    c.classList.toggle("current", on);
+    c.setAttribute("aria-pressed", String(on));
+  };
+  for (const c of $("board-views").querySelectorAll("[data-view]")) mark(c, c.dataset.view === view);
+  for (const c of $("hist-range").querySelectorAll("[data-days]")) {
+    mark(c, Number(c.dataset.days) === days);
+  }
+}
+
+// A day is a calendar date — the files' own, which the tool writes in UTC — never a moment, so
+// every one is UTC midnight here and a day is always 24 hours long.
+const dayMs = (iso) => Date.parse(`${iso}T00:00:00Z`);
+const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
+const fmtDay = (t) => new Date(t).toLocaleDateString("en-GB",
+  { day: "numeric", month: "short", timeZone: "UTC" });
+const fmtLong = (t) => new Date(t).toLocaleDateString("en-GB",
+  { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const signed = (d) => `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}`;
+
+// The collector's series, checked before a single mark is drawn from it: {from, to, open,
+// finished, unplaced}, its days as times, or {unread: why}.
+function series() {
+  if (!snap || snap.collected_at === null) return { unread: "the board has not been read" };
+  const h = snap.history;
+  if (h === undefined || h === null) {
+    return { unread: "this feed carries no history yet; the collector's next run adds it" };
+  }
+  const to = dayMs(h.to), from = h.from === null ? null : dayMs(h.from);
+  const ok = Array.isArray(h.open) && Array.isArray(h.finished)
+    && h.open.length === h.finished.length && Number.isFinite(to)
+    && (h.open.length === 0 ? from === null
+      : Number.isFinite(from) && Math.round((to - from) / DAY) + 1 === h.open.length);
+  if (!ok) return { unread: "the feed's history does not add up" };
+  return { from, to, open: h.open, finished: h.finished,
+           unplaced: Array.isArray(h.unplaced) ? h.unplaced : [] };
+}
+
+// The window: the last DAYS days, today's among them, and the part of it the queue has existed for.
+function windowOf(H, days) {
+  const t1 = H.to, t0 = t1 - (days - 1) * DAY, s = Math.max(t0, H.from);
+  return { t0, t1, s, i0: Math.round((s - H.from) / DAY), since: t0 < H.from };
+}
+
+// The change across the window, from its first day's end to today's.
+function changeWords(H, w, days) {
+  const d = H.open[H.open.length - 1] - H.open[w.i0];
+  return `${signed(d)} ${w.since ? `since ${fmtDay(H.from)}` : `in ${days} d`}`;
+}
+
+function svgEl(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function svgText(attrs, s, parent) {
+  const e = svgEl("text", attrs, parent);
+  e.textContent = s;
+  return e;
+}
+
+// The band's `open`: the tasks open now — the band's own count, which holds a task the line cannot
+// place — its trend over the chart's window, and its change across it. No hue: a rising count is a
+// fact about the queue, not a fault.
+function renderOpenTile() {
+  const c = snap?.counts;
+  $("n-open").textContent = c?.tasks === undefined || c?.tasks === null ? "–" : String(c.tasks);
+  const svg = $("open-spark"), trend = $("open-trend");
+  svg.textContent = "";
+  const H = series();
+  if (H.unread || H.open.length === 0) {
+    trend.textContent = " · –";
+    return;
+  }
+  const { days } = viewState(), w = windowOf(H, days), vals = H.open.slice(w.i0);
+  const wd = 110, ht = 20, max = Math.max(1, ...vals);
+  const x = (i) => (vals.length > 1 ? (i / (vals.length - 1)) * wd : wd);
+  const y = (v) => ht - (v / max) * ht;
+  svg.setAttribute("viewBox", `0 0 ${wd} ${ht}`);
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  svgEl("path", { class: "os-area", d: `M${x(0).toFixed(1)},${ht} L${pts.join(" L")} L${wd},${ht} Z` }, svg);
+  svgEl("polyline", { class: "os-line", points: pts.join(" ") }, svg);
+  svgEl("circle", { class: "os-dot", cx: wd, cy: y(vals[vals.length - 1]).toFixed(1), r: 3 }, svg);
+  trend.textContent = ` · ${changeWords(H, w, days)}`;
+}
+
+const tip = $("hist-tip");
+function showTip(html, cx, cy) {
+  tip.innerHTML = html;                       // every value in it went through esc() or is a number
+  tip.classList.remove("hidden");
+  const r = tip.getBoundingClientRect();
+  let left = cx + 16, top = cy + 14;
+  if (left + r.width > innerWidth - 8) left = cx - r.width - 16;
+  if (top + r.height > innerHeight - 8) top = cy - r.height - 14;
+  tip.style.left = `${left}px`;               // CSSOM: the CSP drops style="" (#769)
+  tip.style.top = `${top}px`;
+}
+const hideTip = () => tip.classList.add("hidden");
+
+// A round step for the open axis — whole tasks, never 2.5 of one.
+function niceStep(max, n) {
+  if (!(max > 0)) return 1;
+  const raw = max / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  return Math.max(1, (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 && p >= 10 ? 2.5 : f <= 5 ? 5 : 10) * p);
+}
+
+// What the chart was last drawn from: a minute's poll that brings nothing new leaves a finger's
+// readout where it is.
+let drawnKey = "";
+
+function drawHistory(force = false) {
+  if (!snap || $("plan-area").classList.contains("hidden")) return;
+  const box = $("hist"), { days } = viewState();
+  const key = JSON.stringify([snap.collected_at === null, snap.history ?? null, days,
+                              box.clientWidth]);
+  if (!force && key === drawnKey) return;
+  drawnKey = key;
+  hideTip();
+  box.textContent = "";
+  const note = $("hist-note"), sum = $("hist-sum"), H = series();
+  note.textContent = "";
+  note.classList.add("hidden");
+  sum.textContent = "";
+  if (H.unread) {
+    box.innerHTML = `<p class="hc-unread">unread — ${esc(H.unread)}</p>`;
+    return;
+  }
+  // ⚠ A task whose dates cannot place it is never dropped silently: the collector names it, and an
+  // open one still counts in the band, so the line can end below the band's number.
+  if (H.unplaced.length) {
+    note.textContent = "not on the line — no date it can place: " + H.unplaced
+      .map((u) => `${u.slug} (${u.live ? "open" : "closed"})`).join(", ");
+    note.classList.remove("hidden");
+  }
+  if (H.open.length === 0) {
+    box.innerHTML = '<p class="hc-unread">no task has a date the line can place</p>';
+    return;
+  }
+
+  const W = box.clientWidth;
+  const padL = 40, padR = 78, top = 10, lineH = 200, gap = 34, barH = 54, axisH = 24;
+  const Ht = top + lineH + gap + barH + axisH;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${Ht}`, height: Ht, role: "img",
+                             "aria-label": "the tasks open at the end of each day, and the tasks "
+                                         + "finished each day or week" }, box);
+  const w = windowOf(H, days), { t0, t1, s } = w;
+  const x = (t) => padL + ((t - t0) / (t1 - t0)) * (W - padL - padR);
+  const at = (arr, t) => arr[Math.round((t - H.from) / DAY)];
+  const vis = [];
+  for (let t = s; t <= t1; t += DAY) vis.push({ t, v: at(H.open, t) });
+  const vmax = Math.max(1, ...vis.map((p) => p.v));
+  const step = niceStep(vmax, 5), ymax = Math.ceil((vmax * 1.06) / step) * step;
+  const yL = (v) => top + lineH - (v / ymax) * lineH;
+  const by0 = top + lineH + gap + barH;
+
+  // Before the queue opened: a recessed well, said in words — never a line at zero.
+  if (w.since) {
+    const vx = x(H.from);
+    svgEl("rect", { class: "hc-void", x: padL, y: top, width: Math.max(0, vx - padL),
+                    height: by0 - top, rx: 6 }, svg);
+    if (vx - padL >= 170) {
+      svgText({ class: "hc-voidl", x: (padL + vx) / 2, y: top + lineH / 2, "text-anchor": "middle" },
+              `the queue opened ${fmtDay(H.from)}`, svg);
+    }
+  }
+  for (let v = 0; v <= ymax; v += step) {
+    svgEl("line", { class: v ? "hc-grid" : "hc-base", x1: padL, x2: W - padR, y1: yL(v),
+                    y2: yL(v) }, svg);
+    svgText({ class: "hc-lab end", x: padL - 8, y: yL(v) + 3.5 }, String(v), svg);
+  }
+  const pts = vis.map((p) => `${x(p.t).toFixed(1)},${yL(p.v).toFixed(1)}`);
+  svgEl("path", { class: "hc-area",
+                  d: `M${x(s).toFixed(1)},${yL(0)} L${pts.join(" L")} L${x(t1).toFixed(1)},${yL(0)} Z` },
+        svg);
+  svgEl("polyline", { class: "hc-line", points: pts.join(" "), "data-from": isoDay(s),
+                      "data-to": isoDay(t1) }, svg);
+  const last = vis[vis.length - 1];
+  svgEl("circle", { class: "hc-dot", cx: x(last.t), cy: yL(last.v), r: 4.5 }, svg);
+  svgText({ class: "hc-endn", x: x(last.t) + 12, y: yL(last.v) + 4 }, String(last.v), svg);
+  svgText({ class: "hc-endl", x: x(last.t) + 12, y: yL(last.v) + 19 }, "open", svg);
+
+  // Finished: per day to 60 days, per Monday week beyond. A bin holds only the days inside the
+  // window, and a week the window or today cuts short is drawn lighter and names its days.
+  const weekly = days > 60, bins = [];
+  if (weekly) {
+    const dow = (new Date(s).getUTCDay() + 6) % 7;
+    for (let wk = s - dow * DAY; wk <= t1; wk += 7 * DAY) {
+      const a = Math.max(wk, s), b = Math.min(wk + 6 * DAY, t1);
+      let n = 0;
+      for (let t = a; t <= b; t += DAY) n += at(H.finished, t);
+      bins.push({ a, b, n, part: b - a < 6 * DAY });
+    }
+  } else {
+    for (let t = s; t <= t1; t += DAY) bins.push({ a: t, b: t, n: at(H.finished, t), part: false });
+  }
+  const bmax = Math.max(1, ...bins.map((b) => b.n));
+  const yB = (v) => by0 - (v / bmax) * barH;
+  svgEl("line", { class: "hc-base", x1: padL, x2: W - padR, y1: by0, y2: by0 }, svg);
+  svgText({ class: "hc-cap", x: padL, y: by0 - barH - 12 },
+          weekly ? "finished per week" : "finished per day", svg);
+  const bw = Math.min(24, Math.max(2, x(t0 + (weekly ? 7 : 1) * DAY) - x(t0) - 2));
+  const full = bins.filter((b) => !b.part);
+  const tallest = full.reduce((m, b) => (b.n > m.n ? b : m), { n: 0 });
+  const latest = [...bins].reverse().find((b) => b.n > 0);
+  for (const b of bins) {
+    if (!b.n) continue;
+    const cx = x((b.a + b.b) / 2), h = by0 - yB(b.n), r = Math.min(4, bw / 2, h);
+    const x0 = (cx - bw / 2).toFixed(1), x1 = (cx + bw / 2).toFixed(1);
+    // a 4 px rounded data end, square at the baseline
+    svgEl("path", { class: `hc-bar${b.part ? " part" : ""}`, "data-n": b.n,
+                    "data-from": isoDay(b.a), "data-to": isoDay(b.b),
+                    d: `M${x0},${by0} V${by0 - h + r} Q${x0},${by0 - h} ${+x0 + r},${by0 - h} `
+                     + `H${+x1 - r} Q${x1},${by0 - h} ${x1},${by0 - h + r} V${by0} Z` }, svg);
+    if (b === tallest || b === latest) {
+      svgText({ class: "hc-blab", x: cx, y: by0 - h - 5 }, String(b.n), svg);
+    }
+  }
+  // A tick on every Monday (the 1st of each month beyond 90 days), and a date under as many as
+  // have room: on a phone every other one, so no two run into each other.
+  let labelled = -Infinity;
+  for (let t = t0; t <= t1; t += DAY) {
+    const d = new Date(t);
+    if (!(days > 90 ? d.getUTCDate() === 1 : d.getUTCDay() === 1)) continue;
+    svgEl("line", { class: "hc-grid", x1: x(t), x2: x(t), y1: by0, y2: by0 + 5 }, svg);
+    if (x(t) - labelled < 58) continue;
+    svgText({ class: "hc-lab mid", x: x(t), y: by0 + 17 }, fmtDay(t), svg);
+    labelled = x(t);
+  }
+
+  // The readout: the finger or the pointer finds the day, and one readout says both of its numbers.
+  const xl = svgEl("line", { class: "hc-xhair hidden", y1: top, y2: by0 }, svg);
+  const xd = svgEl("circle", { class: "hc-xdot hidden", r: 4.5 }, svg);
+  const hit = svgEl("rect", { class: "hc-hit", x: padL, y: top, width: W - padL - padR,
+                              height: by0 - top }, svg);
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const px = ((ev.clientX - r.left) / r.width) * W;
+    let t = t0 + Math.round(((px - padL) / (W - padL - padR)) * ((t1 - t0) / DAY)) * DAY;
+    t = Math.min(t1, Math.max(s, t));
+    const v = at(H.open, t);
+    xl.setAttribute("x1", x(t));
+    xl.setAttribute("x2", x(t));
+    xd.setAttribute("cx", x(t));
+    xd.setAttribute("cy", yL(v));
+    xl.classList.remove("hidden");
+    xd.classList.remove("hidden");
+    const b = bins.find((q) => t >= q.a && t <= q.b);
+    const fin = !weekly ? `${at(H.finished, t)} finished that day`
+      : `${b ? b.n : 0} finished ${b && b.part ? `${fmtDay(b.a)} – ${fmtDay(b.b)}` : "that week"}`;
+    showTip(`<div class="hc-tk">${esc(fmtLong(t))}</div><div class="hc-tv">${v} open</div>`
+            + `<div class="hc-tl">${esc(fin)}</div>`, ev.clientX, ev.clientY);
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", () => {
+    xl.classList.add("hidden");
+    xd.classList.add("hidden");
+    hideTip();
+  });
+
+  const fin = bins.reduce((a, b) => a + b.n, 0);
+  sum.textContent = `${last.v} open · ${changeWords(H, w, days)} · ${fin} finished`;
+}
+
+$("board-views").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-view]");
+  if (!b) return;
+  setViewState(b.dataset.view, viewState().days);
+  paintSwitch();
+  setArea(false);
+});
+$("hist-range").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-days]");
+  if (!b) return;
+  setViewState(viewState().view, Number(b.dataset.days));
+  paintSwitch();
+  renderOpenTile();
+  drawHistory();
+});
+let resizeTimer = 0;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => drawHistory(), 150);
+});
 
 // ---------------------------------------------------------------- markdown
 //
@@ -655,10 +981,15 @@ function toTopFor(slug) {
   shown = slug;
 }
 
+// Three areas and the switch: the reader over either view, or the view the URL names.
 function setArea(reader) {
-  $("board-area").classList.toggle("hidden", reader);
+  const plan = viewState().view === "plan";
+  $("board-views").classList.toggle("hidden", reader);
+  $("board-area").classList.toggle("hidden", reader || plan);
+  $("plan-area").classList.toggle("hidden", reader || !plan);
   $("reader-area").classList.toggle("hidden", !reader);
   if (!reader) shown = null;
+  if (!reader && plan) drawHistory();
 }
 
 function paintLoading(slug) {
@@ -841,6 +1172,8 @@ async function pollVersion() {
 // nobody can see it: a backgrounded tab, or the wall with its screen switched off, would
 // keep re-reading every task file for nobody — `hubWall.mayAsk()` (wall.js) answers both.
 const pollIfAsked = () => { if (hubWall.mayAsk()) pollBoard(); };
+paintSwitch();
+setArea(false);
 tickClock();
 setInterval(tickClock, 1000);
 viewBoard(); pollVersion();

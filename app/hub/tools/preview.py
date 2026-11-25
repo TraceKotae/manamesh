@@ -45,7 +45,7 @@ import struct
 import sys
 import tempfile
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
@@ -755,6 +755,7 @@ def scenario_boardunread(fx):
     if isinstance(b, dict):
         b["collected_at"] = None
         b["counts"] = None
+        b["history"] = None
         b["goals"] = []
         b["buckets"] = {"front": [], "next": [], "later": []}
         b["watches"] = []
@@ -902,6 +903,10 @@ def scenario_boardreader(fx):
         for k in ("tasks", "later"):
             if isinstance(counts.get(k), int):
                 counts[k] += 1
+    # The specimen is open today, so the line's last day holds it too ([[board-open-tasks-chart]]).
+    h = b.get("history")
+    if isinstance(h, dict) and h.get("open"):
+        h["open"][-1] += 1
     return fx
 
 
@@ -973,6 +978,11 @@ def scenario_boardwaits(fx):
     for k, n in (("tasks", 4), ("ready", 1), ("waiting", 3), ("goals", 2), ("front", 1),
                  ("later", 2)):
         c[k] += n
+    # The scene's four tasks are open today, so the line's last day holds them too: the line ends
+    # at the band's count ([[board-open-tasks-chart]]).
+    h = b.get("history")
+    if isinstance(h, dict) and h.get("open"):
+        h["open"][-1] += 4
     return fx
 
 
@@ -985,6 +995,7 @@ def scenario_boardv1(fx):
     if not isinstance(b, dict) or not isinstance(b.get("counts"), dict):
         return fx
     b["schema"] = "board/v1"
+    b.pop("history", None)
     nodes = list(_board_nodes(b))
     live = {n["slug"] for n in nodes}
     for n in nodes:
@@ -993,6 +1004,44 @@ def scenario_boardv1(fx):
     c.pop("ready", None)
     c.pop("waiting", None)
     c["blocked"] = sum(1 for n in nodes if any(s in live for s in n.get("blocked_by") or []))
+    return fx
+
+
+def scenario_boardv2(fx):
+    """The feed a board/v2 collector wrote — no `history`. What the page reads in the minutes
+    between a landing and the collector's first run on the new code: the plan view says its chart
+    is unread and the band's trend reads "–", never a queue with no past
+    ([[board-open-tasks-chart]])."""
+    b = fx.get("board")
+    if not isinstance(b, dict) or not isinstance(b.get("counts"), dict):
+        return fx
+    b["schema"] = "board/v2"
+    b.pop("history", None)
+    return fx
+
+
+def scenario_boardhistory(fx):
+    """The captured board with the check's own series of open and finished tasks
+    ([[board-open-tasks-chart]]), opened on the plan at 180 days. Whatever the queue's own history
+    holds that day, every shape the chart must draw is here: a queue younger than the longest
+    window, so 180 days reaches back before it opened; weeks the window and today cut short at
+    90 days, which neither starts on a Monday nor ends on a Sunday; days with nothing finished, and
+    one far above the rest; and two tasks the line cannot place — one still open, so the line ends
+    one below the band's count, and one closed. Fixed dates, so each shape is there every day."""
+    b = fx.get("board")
+    if not isinstance(b, dict) or not isinstance(b.get("counts"), dict):
+        return fx
+    to, frm = date(2026, 11, 25), date(2026, 7, 15)      # a Wednesday, and 133 days before it
+    n = (to - frm).days + 1
+    target = max(0, b["counts"]["tasks"] - 1)             # one open task the line cannot place
+    opn = [max(0, target - (n - 1 - i) // 2 + (0 if i == n - 1 else (i * 7) % 11 - 5))
+           for i in range(n)]
+    fin = [0 if i % 6 == 0 else (i * 5) % 7 for i in range(n)]
+    fin[n - 20] = 25
+    fin[n - 1] = 3
+    b["history"] = {"from": frm.isoformat(), "to": to.isoformat(), "open": opn, "finished": fin,
+                    "unplaced": [{"slug": "_hist-undated", "live": True},
+                                 {"slug": "_hist-closed-undated", "live": False}]}
     return fx
 
 
@@ -3176,6 +3225,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "boardstale": scenario_boardstale,
              "boardreader": scenario_boardreader,
              "boardwaits": scenario_boardwaits, "boardv1": scenario_boardv1,
+             "boardv2": scenario_boardv2, "boardhistory": scenario_boardhistory,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
              "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow,
              "boardfollow": scenario_boardfollow}

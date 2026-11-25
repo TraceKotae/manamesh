@@ -68,6 +68,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from datetime import date, timedelta
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -867,11 +868,13 @@ function readBoard() {
   for (const n of document.querySelectorAll(".node")) {
     o.nodeStates[n.dataset.st] = (o.nodeStates[n.dataset.st] ?? 0) + 1;
   }
-  // Nothing may run off the panel: the track's end stations hang half a node past it.
+  // Nothing may run off the panel: the track's end stations hang half a node past it. Only what is
+  // drawn: a page opened on the plan view holds the board undrawn, and an undrawn box sits at x 0.
   const panel = document.querySelector(".panel").getBoundingClientRect();
   o.overflow = [...document.querySelectorAll("#arcs .cistage .node, .qrow")]
     .map((e) => e.getBoundingClientRect())
-    .filter((b) => b.right > panel.right + 1 || b.left < panel.left - 1).length;
+    .filter((b) => (b.width || b.height) && (b.right > panel.right + 1 || b.left < panel.left - 1))
+    .length;
   o.docOverflow = document.documentElement.scrollWidth > window.innerWidth + 1;
 
   // ⭐ What can start comes first ([[board-ready-first]]). Every list as the page drew it, in
@@ -894,8 +897,10 @@ function readBoard() {
     ? { label: (e.firstChild?.textContent ?? "").trim(),
         count: e.querySelector(".count")?.textContent ?? null }
     : item(e)));
+  // Keyed by the label's own word: the open tile's label carries its trend after it.
   o.tallies = Object.fromEntries([...document.querySelectorAll(".band .tally")].map((t) =>
-    [t.querySelector(".tallyl")?.textContent.trim(), t.querySelector(".tallyn")?.textContent.trim()]));
+    [t.querySelector(".tallyl")?.firstChild?.textContent.trim(),
+     t.querySelector(".tallyn")?.textContent.trim()]));
   o.nextUp = document.getElementById("flight-next").textContent.trim();
   o.flightFree = document.getElementById("flight-read").classList.contains("free");
   // How a waiting row and arc LOOK beside ones that can start, read off the computed style: a
@@ -947,6 +952,97 @@ function readReader() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readAge = () => ({ age: document.getElementById("board-age").textContent.trim(),
                          ageBad: document.getElementById("board-age").classList.contains("bad") });
+
+// ⭐ The plan view ([[board-open-tasks-chart]]): what the page opened on, the switch, the chart at
+// every window, the readout under a finger and the way back — each read off the page as drawn, for
+// the assertions to hold against the feed's own `history`.
+const hid = (id) => document.getElementById(id).classList.contains("hidden");
+const viewOf = () => ({
+  hidden: { board: hid("board-area"), plan: hid("plan-area"), reader: hid("reader-area"),
+            switch: hid("board-views") },
+  current: [...document.querySelectorAll("#board-views .viewchip.current")].map((c) => c.dataset.view),
+  query: location.search,
+});
+function readChart() {
+  const box = document.getElementById("hist");
+  const line = box.querySelector(".hc-line"), endn = box.querySelector(".hc-endn");
+  const pts = (line?.getAttribute("points") ?? "").trim().split(/\s+/).filter(Boolean);
+  const vr = box.querySelector(".hc-void");
+  const panel = document.querySelector(".panel").getBoundingClientRect();
+  const spark = (document.querySelector("#open-spark .os-line")?.getAttribute("points") ?? "")
+    .trim().split(/\s+/).filter(Boolean);
+  return {
+    current: [...document.querySelectorAll("#hist-range .viewchip.current")].map((c) => Number(c.dataset.days)),
+    query: location.search,
+    unread: box.querySelector(".hc-unread")?.textContent.trim() ?? null,
+    points: pts.length, from: line?.dataset.from ?? null, to: line?.dataset.to ?? null,
+    firstX: pts.length ? Number(pts[0].split(",")[0]) : null,
+    end: endn?.textContent.trim() ?? null,
+    bars: [...box.querySelectorAll(".hc-bar")].map((b) => ({
+      n: Number(b.dataset.n), from: b.dataset.from, to: b.dataset.to, part: b.classList.contains("part") })),
+    cap: box.querySelector(".hc-cap")?.textContent.trim() ?? null,
+    void: vr ? { edge: Number(vr.getAttribute("x")) + Number(vr.getAttribute("width")),
+                 width: Number(vr.getAttribute("width")),
+                 label: box.querySelector(".hc-voidl")?.textContent.trim() ?? null } : null,
+    sum: document.getElementById("hist-sum").textContent.trim(),
+    note: hid("hist-note") ? null : document.getElementById("hist-note").textContent.trim(),
+    tile: { n: document.getElementById("n-open").textContent.trim(),
+            trend: document.getElementById("open-trend").textContent.trim(), spark: spark.length },
+    overflow: endn ? endn.getBoundingClientRect().right > panel.right + 1 : false,
+    docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+  };
+}
+// The readout under a finger on the window's last day, and gone when the finger leaves.
+async function hoverLast() {
+  const hit = document.querySelector("#hist .hc-hit");
+  if (!hit) return null;
+  const r = hit.getBoundingClientRect();
+  hit.dispatchEvent(new PointerEvent("pointermove", { clientX: r.right - 1, clientY: r.top + r.height / 2,
+                                                      bubbles: true }));
+  await sleep(60);
+  const tip = document.getElementById("hist-tip");
+  const o = { shown: !tip.classList.contains("hidden"), lines: [...tip.children].map((c) => c.textContent.trim()) };
+  hit.dispatchEvent(new PointerEvent("pointerleave"));
+  await sleep(30);
+  o.goneAfter = tip.classList.contains("hidden");
+  return o;
+}
+// Hue is severity: what the chart draws in, beside the tokens it must use.
+function readHue() {
+  const tok = (v) => {
+    const e = document.createElement("i");
+    e.style.color = `var(${v})`;                 // CSSOM, which the CSP admits
+    document.body.appendChild(e);
+    const c = cs(e, "color");
+    e.remove();
+    return c;
+  };
+  const st = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p) : null; };
+  return { dim: tok("--dim"), ink2: tok("--ink-2"), bar: st("#hist .hc-bar:not(.part)", "fill"),
+           line: st("#hist .hc-line", "stroke"), spark: st("#open-spark .os-line", "stroke") };
+}
+async function readPlan() {
+  const tap = async (sel) => {
+    const b = document.querySelector(sel);
+    if (!b) throw new Error("nothing to tap: " + sel);
+    b.click();
+    await sleep(250);
+  };
+  const o = { opened: viewOf(), openedChart: readChart() };
+  await tap('#board-views [data-view="plan"]');
+  o.plan = viewOf();
+  o.windows = {};
+  for (const d of [30, 60, 90, 180]) {
+    await tap(`#hist-range [data-days="${d}"]`);
+    o.windows[d] = readChart();
+  }
+  o.hover = await hoverLast();
+  o.hue = readHue();
+  await tap('#hist-range [data-days="90"]');
+  await tap('#board-views [data-view="board"]');
+  o.board = viewOf();
+  return o;
+}
 async function until(test, what) {
   for (let i = 0; i < 100; i++) {
     if (test()) return;
@@ -973,6 +1069,9 @@ async function until(test, what) {
     await sleep(looks.reduce((a, b) => a + b, 0) + 1500);
     out.gets = await (await fetch("/_board_gets", { cache: "no-store" })).json();
     out.followed = readAge();
+    // After the fetches are counted: a tap on the switch or a window fetches nothing, and the board
+    // is the view again when the reader opens below.
+    out.plan = await readPlan();
     const slug = new URLSearchParams(location.search).get("open");
     if (!slug) { emit(out); return; }
     location.hash = slug;
@@ -3446,9 +3545,11 @@ NODE_STATES = {"todo", "wait", "run", "ok", "bad", "skip"}
 
 def assert_board(m, r, scenario):
     b = m["board"]
-    r.check("the board area is the resting state", not b["hidden"]["board"]
-            and b["hidden"]["reader"],
-            f"board hidden={b['hidden']['board']} reader hidden={b['hidden']['reader']}")
+    # A page opened on the plan view (BOARD_QUERY) rests there; plan_switch holds that case.
+    if scenario not in BOARD_QUERY:
+        r.check("the board area is the resting state", not b["hidden"]["board"]
+                and b["hidden"]["reader"],
+                f"board hidden={b['hidden']['board']} reader hidden={b['hidden']['reader']}")
 
     bad = [s for s in b["nodeStates"] if s not in NODE_STATES]
     r.check("every node resolves to a known state", not bad,
@@ -3663,7 +3764,8 @@ def assert_board_waits(m, r, scenario, board):
     t = b["tallies"]
     r.check("the band counts the tasks that can start and the tasks that wait",
             t.get("ready") == str(counts["ready"]) and t.get("waiting") == str(counts["waiting"])
-            and t.get("tasks") == str(counts["tasks"]) and not {"front", "next", "blocked"} & set(t),
+            and t.get("open") == str(counts["tasks"])
+            and not {"front", "next", "blocked", "tasks"} & set(t),
             f"band {t}; payload tasks {counts['tasks']}, ready {counts['ready']}, "
             f"waiting {counts['waiting']}")
 
@@ -4114,12 +4216,17 @@ def run_press_close(fixtures_dir, chromium) -> int:
 # `boardwaits` brings the check's own shapes of what waits, as `boardreader` brings the reader's
 # page; `boardv1` is the feed the old collector wrote, which the page reads in the minutes
 # between a landing and the collector's first run on the new code ([[board-ready-first]]).
+# `boardhistory` brings the plan view's own series and opens on it from the URL, as a reload after a
+# merge does; `boardv2` is the feed from before `history` ([[board-open-tasks-chart]]).
 BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
                    ("boardunread", None, "unread"),
                    ("boardfollow", None, "follow"),
                    ("boardwaits", None, "waits"),
-                   ("boardv1", None, "v1"))
+                   ("boardv1", None, "v1"),
+                   ("boardv2", None, "v2"),
+                   ("boardhistory", None, "history"))
+BOARD_QUERY = {"boardhistory": "view=plan&days=180"}
 
 
 def assert_board_follow(m, r, scenario):
@@ -4142,6 +4249,175 @@ def assert_board_follow(m, r, scenario):
             gets == 4, f"{gets} fetches of /api/board, want the opening one and three looks")
 
 
+# ── the plan view: the open tasks over time ([[board-open-tasks-chart]]) ──────────
+#
+# The collector puts the series on the feed — `history`: the tasks open at the end of each day and
+# the tasks finished as done that day — and the page draws it; each assertion holds the drawn chart
+# against the payload it was served, at every window. Daniel's words: "a linechart, only caring
+# about open tasks. closed tasks can be bars".
+
+PLAN_WINDOWS = (30, 60, 90, 180)
+HIST_SUM = re.compile(r"^(\d+) open · ([+−±]\d+ (?:in \d+ d|since .+)) · (\d+) finished$")
+
+
+def plan_expected(h, days):
+    """What the chart must draw from history H at a window of DAYS days, read independently of the
+    page: the line from the window's first day the queue existed to the feed's last; the finished
+    per day to 60 days and per Monday week beyond, each bin only the window's days and a week cut
+    short marked; the change across the window; and whether it reaches back before the queue."""
+    to, frm = date.fromisoformat(h["to"]), date.fromisoformat(h["from"])
+    t0 = to - timedelta(days=days - 1)
+    s = max(t0, frm)
+
+    def fin(d):
+        return h["finished"][(d - frm).days]
+
+    def span(a, b):
+        return [a + timedelta(days=k) for k in range((b - a).days + 1)]
+
+    if days > 60:
+        bins, wk = [], s - timedelta(days=s.weekday())
+        while wk <= to:
+            a, b = max(wk, s), min(wk + timedelta(days=6), to)
+            bins.append({"n": sum(fin(d) for d in span(a, b)), "from": a.isoformat(),
+                         "to": b.isoformat(), "part": (b - a).days < 6})
+            wk += timedelta(days=7)
+    else:
+        bins = [{"n": fin(d), "from": d.isoformat(), "to": d.isoformat(), "part": False}
+                for d in span(s, to)]
+    return {"points": (to - s).days + 1, "from": s.isoformat(), "to": to.isoformat(),
+            "end": h["open"][-1], "bins": bins, "since": t0 < frm,
+            "change": h["open"][-1] - h["open"][(s - frm).days],
+            "finished": sum(b["n"] for b in bins)}
+
+
+def signed(d):
+    return f"{'+' if d > 0 else '−' if d < 0 else '±'}{abs(d)}"
+
+
+def assert_board_plan(m, r, scenario, board):
+    p = m.get("plan")
+    if not isinstance(p, dict):
+        r.check("the plan view was read", False, m.get("error") or "no plan measurement")
+        return
+    h, counts = board.get("history"), board.get("counts") or {}
+    o, v, back = p["opened"], p["plan"], p["board"]
+    w = {d: p["windows"][str(d)] for d in PLAN_WINDOWS}
+
+    # The switch, and the URL that keeps the view and its window through the reload a merge sets off.
+    if scenario in BOARD_QUERY:
+        r.check("a page opened on the plan at 180 d — as a reload after a merge does — opens there",
+                o["hidden"]["board"] and not o["hidden"]["plan"] and o["current"] == ["plan"]
+                and p["openedChart"]["current"] == [180],
+                f"opened {o}, window {p['openedChart']['current']}")
+    else:
+        r.check("the board is the resting view, and the switch says so",
+                not o["hidden"]["board"] and o["hidden"]["plan"] and o["current"] == ["board"]
+                and "view=" not in o["query"], f"opened {o}")
+    r.check("a tap on plan swaps the board for the plan, and the URL keeps it",
+            v["hidden"]["board"] and not v["hidden"]["plan"] and not v["hidden"]["switch"]
+            and v["current"] == ["plan"] and "view=plan" in v["query"], f"after the tap {v}")
+    r.check("a tap on board brings the board back, and the URL drops the view and the window",
+            not back["hidden"]["board"] and back["hidden"]["plan"] and back["current"] == ["board"]
+            and "view=" not in back["query"] and "days=" not in back["query"],
+            f"after the tap {back}")
+    bad = [f"{d} d: current {c['current']}, url {c['query']!r}" for d, c in w.items()
+           if c["current"] != [d] or (f"days={d}" in c["query"]) != (d != 90)]
+    r.check("one window is current at a time and the URL keeps it — 90 d, the first, leaves it out",
+            not bad, "; ".join(bad) or "30, 60, 90 and 180 d, each current once")
+
+    want_n = "–" if counts.get("tasks") is None else str(counts["tasks"])
+    if not isinstance(h, dict):
+        # ⚠ A feed from before the field, or a board never read, has no history — and that is not a
+        # queue with no past: the chart says unread, the band keeps its count, its trend reads "–".
+        bad = [f"{d} d: {c['unread']!r}, {c['points']} points, {len(c['bars'])} bars, band "
+               f"{c['tile']}" for d, c in w.items()
+               if not (c["unread"] or "").startswith("unread") or c["points"] or c["bars"]
+               or c["tile"] != {"n": want_n, "trend": "· –", "spark": 0}]
+        r.check("with no history in the feed the chart says unread, and the band its count with no trend",
+                not bad, "; ".join(bad[:2]) or f"{w[90]['unread']!r}; band {w[90]['tile']}")
+        return
+
+    unplaced = h.get("unplaced") or []
+    want_note = ("not on the line — no date it can place: " + ", ".join(
+        f"{u['slug']} ({'open' if u['live'] else 'closed'})" for u in unplaced)) if unplaced else None
+    lines, bars, sums, tiles, voids, notes, edges = [], [], [], [], [], [], []
+    for d, c in w.items():
+        e = plan_expected(h, d)
+        if (c["points"], c["from"], c["to"], c["end"]) != (e["points"], e["from"], e["to"],
+                                                           str(e["end"])):
+            lines.append(f"{d} d: {c['points']} points {c['from']}..{c['to']} ending {c['end']}, "
+                         f"want {e['points']} {e['from']}..{e['to']} ending {e['end']}")
+        drawn = [(b["n"], b["from"], b["to"], b["part"]) for b in c["bars"]]
+        want = [(b["n"], b["from"], b["to"], b["part"]) for b in e["bins"] if b["n"]]
+        cap = "finished per week" if d > 60 else "finished per day"
+        if drawn != want or c["cap"] != cap:
+            at = next((i for i, (x, y) in enumerate(zip(drawn + [None] * len(want),
+                                                        want + [None] * len(drawn))) if x != y), None)
+            bars.append(f"{d} d: {c['cap']!r}, {len(drawn)} bars, want {len(want)}; at {at} drawn "
+                        f"{(drawn + [None] * len(want))[at] if at is not None else '-'}, want "
+                        f"{(want + [None] * len(drawn))[at] if at is not None else '-'}")
+        mm = HIST_SUM.match(c["sum"])
+        words = f"{signed(e['change'])} " + ("since" if e["since"] else f"in {d} d")
+        if not mm or int(mm[1]) != e["end"] or not mm[2].startswith(words) or int(mm[3]) != e["finished"]:
+            sums.append(f"{d} d: {c['sum']!r}, want '{e['end']} open · {words}… · "
+                        f"{e['finished']} finished'")
+        if c["tile"] != {"n": want_n, "trend": f"· {mm[2] if mm else '?'}", "spark": e["points"]}:
+            tiles.append(f"{d} d: {c['tile']}, want {want_n}, '· {mm[2] if mm else '?'}', "
+                         f"{e['points']} points")
+        vd = c["void"]
+        if (vd is not None) != e["since"] or (vd is not None and (
+                c["firstX"] is None or abs(vd["edge"] - c["firstX"]) > 0.6
+                or (vd["width"] >= 170) != (vd["label"] or "").startswith("the queue opened"))):
+            voids.append(f"{d} d: well {vd}, line from x={c['firstX']}; reaches back before the "
+                         f"queue: {e['since']}")
+        if c["note"] != want_note:
+            notes.append(f"{d} d: {c['note']!r}, want {want_note!r}")
+        if c["overflow"] or c["docOverflow"]:
+            edges.append(f"{d} d: end label past the panel {c['overflow']}, page {c['docOverflow']}")
+
+    mine = scenario == "boardhistory"   # the check's own series: every shape must be there to look at
+    r.check("the line draws one point per day of the window the queue has existed, to the feed's last",
+            not lines, "; ".join(lines[:2]) or ", ".join(f"{d} d {c['points']}" for d, c in w.items())
+            + f" points, ending {w[90]['end']}")
+    r.check("the finished bars are the feed's own: per day to 60 d, per Monday week beyond, a week "
+            "cut short marked",
+            not bars and (not mine or (w[90]["bars"][0]["part"] and w[90]["bars"][-1]["part"])),
+            "; ".join(bars[:2]) or ", ".join(f"{d} d {len(c['bars'])}" for d, c in w.items())
+            + " bars")
+    r.check("the chart's sum says the window's change and what was finished in it",
+            not sums, "; ".join(sums[:2]) or w[90]["sum"])
+    r.check("the band's open is the open count, with its trend and change over the chart's window",
+            not tiles, "; ".join(tiles[:2]) or str(w[90]["tile"]))
+    r.check("before the queue opened is a well that says so, never a line at zero",
+            not voids and (not mine or w[180]["void"] is not None),
+            "; ".join(voids[:2]) or f"180 d: {w[180]['void']}")
+    r.check("a task the line cannot place is named under the chart, never dropped",
+            not notes and (not mine or bool(unplaced)), "; ".join(notes[:2]) or repr(w[90]["note"]))
+    live_unplaced = sum(1 for u in unplaced if u.get("live"))
+    r.check("the line ends at the band's count, less the open tasks it cannot place",
+            w[90]["end"] is not None and int(w[90]["end"]) + live_unplaced == counts.get("tasks"),
+            f"line ends at {w[90]['end']}, {live_unplaced} open unplaced, band {counts.get('tasks')}")
+    r.check("nothing in the plan view runs off the panel", not edges, "; ".join(edges) or "none")
+
+    hv, last = p.get("hover") or {}, date.fromisoformat(h["to"])
+    wk = plan_expected(h, 180)["bins"][-1]["n"]
+    got = hv.get("lines") or []
+    r.check("the readout under a finger names the day, its open count and what was finished, and "
+            "goes when the finger does",
+            bool(hv.get("shown")) and len(got) == 3 and str(last.day) in got[0]
+            and last.strftime("%a") in got[0] and got[1] == f"{h['open'][-1]} open"
+            and got[2].startswith(f"{wk} finished") and bool(hv.get("goneAfter")),
+            f"{got}, want [{last:%a} {last.day} …, '{h['open'][-1]} open', '{wk} finished …'], "
+            f"gone after: {hv.get('goneAfter')}")
+    hue = p.get("hue") or {}
+    r.check("the chart wears no hue: its bars in --dim, its line and the band's trend in --ink-2",
+            bool(hue.get("dim")) and hue.get("bar") == hue.get("dim")
+            and hue.get("line") == hue.get("ink2") == hue.get("spark"),
+            f"bars {hue.get('bar')} (--dim {hue.get('dim')}), line {hue.get('line')}, trend "
+            f"{hue.get('spark')} (--ink-2 {hue.get('ink2')})")
+
+
 def run_board(fixtures_dir, chromium) -> int:
     failed = 0
     for scenario, open_slug, kind in BOARD_SCENARIOS:
@@ -4155,8 +4431,11 @@ def run_board(fixtures_dir, chromium) -> int:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{port}/_board.html"
-            if open_slug:
-                url += f"?open={open_slug}"
+            query = [f"open={open_slug}"] if open_slug else []
+            if scenario in BOARD_QUERY:
+                query.append(BOARD_QUERY[scenario])
+            if query:
+                url += "?" + "&".join(query)
             # The probe waits out the looks after the opening fetch (8 s) before the reader.
             m = render(chromium, url, budget_ms=20000)
         finally:
@@ -4170,6 +4449,7 @@ def run_board(fixtures_dir, chromium) -> int:
         if scenario != "boardunread" and "board" in m:
             assert_board_waits(m, r, scenario, fixtures["board"])
         assert_board_follow(m, r, scenario)
+        assert_board_plan(m, r, scenario, fixtures["board"])
         if open_slug:
             assert_reader(m, r, kind)
         failed += r.failed

@@ -33,11 +33,13 @@ import re
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 # v2 (2026-11-25): every row says what it waits on (`waits`), and the counts say how many
 # tasks can start and how many wait (`ready`, `waiting`) in place of `blocked`.
-SCHEMA = "board/v2"
+# v3 (2026-11-25): `history` — the tasks open at the end of each day and the tasks finished
+# that day, for the board page's plan view.
+SCHEMA = "board/v3"
 SCHEMA_CLOSED = "board-closed/v1"
 
 # ── the file format (docs/tasks/README.md is the law) ────────────────────────────
@@ -340,6 +342,73 @@ def waits(live, s):
     return None
 
 
+# ── the open tasks over time ────────────────────────────────────────────────────
+# Daniel, 2026-11-24 ([[board-shows-what-can-start]]'s Briefing): "Im imagining a linechart, only
+# caring about open tasks. closed tasks can be bars, yes. dropped are not important". So: the TASKS
+# open at the end of each day — a goal and a watch are rows, not work, as in the band's count —
+# and the tasks finished as done each day; a dropped task leaves the line and draws no bar. The
+# files carry every date this needs (`opened`, and once a task moves to done/ its `closed` and
+# `status`), so the series needs no git and nothing stored.
+#
+# A day is a file's own date, which the tool writes in UTC (`date -u +%F`). The series runs from
+# the first day a task was opened to the run's own UTC day; a date after that counts on that day.
+# A task opened and closed on the same day is never open at a day's end: it draws a bar and never
+# moves the line.
+#
+# ⚠ "Could not look" is not "nothing there". `opened` is optional in the tool's form and lint
+# checks only a date's shape, so a task whose dates cannot place it — no `opened`, a date no
+# calendar has, a close before its open — is never dropped silently: it is named in `unplaced`,
+# and one still open counts in the band, so the line's last day plus the live ones there is the
+# band's count of tasks.
+
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def day_of(value):
+    """A task file's date, or None when it is not one a calendar has."""
+    if not DATE.match(value or ""):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def history(live, done, today):
+    """{from, to, open, finished, unplaced}: one entry per day from the first task's `opened`
+    to TODAY — the tasks open at the day's end, and the tasks finished as done that day."""
+    spans, unplaced = [], []
+    for is_live, rows in ((True, live), (False, done)):
+        for s, t in rows.items():
+            if t["type"] in ("goal", "watch"):
+                continue
+            opened = day_of(t["opened"])
+            closed = None if is_live else day_of(t["closed"])
+            if opened is None or (not is_live and (closed is None or closed < opened)):
+                unplaced.append({"slug": s, "live": is_live})
+                continue
+            spans.append((min(opened, today), None if is_live else min(closed, today),
+                          not is_live and t["status"] == "done"))
+    if not spans:
+        return {"from": None, "to": today.isoformat(), "open": [], "finished": [],
+                "unplaced": unplaced}
+    first = min(o for o, _, _ in spans)
+    days = (today - first).days + 1
+    delta, finished = [0] * (days + 1), [0] * days
+    for opened, closed, is_done in spans:
+        delta[(opened - first).days] += 1
+        if closed is not None:
+            delta[(closed - first).days] -= 1
+            if is_done:
+                finished[(closed - first).days] += 1
+    open_, running = [], 0
+    for d in delta[:days]:
+        running += d
+        open_.append(running)
+    return {"from": first.isoformat(), "to": today.isoformat(), "open": open_,
+            "finished": finished, "unplaced": unplaced}
+
+
 # ── the payload ─────────────────────────────────────────────────────────────────
 
 NODE_FIELDS = ("slug", "title", "desc", "area", "type", "status", "priority",
@@ -434,7 +503,7 @@ def source_of(repo, branch=None):
             "error": None}
 
 
-def build(repo, tasks_dir, branch=None):
+def build(repo, tasks_dir, branch=None, today=None):
     live = load_tasks(tasks_dir, True)
     done_dir = os.path.join(tasks_dir, "done")
     done = load_tasks(done_dir, False) if os.path.isdir(done_dir) else {}
@@ -462,12 +531,14 @@ def build(repo, tasks_dir, branch=None):
         "waiting": n_waiting,
         "closed": len(done),
     }
-    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    stamp = datetime.now(timezone.utc).replace(microsecond=0)
+    now = stamp.isoformat()
     payload = {
         "schema": SCHEMA,
         "collected_at": now,
         "source": source_of(repo, branch),
         "counts": counts,
+        "history": history(live, done, today or stamp.date()),
         "goals": goals,
         "buckets": buckets,
         "watches": watches,
@@ -535,7 +606,7 @@ def degraded(path, reason):
         prev = {"schema": SCHEMA, "collected_at": None,
                 "source": {"ref": None, "sha": None, "short": None,
                            "committed_at": None, "error": None},
-                "counts": None,
+                "counts": None, "history": None,
                 "goals": [], "buckets": {"front": [], "next": [], "later": []},
                 "watches": [], "bodies": {}}
     prev.setdefault("source", {})["error"] = reason

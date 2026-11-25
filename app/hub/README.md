@@ -2096,6 +2096,40 @@ drawn page against the payload in every pass — every waiting row dimmed and na
 order inside every list, the three groups, the band, `next up` — on a scene of the check's own
 (`boardwaits`) whatever the queue holds that day, and on the old feed (`boardv1`).
 
+**The plan view: how the queue moves** (Daniel, [[board-shows-what-can-start]]: *"Im imagining a
+linechart, only caring about open tasks. closed tasks can be bars"*). A `board | plan` switch under
+the band — no new page, no rail item — opens the plan view, whose chart draws the tasks open at the
+end of each day as a line and the tasks finished beneath it, on a strip of their own, because a
+stock and a flow never share a scale. The bars are per day up to 60 days and per Monday week
+beyond; a bin holds only the days inside the window, and a week the window or today cuts short is
+drawn lighter, its readout naming its days. Its window is 30, 60, 90 or 180 days, 90 first. Before
+the queue opened (3 Aug 2026) the chart draws a recessed well that says so, never a line at zero.
+A finger or the pointer on the chart reads out the day, its open count and what was finished.
+
+* **The collector works the series out; the page draws it.** `history` on the feed (`board/v3`):
+  the tasks open at the end of each day and the tasks finished as done that day, from the files'
+  own dates — `opened`, and `closed` and `status` once a task is in `done/` — so it needs no git
+  and nothing stored. Tasks only, as the band counts them; a dropped task leaves the line and draws
+  no bar. A day is the file's own date, which the tool writes in UTC. A task opened and closed the
+  same day (`tools/tasks.sh stats` counts them) draws a bar and never moves the line.
+* **A task the line cannot place is named, never dropped.** `opened` is optional in the tool's form
+  and lint checks only a date's shape, so a task with no date, a date no calendar has, or a close
+  before its open is listed in `unplaced` and under the chart. An open one still counts in the band,
+  so the line ends at the band's count less those.
+* **The band's first count is `open`**: the tasks open now, a trend line over the chart's window
+  and the change across it. No hue — a rising count is a fact about the queue, not a fault.
+* **The view and its window live in the URL** (`?view=plan&days=60`), replaced rather than pushed,
+  so the reload a merge sets off leaves you where you were; the reader opens over either view and
+  goes back to the one the URL names.
+* A feed from before the field has no history, which is not a queue with no past: the chart says
+  `unread` and the band's trend reads `–`.
+
+`check.py --scenario board` holds the plan view against the payload in every pass: the switch and
+the URL, the line, the bars and the sum at every window, the band's trend, the well, the unplaced
+note, the readout, no hue and nothing off the panel — on a series of the check's own
+(`boardhistory`, opened on the plan from the URL as a reload does), whatever the queue's own history
+holds that day, and on the old feed (`boardv2`).
+
 It adds **no device**. A goal's sessions are an ordered walk, so they draw as the
 **pipe** — the same `.cistage` + `.node` + `.rlink` object the press ladder and the CI
 lanes use, reused verbatim. A priority bucket is *not* a walk (what can start first inside the

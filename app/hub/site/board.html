@@ -21,6 +21,12 @@
      The arcs come in three groups — can start now, once its precondition holds, waits on
      other work — and the band counts the tasks that can start and the tasks that wait.
 
+     ⭐ TWO VIEWS, ONE SWITCH (Daniel, board-shows-what-can-start: "the switch"). `board` is the
+     board; `plan` draws how the queue moves — the tasks open at the end of each day as a line,
+     the tasks finished beneath it as bars, over 30 to 180 days. The view and its window live
+     in the URL (`?view=plan&days=60`), so the reload a merge sets off leaves you where you were.
+     The band's `open` is the open count with its change over the chart's window.
+
      ⭐ A QUEUED ROW DRAWS NO MARK. 78 of 79 live tasks are queued (measured 2026-09-06),
      so a glyph on every row is 98% noise carrying no information. Only active, blocked
      and dropped draw a node — which is the same law the dials follow: at rest the panel
@@ -97,8 +103,9 @@
           <div class="srcline" id="srcline">&nbsp;</div>
         </section>
         <section class="dialset">
-          <div class="tallies">
-            <div class="tally"><span class="tallyn" id="n-tasks">–</span><span class="tallyl">tasks</span></div>
+          <div class="tallies withopen">
+            <!-- The open count, its trend and its change over the plan view's window. -->
+            <div class="tally opentile"><span class="tallyn" id="n-open">–</span><svg class="ospark" id="open-spark" aria-hidden="true"></svg><span class="tallyl">open<span class="otrend" id="open-trend"></span></span></div>
             <div class="tally"><span class="tallyn" id="n-ready">–</span><span class="tallyl">ready</span></div>
             <div class="tally"><span class="tallyn" id="n-waiting">–</span><span class="tallyl">waiting</span></div>
             <div class="tally"><span class="tallyn" id="n-arcs">–</span><span class="tallyl">arcs</span></div>
@@ -107,6 +114,12 @@
         </section>
       </div>
     </header>
+
+    <!-- ═══ the switch: the board, or how the queue moves ═══════════════════════ -->
+    <nav class="views" id="board-views" aria-label="view">
+      <button type="button" class="viewchip current" data-view="board" aria-pressed="true">board</button>
+      <button type="button" class="viewchip" data-view="plan" aria-pressed="false">plan</button>
+    </nav>
 
     <!-- ═══ the board: the arcs, then the queue ═══════════════════════════════ -->
     <div id="board-area" class="area">
@@ -137,6 +150,26 @@
       </main>
     </div>
 
+    <!-- ═══ the plan: how the queue moves ══════════════════════════════════════
+         The open tasks at the end of each day as a line, and the tasks finished beneath it on
+         a strip of their own — a stock and a flow never share a scale. Per day to 60 days, per
+         week beyond. Drawn from the collector's `history`, never from the rows above. -->
+    <div id="plan-area" class="area hidden">
+      <section class="card">
+        <div class="hc-head">
+          <h2 class="legend">open tasks <span class="count" id="hist-sum"></span></h2>
+          <div class="views" id="hist-range" role="group" aria-label="window">
+            <button type="button" class="viewchip" data-days="30" aria-pressed="false">30 d</button>
+            <button type="button" class="viewchip" data-days="60" aria-pressed="false">60 d</button>
+            <button type="button" class="viewchip current" data-days="90" aria-pressed="true">90 d</button>
+            <button type="button" class="viewchip" data-days="180" aria-pressed="false">180 d</button>
+          </div>
+        </div>
+        <div class="hc-box" id="hist"></div>
+        <p class="hc-note hidden" id="hist-note"></p>
+      </section>
+    </div>
+
     <!-- ═══ the reader: one task file, whole ═══════════════════════════════════
          An AREA, not a row that grows: the longest live file is 428 lines, which no
          expanding row can hold without pushing the rest of the board off the panel.
@@ -163,6 +196,8 @@
     </div>
 
   </div>
+  <!-- The chart's readout: where a finger or the pointer is, which day, and what it held. -->
+  <div class="hc-tip hidden" id="hist-tip" role="tooltip"></div>
 
   <script src="wall.js"></script>
   <script src="board.js"></script>

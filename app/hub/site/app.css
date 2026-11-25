@@ -1607,6 +1607,62 @@ body { overscroll-behavior-y: contain; }
 .btier { margin: 26px 0 4px; }
 .btier + .barc { border-top: 0; padding-top: 4px; }
 
+/* ── the plan view: how the queue moves ([[board-open-tasks-chart]]) ─────────────
+   The tasks open at the end of each day as a line, the tasks finished beneath it on a strip
+   of their own. Hue stays severity: every mark here is --ink, --ink-2, --dim or --rule, and
+   a rising count takes none — it is a fact about the queue, not a fault. Every class here is
+   `hc-` or `os-` and new to the whole site, since this sheet serves every page. */
+.hc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px;
+           margin-bottom: 10px; }
+.hc-head .legend { flex: 1 1 auto; margin-bottom: 0; }
+.hc-head .viewchip { min-height: 38px; padding: 0 13px; font-size: 11px; }
+.hc-box svg { display: block; width: 100%; overflow: visible; }
+.hc-grid { stroke: var(--rule); stroke-width: 1; shape-rendering: crispEdges; }
+.hc-base { stroke: var(--dim); stroke-width: 1; opacity: .6; shape-rendering: crispEdges; }
+.hc-lab  { font-family: var(--mono); font-size: 10.5px; fill: var(--dim); }
+.hc-lab.mid { text-anchor: middle; }
+.hc-lab.end { text-anchor: end; }
+.hc-cap  { font-family: var(--legend); font-weight: 600; font-size: 10px;
+           letter-spacing: .14em; text-transform: uppercase; fill: var(--dim); }
+.hc-area { fill: var(--ink); opacity: .06; }
+.hc-line { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round;
+           stroke-linecap: round; }
+.hc-dot  { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+.hc-endn { font-family: var(--display); font-weight: 300; font-size: 22px; fill: var(--ink); }
+.hc-endl { font-family: var(--legend); font-weight: 600; font-size: 9.5px;
+           letter-spacing: .14em; text-transform: uppercase; fill: var(--dim); }
+.hc-bar  { fill: var(--dim); }
+.hc-bar.part { opacity: .45; }              /* a week the window or today cuts short */
+.hc-blab { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-2); text-anchor: middle; }
+.hc-void { fill: var(--well); }             /* before the queue opened: said, never drawn as zero */
+.hc-voidl { font-family: var(--display); font-size: 12px; font-style: italic; fill: var(--dim); }
+.hc-xhair { stroke: var(--ink-2); stroke-width: 1; shape-rendering: crispEdges; }
+.hc-xdot { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+.hc-hit  { fill: transparent; cursor: crosshair; }
+.hc-unread { margin: 18px 0; font-size: 12.5px; color: var(--dim); font-style: italic; }
+.hc-note { margin: 12px 0 0; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+/* The readout: the day, then its open count, then what was finished. */
+.hc-tip  { position: fixed; z-index: 20; pointer-events: none; max-width: 380px;
+           background: var(--well); box-shadow: inset 0 0 0 1px var(--rule);
+           border-radius: 9px; padding: 9px 12px; font-size: 12.5px; color: var(--ink-2); }
+.hc-tk   { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .14em;
+           text-transform: uppercase; color: var(--dim); }
+.hc-tv   { font-family: var(--display); font-size: 17px; font-weight: 300; color: var(--ink); }
+.hc-tl   { margin-top: 3px; }
+/* The band's `open`: the count, its trend over the chart's window, and its change across it. */
+.opentile { gap: 4px; }
+.opentile .tallyl { white-space: nowrap; }
+.ospark { width: 110px; height: 20px; margin: 2px 0 1px; overflow: visible; }
+/* On a phone the five counts fill the row by themselves; the trend takes a row of its own. */
+@media (max-width: 900px) {
+  .tallies.withopen { flex-wrap: wrap; row-gap: 16px; }
+  .tallies.withopen .opentile { flex: 1 0 100%; }
+}
+.os-line { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linejoin: round;
+           stroke-linecap: round; }
+.os-area { fill: var(--ink); opacity: .06; }
+.os-dot  { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+
 /* ── the queue: plain rows, no rail ────────────────────────────────────────── */
 .qlist { display: flex; flex-direction: column; }
 .qrow { display: block; padding: 9px 0; border-bottom: 1px solid var(--rule);
