@@ -86,7 +86,8 @@ every 15 minutes, with the thumbnail and sidecars named after it, then pokes Jel
 - **A failed run fails the unit**, which turns `hosts_msa2` red (`N-failed-units`);
   `journalctl -u ytqueue-automove` names the file and the reason. A run with nothing to move prints nothing.
 - YTPTube's history keeps the path a moved file had, so the UI's link to that file goes nowhere;
-  Jellyfin and Nextcloud see the new one.
+  Jellyfin and Nextcloud see the new one. `POST /api/history/{id}` with
+  `{"folder": "Youtube", "download_dir": "/media/Youtube"}` points the item at its new place.
 
 ## In-app setup (not declarative — like Jellyfin libraries / Foundry worlds)
 YTPTube presets and Jellyfin libraries live in their apps' state (persist in `/config`), set once and
@@ -101,10 +102,17 @@ recorded here. They agree with the registry above **by convention**.
      (the bgutil plugin is pre-installed; this points it at the provider sibling);
    - **per-job watchdog** (there is no per-job timeout in this tool class — the #1 structural risk):
      `--socket-timeout 30 --retries 10 --fragment-retries 20`;
+   - **`.nfo`** (since 2026-11-25): `--use-postprocessor "NFOMakerPP:when=after_move;mode=movie"`, the
+     postprocessor YTPTube ships for its `nfo_maker_movie` preset. It writes `<video>.nfo` beside the
+     video, with the title, the description, the upload date, the year and the runtime, which
+     Jellyfin's NFO reader turns into the item's name, overview and premiere date;
    - and YTPTube's own `--download-archive %(archive_file)s`.
 
-   The first recipe also wrote Jellyfin sidecars (`.nfo` + `.info.json`). `pipeline` writes neither, so
-   Jellyfin titles a video by its file name, with no description or upload date; adding them is open.
+   The `.nfo` names two things on YouTube: its `<thumb>` is the thumbnail's URL, which Jellyfin
+   downloads as the poster for an item with no `.jpg` of its own (the July video, 2026-11-25), and its
+   `<trailer>` is the video's own page. A video downloaded before its preset wrote one gets its `.nfo`
+   from `POST /api/history/{id}/nfo` with `{"type": "movie"}`, which fetches its metadata again, so
+   the title is today's, and only while its history points at the file (above).
    A **task** (a channel or playlist on a timer) takes its preset's folder when its own is empty, so
    leave it empty.
 2. **Jellyfin library** (Dashboard → Libraries). One, pointed at the target's subfolder:
