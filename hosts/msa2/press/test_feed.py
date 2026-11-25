@@ -239,9 +239,12 @@ class Suite(unittest.TestCase):
              False, feed.LIVE_BUILT, feed.CLOSED),
             ("staged, and the part built as far as its stop", dict(staged=staged, main="closed"),
              False, "stop", "part 3 is built as far as its stop, so the wall does not start it"),
-            ("staged, and the part built as far as feed.py says", dict(staged=staged, main="closed"),
-             False, feed.LIVE_BUILT, feed.LIVE_PARTIAL % feed.built_words(feed.LIVE_BUILT)),
+            ("staged, and the part built as far as the estate turning green", dict(staged=staged, main="closed"),
+             False, "green", "part 3 is built as far as the estate turning green, so the wall does "
+                             "not start it"),
             ("staged, the part built whole", dict(staged=staged, main="closed"), False, None, None),
+            ("staged, the part built as far as feed.py says — whole since #59",
+             dict(staged=staged, main="closed"), False, feed.LIVE_BUILT, None),
             # A hold's lift opens main and leaves the stage: the row offers the same update again
             # (Daniel, D3 of #52, built in #57).
             ("staged, main open again after a hold's lift, the part built whole", dict(staged=staged),
@@ -256,21 +259,20 @@ class Suite(unittest.TestCase):
                 self.assertEqual(got["acts_on"],
                                  "the update run 20261115T064500Z prepared, staged on every box"
                                  if why is None else None)
-        # The entry asks it as the part is built: the third row's answer is the one above.
+        # The entry asks it as the part is built: the third row's answer is the one above —
+        # built whole since #59, so a staged update is offered.
         self.stand(staged=staged, main="closed")
+        self.assertIsNone(feed.LIVE_BUILT)
         self.assertEqual(feed.answer(3, False, self.state), feed.live_answer(self.state, False))
-        self.assertEqual(feed.answer(3, False, self.state)["why"],
-                         "part 3 is built as far as the estate turning green, so the wall does not "
-                         "start it")
+        self.assertEqual((feed.answer(3, False, self.state)["live"],
+                          feed.answer(3, False, self.state)["why"]), (True, None))
         # …and where it was built as far as the boxes before the press's own, the box by its
         # name, where the module hands the roster's boxes over (D4 of #55).
         boxes = {feed.BOXES_ENV: "nas kopia msa2 nixci wallbee forgebee", feed.OWN_ENV: "msa2"}
         with mock.patch.dict(os.environ, boxes):
             self.assertEqual(feed.live_answer(self.state, False, feed.BEFORE_OWN)["why"],
                              "part 3 is built as far as kopia's reboot, so the wall does not start it")
-            self.assertEqual(feed.compose(self.state)["parts"][2]["why"],
-                             "part 3 is built as far as the estate turning green, so the wall does "
-                             "not start it")
+            self.assertIsNone(feed.compose(self.state)["parts"][2]["why"])
 
     def test_the_rows_words_for_how_far_part_3_is_built_never_name_a_wrong_box(self):
         cases = [

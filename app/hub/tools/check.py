@@ -695,6 +695,18 @@ const measure = () => ({
   verdict: box("#spine-verdict"), teeth: box("#spinegroups .teeth"),
   verdictText: document.getElementById("spine-verdict")?.textContent ?? "",
   verdictBad: document.getElementById("spine-verdict")?.classList.contains("bad") ?? null,
+  // The spine's own age line, which says why the spine is stale when the estate's read failed:
+  // through setText, so the settled value is `dataset.txt`.
+  estateAge: (() => {
+    const el = document.getElementById("estate-age");
+    return el ? (el.dataset.txt ?? el.textContent) : null;
+  })(),
+  estateAgeBad: document.getElementById("estate-age")?.classList.contains("bad") ?? null,
+  spineStale: document.getElementById("spine")?.classList.contains("stale") ?? null,
+  // Whether the page took itself for the wall (wall.js's marker), and when it loaded, in
+  // seconds on the epoch as a station's `since` is.
+  isWall: typeof hubWall === "object" ? hubWall.isWall() : null,
+  pageLoadedS: performance.timeOrigin / 1000,
   chip: chipState(),
   nodes: nodes(),
   roll: roll(),
@@ -3234,6 +3246,155 @@ def assert_bandquietover(m, r):
                          b.get("blind", "")) is not None, repr(b.get("blind")))
 
 
+WALL_CALM = "the wallbee reboot — this wall goes dark and comes back by itself in about a minute"
+
+
+def _fact(m, name):
+    """The one line under the station of that name, as the band draws it."""
+    return [f["fact"] for f in _band(m).get("facts") or [] if f["name"] == name]
+
+
+def _began_vs_load(m):
+    """(the running `wall` station's start, the page's load), in seconds — the page's rule for
+    the calm line compares the two."""
+    on = [a for a in _run(m).get("acts") or [] if a.get("st") == "on" and a.get("wall")]
+    return (on[0].get("since") if on else None), m.get("pageLoadedS")
+
+
+def assert_bandwall(m, r):
+    """On the wall, the beat before its own box's reboot: the calm line over the dimmed walk."""
+    run, b = _run(m), _band(m)
+    r.check("wall: the page took itself for the wall", m.get("isWall") is True, repr(m.get("isWall")))
+    began, loaded = _began_vs_load(m)
+    r.check("wall: wallbee's station began after this page loaded, as on the wall",
+            isinstance(began, (int, float)) and isinstance(loaded, (int, float)) and loaded < began,
+            f"began {began}, page loaded {loaded}")
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("wall: the station that takes the wall's own screen is the one lit",
+            _lit(m) == ["wallbee"], str(_lit(m)))
+    r.check("wall: the walk is dimmed", b.get("away") is True, repr(b.get("away")))
+    r.check("wall: the calm line says what is about to happen, in the station's own words",
+            b.get("blind") == WALL_CALM, repr(b.get("blind")))
+    r.check("wall: it is not an alarm", b.get("overdue") is False, repr(b.get("overdue")))
+    r.check("wall: the station keeps its own line under it",
+            _fact(m, "wallbee") == [preview.WALL_BEAT], str(_fact(m, "wallbee")))
+
+
+def assert_bandwalldesk(m, r):
+    """The same beat on a workstation, whose screen stays lit: no calm line, the station's own."""
+    run, b = _run(m), _band(m)
+    r.check("desk: the page is not the wall", m.get("isWall") is False, repr(m.get("isWall")))
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("desk: wallbee is lit", _lit(m) == ["wallbee"], str(_lit(m)))
+    r.check("desk: the walk is not dimmed and no calm line is drawn",
+            b.get("away") is False and b.get("blind") == "", repr((b.get("away"), b.get("blind"))))
+    r.check("desk: the station's own line says the beat",
+            _fact(m, "wallbee") == [preview.WALL_BEAT], str(_fact(m, "wallbee")))
+
+
+def assert_bandwallreturned(m, r):
+    """On the wall, a kiosk back before the press read wallbee back: the station still runs, but
+    it began before this page loaded — no calm line, the station's own line."""
+    b = _band(m)
+    r.check("wall returned: the page took itself for the wall", m.get("isWall") is True,
+            repr(m.get("isWall")))
+    began, loaded = _began_vs_load(m)
+    r.check("wall returned: wallbee's station still runs, and began before this page loaded",
+            _lit(m) == ["wallbee"] and isinstance(began, (int, float))
+            and isinstance(loaded, (int, float)) and began < loaded,
+            f"lit {_lit(m)}, began {began}, page loaded {loaded}")
+    r.check("wall returned: no calm line says the wall goes dark — the walk not dimmed",
+            b.get("away") is False and b.get("blind") == "", repr((b.get("away"), b.get("blind"))))
+    r.check("wall returned: the station keeps its own line",
+            _fact(m, "wallbee") == [preview.WALL_AWAY], str(_fact(m, "wallbee")))
+
+
+def assert_bandwallback(m, r):
+    """On the wall, back: wallbee done and forgebee's turn running — no calm line."""
+    run, b = _run(m), _band(m)
+    r.check("wall back: the page took itself for the wall", m.get("isWall") is True, repr(m.get("isWall")))
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("wall back: forgebee is lit and wallbee is done",
+            _lit(m) == ["forgebee"]
+            and [c["st"] for c in _lad(m) if c["name"] == "wallbee"] == ["ok"], str(_lit(m)))
+    r.check("wall back: no calm line, the walk not dimmed",
+            b.get("away") is False and b.get("blind") == "", repr((b.get("away"), b.get("blind"))))
+
+
+def assert_bandwallrefused(m, r):
+    """On the wall, wallbee's reboot refused: the ended run, red — and no calm line."""
+    run, b = _run(m), _band(m)
+    r.check("wall refused: the page took itself for the wall", m.get("isWall") is True,
+            repr(m.get("isWall")))
+    r.check("wall refused: the run ended not live, by the press's own word",
+            (run.get("outcome"), run.get("ok")) == ("not live", False),
+            repr((run.get("outcome"), run.get("ok"))))
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("wall refused: red, at wallbee, in its own words",
+            b.get("verdict") == "red" and _fact(m, "wallbee") == ["reboot refused"],
+            repr((b.get("verdict"), _fact(m, "wallbee"))))
+    r.check("wall refused: no calm line for a reboot that is not coming",
+            b.get("away") is False and b.get("blind") == "", repr((b.get("away"), b.get("blind"))))
+
+
+def _watch_read(m):
+    return (m.get("estateAge"), m.get("estateAgeBad"), m.get("spineStale"))
+
+
+def assert_bandwatch(m, r):
+    """Gatus away with wallbee's station running: stale, and said to be the press's doing."""
+    r.check("watch: the page is a workstation", m.get("isWall") is False, repr(m.get("isWall")))
+    r.check("watch: wallbee is lit", _lit(m) == ["wallbee"], str(_lit(m)))
+    r.check("watch: the spine keeps its last read, stale", m.get("spineStale") is True,
+            repr(_watch_read(m)))
+    r.check("watch: its caption says the press took Gatus, in the station's own words",
+            m.get("estateAge") == "unreachable · expected — the press: the wallbee reboot",
+            repr(_watch_read(m)))
+    r.check("watch: and does not alarm", m.get("estateAgeBad") is False, repr(_watch_read(m)))
+
+
+def assert_bandwatchover(m, r):
+    """The same past the blind window's bound: the alarm, with the number attached."""
+    r.check("watch over: the spine is stale", m.get("spineStale") is True, repr(_watch_read(m)))
+    r.check("watch over: the caption says wallbee has not come back, and for how long",
+            re.fullmatch(r"unreachable · wallbee has not come back in \d+m", m.get("estateAge") or "")
+            is not None, repr(_watch_read(m)))
+    r.check("watch over: in the alarm hue", m.get("estateAgeBad") is True, repr(_watch_read(m)))
+
+
+def assert_bandwatchturns(m, r):
+    """The bound passed after the estate's last read failed: the caption turned by itself, on
+    the host feed's beat, with no read of the estate in between."""
+    on = [a for a in _run(m).get("acts") or [] if a.get("st") == "on"]
+    s = _band(m).get("nowMs", 0) / 1000 - on[0]["since"] if on and on[0].get("watch") else None
+    r.check("watch turns: wallbee's station passed the bound in the last fifteen seconds — after "
+            "the estate's read a minute in, which failed",
+            s is not None and 600 < s <= 615 and _lit(m) == ["wallbee"], f"{s} s, lit {_lit(m)}")
+    r.check("watch turns: the caption has turned to the alarm without another read of Gatus",
+            re.fullmatch(r"unreachable · wallbee has not come back in \d+m", m.get("estateAge") or "")
+            is not None and m.get("estateAgeBad") is True, repr(_watch_read(m)))
+
+
+def assert_bandwatchnone(m, r):
+    """Gatus away at a station that does not take it: a fault."""
+    r.check("watch none: forgebee is lit, not a station that takes the watch-tower",
+            _lit(m) == ["forgebee"], str(_lit(m)))
+    r.check("watch none: the caption is the plain alarm",
+            (m.get("estateAge"), m.get("estateAgeBad"), m.get("spineStale")) == ("unreachable", True, True),
+            repr(_watch_read(m)))
+
+
+def assert_bandwatchquiet(m, r):
+    """Gatus away at wallbee's station, with msa2's word stale: the entry vouches for nothing."""
+    b = _band(m)
+    r.check("watch quiet: the band says msa2's word has stopped",
+            b.get("away") is True and (b.get("blind") or "").startswith("no word from msa2"),
+            repr(b.get("blind")))
+    r.check("watch quiet: so the caption is the plain alarm",
+            (m.get("estateAge"), m.get("estateAgeBad"), m.get("spineStale")) == ("unreachable", True, True),
+            repr(_watch_read(m)))
+
+
 def assert_banddone3(m, r):
     run, b = _run(m), _band(m)
     assert_band_walk(m, r, run, 3, "go live")
@@ -3274,6 +3435,16 @@ BAND_PLAN = {
     "bandoverdue": assert_bandoverdue,
     "bandquiet": assert_bandquiet,
     "bandquietover": assert_bandquietover,
+    "bandwall": assert_bandwall,
+    "bandwalldesk": assert_bandwalldesk,
+    "bandwallback": assert_bandwallback,
+    "bandwallrefused": assert_bandwallrefused,
+    "bandwallreturned": assert_bandwallreturned,
+    "bandwatch": assert_bandwatch,
+    "bandwatchover": assert_bandwatchover,
+    "bandwatchturns": assert_bandwatchturns,
+    "bandwatchnone": assert_bandwatchnone,
+    "bandwatchquiet": assert_bandwatchquiet,
     "bandheld": assert_bandheld,
     "bandheldrun": assert_bandheldrun,
     "bandcrashed": assert_bandcrashed,
@@ -3542,7 +3713,19 @@ def assert_gpuhot(m, r):
 # How long a scenario's page runs before it is measured, in virtual milliseconds. The blind window
 # is about what time does to the band: one poll, then the hub gone, past the wall's bound.
 WAIT_MS = {"bandblind": 8000, "bandquiet": 8000,
-           "bandoverdue": 625000, "bandquietover": 625000}
+           "bandoverdue": 625000, "bandquietover": 625000,
+           # The watch-tower's scenes: Gatus answers the page's first read and fails the next,
+           # which the estate's 60 s poll makes a minute in.
+           **{name: 66000 for name in ("bandwatch", "bandwatchover", "bandwatchnone",
+                                      "bandwatchquiet")},
+           # ...and the one whose bound passes fifteen seconds after that failed read.
+           "bandwatchturns": 75000,
+           # wallbee's station begins after the page loaded, at the host feed's fourth read.
+           "bandwall": 24000, "bandwalldesk": 24000}
+
+# The scenes whose page is the wall's own, loaded with the kiosk's `?wall=1` (wall.js): what
+# the wall says across its own box's reboot is said there alone.
+WALL_SCENES = {"bandwall", "bandwallback", "bandwallrefused", "bandwallreturned"}
 
 PLAN = {
     "live": (None, False),
@@ -4150,6 +4333,9 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
         wait = WAIT_MS.get(name)
         if wait:
             query.append(f"wait={wait}")
+        # A scene of the wall's own screen loads as the kiosk does, with wall.js's marker.
+        if name in WALL_SCENES:
+            query.append("wall=1")
         url = f"http://127.0.0.1:{port}/_check.html" + ("?" + "&".join(query) if query else "")
         budget = wait + 4000 if wait else MENU_BUDGET_MS.get(want_tap)
         # The band's scenes too: its teeth, a hold's `since` and the span's `back ~` are times.
@@ -4160,7 +4346,8 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
         # that it "asked" is not the evidence.
         m["_starts"] = list(srv.RequestHandlerClass.starts)
         # The entry the page was fed, for the passes that hold what it shows against it.
-        m["_press"] = (fixtures.get("host") or {}).get("press")
+        # The last one, where a scene's host feed flips (`_host2`): the page draws that one.
+        m["_press"] = (fixtures.get("_host2") or fixtures.get("host") or {}).get("press")
         # What a scenario chose from the capture and its assertion must know (`_scene`).
         m["_scene"] = fixtures.get("_scene") or {}
         return m

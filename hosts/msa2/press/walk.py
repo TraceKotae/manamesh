@@ -24,6 +24,9 @@ A STATION is an act of the estate's job contract (ADR-0081) and what the band ne
     box        true where the station is a box
     down       true where it keeps the services off while it runs
     blind      true where it takes the hub with it, and so the wall's own feed
+    wall       true where it takes the wall's own screen: the reboot of the box the wall's
+               kiosk runs on, which the page on the wall cannot draw across
+    watch      true where it takes the watch-tower, Gatus, and with it the spine's own read
     will       what it takes away while it runs, in words, for a station still ahead
     doing      what it is doing, while it runs
     did        what it did, beside how long it took, once it is done
@@ -33,7 +36,10 @@ A key that does not apply is left out, never written empty.
 THE BOXES are handed in, in the press's order, as the roster has them (press/roster.nix):
 this file spells none. A box is a dict with its `name`; `own_store` marks the box the press
 itself runs on, whose reboot takes the services and the hub; `away` is what the reboot of any
-other box takes away, in the wall's words.
+other box takes away, in the wall's words; `wall` marks the box the wall's kiosk runs on and
+`watch` the box Gatus runs on, whose reboots take the wall's own screen and the spine's read
+(both wallbee's since 2026-11-12; [[press-boxes-after-msa2]]). A flag that is not `true` marks
+nothing.
 
 WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Part 2's is what stage.py walks:
 `take` and `gates` since 2026-11-17, `merge` since 2026-11-18 and the boxes' stations
@@ -54,11 +60,11 @@ still waiting. Part 3's list is what the design sitting's stills drew (2026-11-1
 part will write, and its own to change as each station is built: a station added, dropped
 or renamed here needs no change on the page. live.py walks `stop` since 2026-11-23
 ([[press-stops-the-services]]), `backup` since #54 ([[press-takes-its-snapshots]]), the
-reboot of each box before the press's own since #55 ([[press-reboots-nas-and-kopia]]), and
+reboot of each box before the press's own since #55 ([[press-reboots-nas-and-kopia]]),
 the press's own box's reboot and `green` since #56 ([[press-carries-on-after-msa2]]) — a run
 that msa2's own reboot ends is carried on after its boot under the same name, its walk taken
-up where it stood — and ends there, every station after it waiting: it walks the list up to
-the station feed.py says the part is built as far as (`LIVE_BUILT`).
+up where it stood — and since #59 the reboots of the boxes after it and `open`
+([[press-boxes-after-msa2]]): the whole list, as feed.py says (`LIVE_BUILT`).
 """
 import statistics
 
@@ -120,9 +126,10 @@ def _part3(boxes):
     acts = [_station("stop", "stop", SERVICES_OFF, "stopping the services", down=True),
             _station("backup", "backup", SERVICES_OFF, "the snapshots", down=True)]
     for i, (name, box) in enumerate(zip(names, boxes)):
+        takes = {"wall": box.get("wall") is True, "watch": box.get("watch") is True}
         if i < own[0]:
             acts.append(_station("reboot-" + name, name, SERVICES_OFF, "the %s reboot" % name,
-                                 box=True, down=True, will=box.get("away")))
+                                 box=True, down=True, will=box.get("away"), **takes))
         elif i == own[0]:
             acts.append(_station("reboot-" + name, name, SERVICES_OFF, "the %s reboot" % name,
                                  box=True, down=True, blind=True, will="the hub goes blind"))
@@ -130,7 +137,7 @@ def _part3(boxes):
                                  down=True, will="services back"))
         else:
             acts.append(_station("reboot-" + name, name, rest, "the %s reboot" % name,
-                                 box=True, will=box.get("away")))
+                                 box=True, will=box.get("away"), **takes))
     acts.append(_station("open", "open", rest, "main opening", will="main opens"))
     return acts
 

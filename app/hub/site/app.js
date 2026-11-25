@@ -1072,16 +1072,35 @@ function tickClock() {
 // changes — so the shape of the estate (hosts | mesh | reboot | services …) is legible
 // even though no tooth is labelled. A failure grows its tooth and names itself below.
 
+// Whether the last read of the estate failed: the spine is then stale, and its caption says
+// why — the press's own doing while a station that takes the watch-tower runs (`pressWatch`),
+// and the alarm otherwise. The host poll repaints it every 5 s and the view clock every second,
+// so the caption follows the press without a fetch of its own.
+let estateUnread = false;
+
+function paintEstateAge(now = Date.now() / 1000) {
+  if (!estateUnread) return;
+  const el = $("estate-age");
+  const w = pressWatch(lastHost, now);
+  setText(el, !w ? "unreachable"
+    : w.overdue ? `unreachable · ${w.act.name} has not come back in ${fmtDur(w.s)}`
+    : `unreachable · expected — the press: ${w.act.say ?? w.act.name}`);
+  el.classList.toggle("bad", !w || w.overdue);
+}
+
 async function pollEstate() {
   let eps;
   try {
     eps = await getJSON("/api/estate");
     markUp("estate");
   } catch {
-    markStale(["spine"], "estate-age", "unreachable");
+    estateUnread = true;
+    $("spine").classList.add("stale");
+    paintEstateAge();
     markDown("estate");
     return;
   }
+  estateUnread = false;
   try {
     const rows = eps.map((e) => ({
       key: e.key || e.name || "?",
@@ -3091,6 +3110,9 @@ function renderHost(d, tick = false) {
   // spine verdict below is a function of where a run in flight stands.
   renderPressBand(d);
   pressOffAt = pressOff(d.press);
+  // A failed read of the estate, captioned again from this entry: the watch-tower's box may have
+  // begun or ended its reboot since the estate's last poll, and the bound runs by the second.
+  paintEstateAge();
 
   // The rebuilt press's own entry, for its menu: kept as the feed has it — absent stays
   // absent, which the menu says as "not read" — and an open menu is drawn again from it.
@@ -3809,8 +3831,8 @@ function hash32(str) {
 // walk.py made and moved: an act carries `st` (wait, on, done, bad or skip), `since` as a
 // number, `k` of `n` where it counts, `typical_s` where a usual length is known, its words
 // `name`, `ph` and `say`, `box` where it is a box, `down` where it keeps the services off,
-// `blind` where it takes the hub with it, and its one line — `did`, `doing`, `failed` or
-// `will`. This file keeps no list of stations, of boxes, or of the words a part ends with:
+// `blind` where it takes the hub with it, `wall` where it takes the wall's own screen, `watch`
+// where it takes the watch-tower, and its one line — `did`, `doing`, `failed` or `will`. This file keeps no list of stations, of boxes, or of the words a part ends with:
 // a copy of the old press's list lived here until 2026-10-31, and a station the copy lacked
 // hid the whole band ([[press-band-hidden-at-landing-bar]]).
 
@@ -3823,6 +3845,11 @@ function hash32(str) {
 // whole time.
 const BLIND_BOUND_S = 600;
 const BLIND_KEY = "press-blind";
+
+// The moment this page loaded, in seconds on the epoch as a station's `since` is: the wall's
+// calm line before its own box's reboot is said only by a page that was up when that station
+// began (`dark`, in pressModel).
+const PAGE_LOADED_S = (performance.timeOrigin || Date.now()) / 1000;
 
 // How old the run's word may be before the band says so, at any station. The zone's own age
 // chip goes stale at the same 30 s, and the blind latch below speaks from 20 s.
@@ -3852,6 +3879,22 @@ const pressActs = (run) => (Array.isArray(run?.acts) && run.acts.length ? run.ac
 // walk.py's `stop` and by the entry itself (feed.py), so no ending is asked about here.
 function pressOff(P) {
   return (pressActs(P?.run) ?? []).find((a) => a.st === "on" && a.down) ?? null;
+}
+
+// ⭐ The watch-tower away on purpose. The reboot of the box Gatus runs on takes the spine's own
+// read with it for about a minute, so while such a station runs — `watch`, in a run whose word
+// is fresh — a failing read of the estate is the press's doing, said in the station's words.
+// Time-boxed by the blind window's bound, from the station's own start: past it, a station
+// with no start to time, a station that ended, or a word gone stale, and it is the alarm again
+// (Daniel, 2026-11-25, D2 of [[pi-consolidation]] #59; [[press-boxes-after-msa2]]). Asked of
+// the host feed's entry, which moves every 5 s, never of the estate's 60 s poll.
+function pressWatch(d, now) {
+  const age = ageSeconds(d?.collected_at);
+  if (age == null || age > PRESS_QUIET_S) return null;
+  const a = (pressActs(d.press?.run) ?? []).find((x) => x.st === "on" && x.watch);
+  if (!a || typeof a.since !== "number") return null;
+  const s = Math.max(0, now - a.since);
+  return { act: a, s, overdue: s > BLIND_BOUND_S };
 }
 
 // ⭐ WHICH RUN THE BAND DRAWS, and for how long — the one judgement here that is the page's.
@@ -4036,6 +4079,19 @@ function pressModel(d, now) {
   const quietS = !armed && age > PRESS_QUIET_S ? age : null;
   const overdue = (blindS ?? quietS ?? 0) > BLIND_BOUND_S;
   const at = act?.name ?? run.point ?? "?";
+  // ⭐ The wall's own screen going dark. The reboot of the box the wall's kiosk runs on takes
+  // this page with it, so no latch could speak across it and nothing is timed: the press
+  // waits a beat before it sends that reboot (hosts/msa2/press/live.py), and ON THE WALL the
+  // band spends it on a calm line over the dimmed walk — the wall's last frame says what is
+  // about to happen, and the kiosk that comes back loads afresh. A workstation keeps the
+  // station's own line: its screen stays lit (Daniel, 2026-11-25, D2 of [[pi-consolidation]]
+  // #59; [[press-boxes-after-msa2]]). Only a page that was up before the station began says
+  // it: a kiosk that comes back while the press has not yet read wallbee back — it asks every
+  // 15 s — would say "goes dark" over a wall that is lit again. The hub's own absence speaks
+  // first: it is msa2's.
+  const dark = busy && hubWall.isWall()
+    ? on.find((a) => a.wall && typeof a.since === "number" && PAGE_LOADED_S < a.since) ?? null
+    : null;
   const away = blindS != null
     ? (overdue
       ? `${blind?.name ?? "msa2"} has not come back in ${fmtDur(blindS)} — expected ~${fmtDur(BLIND_BOUND_S / 2)}`
@@ -4044,7 +4100,9 @@ function pressModel(d, now) {
       ? (overdue
         ? `no word from msa2 for ${fmtDur(quietS)}, last at ${at} — no press explains this`
         : `no word from msa2 for ${fmtDur(quietS)} — this is the run as it last stood`)
-      : "";
+      : dark
+        ? `${dark.say ?? dark.name} — this wall goes dark and comes back by itself in about a minute`
+        : "";
 
   return {
     what: `press · part ${run.part} of 3 · ${PRESS_PARTS[run.part] ?? "?"}`,

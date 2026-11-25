@@ -175,9 +175,11 @@ the row says how far it is built (`LIVE_BUILT`), and takes no tap. A run that wa
 the part is a hand's, never a tap's, as for part 2 (Daniel, 2026-11-23, D4 of #53). Where
 part 3 is built as far as the reboots of the boxes before the press's own, the row names the
 last of them by the roster's boxes, which the module hands over beside `through`
-(PRESS_BOXES, PRESS_OWN_BOX): `part 3 is built as far as kopia's reboot` (D4 of #55). Since
-#56 it is built as far as `green`, the estate turning green once the press's own box is back:
-`part 3 is built as far as the estate turning green` (D7 of #56).
+(PRESS_BOXES, PRESS_OWN_BOX): `part 3 is built as far as kopia's reboot` (D4 of #55). From
+#56 it was built as far as `green`, the estate turning green once the press's own box is back:
+`part 3 is built as far as the estate turning green` (D7 of #56). Since #59 it is built whole,
+and the row starts it on a staged update: nothing is staged until a hand moves the roster's
+`through` to `stage`, so the row says `no update is staged — part 2 stages one` until then.
 
 HOW IT ENDS. `--answer`: exit 0 with the answer on stdout; exit 1 when the lock could not be
 read, and nothing on stdout — whoever asked must not take silence for "would start".
@@ -232,9 +234,16 @@ RUNNING = RUNNING_FMT % 1
 # stations are named after those boxes, so that no file of the press spells one (press/
 # roster.nix). Here and not in walk.py, since this file is handed out by itself and imports
 # nothing of its folder (update-control's suite). Since #56, `green`: the press's own box
-# rebooted, and the estate turning green after it.
+# rebooted, and the estate turning green after it. Since #59, None: the part is built whole —
+# the boxes after the press's own, and `main` opening ([[press-boxes-after-msa2]]) — and the
+# wall starts it on an update every box has staged (PART 3'S ANSWER).
 BEFORE_OWN = "the boxes before its own"
-LIVE_BUILT = "green"
+LIVE_BUILT = None
+# Where a hold of part 3's at its last station stands: `open`, where every box had booted the
+# update and `main` did not open. The lift reads the boxes before it opens anything there, as
+# with no hold, and marks the update live (stage.py, THE LIFT; Daniel, 2026-11-25, D3 of
+# [[pi-consolidation]] #59). walk.py's id for the station.
+HOLD_AT_OPEN = "open"
 # A station whose id says nothing to a reader, in the row's words: walk.py's own `say` for it.
 BUILT_SAY = {"green": "the estate turning green"}
 # A run that carries on after the press's own box reboots (A RUN THAT CARRIES ON, in the

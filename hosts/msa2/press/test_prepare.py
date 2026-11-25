@@ -698,7 +698,7 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v10", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v11", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20, "build_ceiling_s": 60,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
@@ -728,7 +728,10 @@ class Rig:
             "boxes": [{"name": box, "repo": repo, "own_store": True,
                        "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box,
                        "lane": [sys.executable, self.lane, self.lanes, box],
-                       "reboot": [sys.executable, self.lane, self.lanes, box, "reboot"]}
+                       "reboot": [sys.executable, self.lane, self.lanes, box, "reboot"],
+                       # For the wall (walk.py, THE BOXES): what its reboot takes away, and
+                       # whether it is the wall's box or the watch-tower's — none here.
+                       "away": None, "wall": False, "watch": False}
                       for box, repo in (("a", "one"), ("b", "one"), ("c", "two"))],
         }
 
@@ -1028,7 +1031,7 @@ class Suite(unittest.TestCase):
         roster["boxes"].append({"name": "d", "repo": "three", "own_store": True,
                                 "attr": "nixosConfigurations.d.config.system.build.toplevel",
                                 "lane": [sys.executable, rig.lane, rig.lanes, "d"],
-                                "reboot": None})
+                                "reboot": None, "away": None, "wall": False, "watch": False})
         p = rig.start(rig.roster(repos=roster["repos"], boxes=roster["boxes"]))
         rec = rig.record()
         self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
@@ -2972,6 +2975,22 @@ class Suite(unittest.TestCase):
             ("a box with a key too many", dict(roster=rig.roster(boxes=[dict(boxes[0], skip=True)]))),
             ("a box that does not say whether it is the store",
              dict(roster=rig.roster(boxes=[dict(boxes[0], own_store="no")]))),
+            ("a box with no word on what its reboot takes away",
+             dict(roster=rig.roster(boxes=[{k: v for k, v in boxes[0].items() if k != "away"}]))),
+            ("a box whose away words are two lines",
+             dict(roster=rig.roster(boxes=[dict(boxes[0], away="ci\naway")]))),
+            ("a box whose away words are empty", dict(roster=rig.roster(boxes=[dict(boxes[0], away="")]))),
+            ("a box whose away words run past the band's line",
+             dict(roster=rig.roster(boxes=[dict(boxes[0], away="x" * 41)]))),
+            ("a box that does not say whether it is the wall's",
+             dict(roster=rig.roster(boxes=[dict(boxes[1], own_store=False, wall="yes")]))),
+            ("a box that does not say whether it is the watch-tower's",
+             dict(roster=rig.roster(boxes=[dict(boxes[1], own_store=False, watch=1)]))),
+            ("the press's own box marked the wall's",
+             dict(roster=rig.roster(boxes=[dict(boxes[0], wall=True)]))),
+            ("two boxes marked the watch-tower's",
+             dict(roster=rig.roster(boxes=[dict(b, own_store=b["name"] == "a", watch=b["name"] != "a")
+                                           for b in boxes]))),
             ("no cache to ask a view of", dict(roster=rig.roster(upstream=None))),
             ("a cache with a key too many",
              dict(roster=rig.roster(upstream=dict(UPSTREAM, trusted=True)))),

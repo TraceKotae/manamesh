@@ -3,8 +3,9 @@
 > From 2026-08-18 to its last run on 2026-11-09 ([[update-one-press]] MR 2) a **press
 > landing** ran this round itself: stage-only marker → backups → reboot waves nas → kopia →
 > msa2 (`update-press.py` points 5.x). The old press's units are gone since 2026-11-15, and
-> part 3 of the rebuilt press, which will run the round again for all six boxes, is not
-> built ([[press-backup-and-reboot]], ADR-0102). Until it is, this runbook is the one way
+> part 3 of the rebuilt press runs the round again for all six boxes since 2026-11-25
+> (`hosts/msa2/press/README.md`, «A run of part 3»; ADR-0102). Until its first real run
+> ([[press-backup-and-reboot]]), and whenever it cannot run, this runbook is the hand's way
 > a staged generation is activated. What each of the six boxes booted, staged and runs is
 > one command on msa2, `manamesh-press boxes` (`hosts/msa2/press/README.md`, «What every
 > box says»): a box that says `staged … a reboot takes it live` waits for this round, and
@@ -146,7 +147,9 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    green ([[press-carries-on-after-msa2]]). Since 2026-11-25 a box that does not come back as it
    was to, or an estate that does not turn green, holds the press by name until
    `manamesh-press lift` ([[press-holds-at-a-box]]); a box it sent a reboot that is not back
-   keeps msa2's services dark, and a hand starts them once it is.
+   keeps msa2's services dark, and a hand starts them once it is. Since that evening it walks
+   the boxes in repos of their own after the green too — nixci, wallbee, forgebee, below — and
+   opens `main` ([[press-boxes-after-msa2]]).
 4. **Reboot msa2**: `ssh root@msa2 manamesh-safe-stop reboot` — pods start on boot with
    `/tank` available. (If msa2 ever boots while nas is down, tank-backed pods strand with
    partial stacks: remedy = `ls /tank` to re-trigger the automount, then restart the
@@ -279,7 +282,12 @@ again, so the box never goes down (forgebee's README, «The press's reboot»;
 **After msa2 and its GitLab are back, nixci, then wallbee, then forgebee** (Daniel, 2026-11-20
 and 2026-11-21): nixci and forgebee take their updates from msa2's GitLab, Gatus runs on
 wallbee and is back to watch the forge go. Before nixci's word, as before forgebee's, no job
-runs there — nixci is the forge's runner.
+runs there — nixci is the forge's runner. The press's part 3 walks this order itself since
+2026-11-25, after the estate has turned green, each box read back as below, wallbee after a
+beat that lets the wall say it goes dark, and `main` opened at the end
+([[press-boxes-after-msa2]]); its 20 minutes from the word are the same for every box, so a
+job still running on nixci, or a tick or nightly snapshot on forgebee, can outlast them and
+hold it — look at the forge's jobs first.
 
 **Walked whole once, on 2026-11-21**, after the press's part 2 had staged all six boxes
 ([[pi-consolidation]] #16): msa2's services stopped, then kopia, nas and msa2 by their safe

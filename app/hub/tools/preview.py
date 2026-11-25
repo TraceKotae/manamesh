@@ -2512,9 +2512,12 @@ _press_walk = None
 # The boxes a scenario's walk is made for: six, in the press's order, as the roster has them
 # (hosts/msa2/press/roster.nix), the third the press's own. A SAMPLE — the page keeps no list
 # of boxes and draws whichever a walk names. What a reboot takes away is in the stills' words
-# (2026-11-15), and part 3's to give once it is built ([[press-backup-and-reboot]]).
+# (2026-11-15), which part 3 gives since #59 ([[press-boxes-after-msa2]]); wallbee carries the
+# wall's kiosk and the watch-tower, so its station takes the wall's own screen and the spine's
+# read (walk.py, `wall` and `watch`).
 PRESS_BOXES = [{"name": "nas"}, {"name": "kopia"}, {"name": "msa2", "own_store": True},
-               {"name": "nixci", "away": "ci away"}, {"name": "wallbee", "away": "this wall, gatus"},
+               {"name": "nixci", "away": "ci away"},
+               {"name": "wallbee", "away": "this wall, gatus", "wall": True, "watch": True},
                {"name": "forgebee", "away": "the forge"}]
 
 
@@ -3143,6 +3146,110 @@ def scenario_bandquiet(fx):
     return _part3_scene(fx, "backup", here_s=103, doing="snapshotting", dark=40)
 
 
+# The beat part 3 waits before it sends the reboot of the box the wall's kiosk runs on, as the
+# station says it meanwhile (hosts/msa2/press/live.py; Daniel, 2026-11-25, D2 of
+# [[pi-consolidation]] #59): the station runs, and nothing is sent yet. The calm line on the wall
+# says the rest; a line under a station holds 25 characters at the wall's 1920 px, measured with
+# this check's own `cut` (2026-11-25), and a longer one is cut there.
+WALL_BEAT = "goes dark in a moment"
+# What wallbee's station says once its reboot went out and the box does not answer.
+WALL_AWAY = "away — waiting for its boot"
+
+
+# When wallbee's station begins in `bandwall`, from the moment the scene is built: after the
+# page has loaded, and as the host feed's fourth read hands it over (`_flip_after`).
+WALL_BEGINS_IN_S = 15
+
+
+def scenario_bandwall(fx):
+    """wallbee's reboot about to be sent, ON THE WALL: the press waits its beat, and the band
+    spends it on a calm line over the dimmed walk — the wall's last frame before its own box
+    takes it. The page is up first, at nixci's turn, and wallbee's station begins after it
+    loaded, as on the wall: only such a page says it (`bandwallreturned`). check.py loads it as
+    the wall (`WALL_SCENES`); `bandwalldesk` is the same on a workstation, whose screen stays lit
+    and which keeps the station's own line."""
+    before = _part3_scene(copy.deepcopy(fx), "reboot-nixci", here_s=40, doing="safe stop and reboot")
+    # A station that begins in WALL_BEGINS_IN_S seconds: `_part3` counts back from now.
+    fx = _part3_scene(fx, "reboot-wallbee", here_s=-WALL_BEGINS_IN_S, doing=WALL_BEAT)
+    fx["_host2"] = fx["host"]
+    fx["host"] = before["host"]
+    fx["_flip_after"] = 3
+    return fx
+
+
+def scenario_bandwallreturned(fx):
+    """The kiosk that came back, ON THE WALL, before the press read wallbee back — it asks every
+    15 s: wallbee's station still runs, away, but it began before this page loaded. No calm line
+    says the wall goes dark over a wall that is lit again; the station keeps its own line."""
+    return _part3_scene(fx, "reboot-wallbee", here_s=50, doing=WALL_AWAY)
+
+
+def scenario_bandwallback(fx):
+    """The wall that came back, ON THE WALL: wallbee answered from its new boot and forgebee's
+    turn runs. No calm line — the walk is drawn as at any other station."""
+    return _part3_scene(fx, "reboot-forgebee", here_s=40, doing="safe stop and reboot")
+
+
+def scenario_bandwallrefused(fx):
+    """wallbee's reboot refused, ON THE WALL: its lane said no, nothing went out and the run
+    ended `not live` twenty seconds ago. The band is the ended run, red at wallbee, and no calm
+    line speaks for a reboot that is not coming."""
+    yesterday = _press_run(26 * 3600, "prepared")
+    staged_at = _iso(_now() - 14 * 3600)
+    walk, total = _part3("reboot-wallbee", 3, how="bad", ended_ago=20, failed="reboot refused")
+    run = _later_run(20 + total, "not live", took_s=total, prepared=yesterday["ended"],
+                     staged=staged_at)
+    status = _later(run, walk.acts, detail="wallbee: its lane refused the reboot, exit 1 — "
+                                           "nothing went out, and the run ends here")
+    stands = {"live": _live_before(), "main": "closed",
+              "staged": {"run": yesterday["id"], "at": staged_at}}
+    return _press_tile(fx, press_entry(yesterday, prepared=yesterday, later={3: status},
+                                       stands=stands))
+
+
+def _gatus_gone(fx):
+    """The watch-tower gone after the page's first read of it: from the second read on the
+    estate's route answers 502, as msa2's nginx does while Gatus's box reboots (check.py waits
+    past the estate's 60 s poll, WAIT_MS). The host and network feeds go on being collected —
+    each stamp moves on by its poll at every read — unless the scene has made msa2's word
+    stale on purpose (`dark`)."""
+    fx["_estate_gone_after"] = 1
+    if "_dark_after" not in fx:
+        fx["_ticks"] = {"host": [_now(), 5], "omada": [_now(), 30]}
+    return fx
+
+
+def scenario_bandwatch(fx):
+    """wallbee rebooting, Gatus away with it, on a workstation: the spine is stale and its
+    caption says it is the press's doing, in the station's own words, without the alarm."""
+    return _gatus_gone(_part3_scene(fx, "reboot-wallbee", here_s=30, doing=WALL_AWAY))
+
+
+def scenario_bandwatchover(fx):
+    """The same with wallbee's station eleven minutes old: past the blind window's bound the
+    caption is the alarm again, with the number attached."""
+    return _gatus_gone(_part3_scene(fx, "reboot-wallbee", here_s=660, doing=WALL_AWAY))
+
+
+def scenario_bandwatchturns(fx):
+    """The same, with the bound passing between two reads of the estate: Gatus fails the read a
+    minute in, while wallbee's station is still inside the bound, and the bound passes seconds
+    later — the caption turns to the alarm on the host feed's beat, not at the estate's next poll
+    a minute on (check.py measures it at 75 s, WAIT_MS)."""
+    return _gatus_gone(_part3_scene(fx, "reboot-wallbee", here_s=530, doing=WALL_AWAY))
+
+
+def scenario_bandwatchnone(fx):
+    """Gatus away at a station that does not take it — forgebee's turn: a fault, said as one."""
+    return _gatus_gone(_part3_scene(fx, "reboot-forgebee", here_s=40, doing="safe stop and reboot"))
+
+
+def scenario_bandwatchquiet(fx):
+    """wallbee's station running when msa2's word stopped: an entry that old vouches for no
+    station, so an unreadable Gatus is the alarm."""
+    return _gatus_gone(_part3_scene(fx, "reboot-wallbee", here_s=30, doing=WALL_AWAY, dark=40))
+
+
 def _held_at_kopia(part1=None, part1_walk=None):
     """The press held: kopia fell back in part 3, forty-two minutes ago. `part1` is part 1's
     own newest run beside it, with its walk, when a scene has one in flight."""
@@ -3284,6 +3391,14 @@ BAND = {"bandpart1": scenario_bandpart1, "banddone1": scenario_banddone1,
         # The same scene on eleven minutes of virtual time (check.py, WAIT_MS).
         "bandoverdue": scenario_bandblind,
         "bandquiet": scenario_bandquiet, "bandquietover": scenario_bandquiet,
+        # wallbee's turn: the wall's own screen (on the wall, and the same on a workstation)
+        # and the watch-tower away with it.
+        "bandwall": scenario_bandwall, "bandwalldesk": scenario_bandwall,
+        "bandwallback": scenario_bandwallback, "bandwallrefused": scenario_bandwallrefused,
+        "bandwallreturned": scenario_bandwallreturned,
+        "bandwatch": scenario_bandwatch, "bandwatchover": scenario_bandwatchover,
+        "bandwatchturns": scenario_bandwatchturns,
+        "bandwatchnone": scenario_bandwatchnone, "bandwatchquiet": scenario_bandwatchquiet,
         "bandheld": scenario_bandheld, "bandheldrun": scenario_bandheldrun,
         "bandcrashed": scenario_bandcrashed, "banddied": scenario_banddied,
         "banddone3": scenario_banddone3, "banddone3over": scenario_banddone3over,
@@ -3342,7 +3457,8 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
 
 
 def build_handler(fixtures: dict, csp: str):
-    hits = {"host": 0, "agenda": 0, "board": 0}
+    hits = {"host": 0, "agenda": 0, "board": 0, "estate": 0}
+    ticks = {}    # how many times each ticking feed has been read (`_ticks`)
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -3365,6 +3481,14 @@ def build_handler(fixtures: dict, csp: str):
                 if hits["host"] > fixtures["_dark_after"]:
                     self.send_error(502)
                     return
+            # The watch-tower gone ([[press-boxes-after-msa2]]): after N reads of the estate its
+            # route answers 502, as msa2's nginx does while Gatus's box reboots; the host feed
+            # goes on.
+            if route == "estate" and "_estate_gone_after" in fixtures:
+                hits["estate"] += 1
+                if hits["estate"] > fixtures["_estate_gone_after"]:
+                    self.send_error(502)
+                    return
             if (self.path.startswith("/api/") and route in fixtures
                     and not route.startswith("_")):
                 payload = fixtures[route]
@@ -3376,6 +3500,13 @@ def build_handler(fixtures: dict, csp: str):
                     hits["host"] += 1
                     if hits["host"] > fixtures.get("_flip_after", 2):
                         payload = fixtures["_host2"]
+                # A feed that keeps being collected: its payload's stamp moves on by the page's
+                # poll of it at every read, so a scene that waits a minute of the browser's
+                # virtual time still hears a fresh word.
+                if route in fixtures.get("_ticks", {}) and isinstance(payload, dict):
+                    start, every = fixtures["_ticks"][route]
+                    ticks[route] = ticks.get(route, -1) + 1
+                    payload = dict(payload, collected_at=_iso(start + every * ticks[route]))
                 # The agenda and board feeds as a sequence: fetch N answers with the Nth
                 # snapshot, and the last one from then on (scenario_agenda and
                 # scenario_boardfollow say why).

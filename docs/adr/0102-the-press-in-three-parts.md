@@ -3075,3 +3075,68 @@ Other than he was told, each said to him in the session:
 - **The drill left the kopia client disconnected** after its failed connect, and the wrapper
   connected it again at the next call, as it does whenever its status fails. The failed unit
   paged once through `hosts_forgebee`, whose alerts fire at its first failure.
+
+## Amendment (2026-11-25): part 3 reboots nixci, wallbee and forgebee after msa2 and opens `main` — the part whole ([[pi-consolidation]] #59)
+
+Shown #59 with seven calls and a recommendation each, Daniel answered *"D0 59 alone"*, *"D1 - D6
+all as recommended."*, *"proof window is whenever."*, then *"go"*. Decision 5's order stands: after
+msa2 and the estate's green, nixci, then wallbee, then forgebee — his hand order of 2026-11-20 and
+2026-11-21 — and then `main` opens. This builds those last four stations, and with them the part.
+
+- **#59 alone, in two landings** (D0): the change with its documents, then the records with the
+  proof.
+- **Every box after msa2 gets the same 20 minutes from the send** (D1, A). Its lane says nothing of
+  what the box's own reboot unit does — nixci's lets a CI job finish first, up to 130 minutes;
+  forgebee's waits up to 45 for a tick or the nightly snapshot — so a box still on its old boot at
+  the bound is `never went down` and holds the press, whether its unit still waits or failed. The
+  lane saying what that unit is doing is a task of its own before the first real run
+  ([[press-reads-reboot-unit]]). Put beside it: each box given its own unit's bound before the 20
+  minutes start — no false hold, and a real failure read that late; and the lane's line in #59.
+- **The wall says it goes dark before wallbee's reboot takes it** (D2, B). The box the roster marks
+  `wall` waits a beat before its send, thirty seconds, so that the page on the wall draws a calm line
+  before the reboot takes the page; on the other screens a Gatus that cannot be reached reads as
+  expected while the box the roster marks `watch` reboots, bounded as the blind window is. Put beside
+  it: words under the station alone, the wall going dark unannounced; and a line of wallbee's own on
+  its boot screen.
+- **`main` that does not open holds the press at `open`, and the lift there reads the boxes** (D3,
+  A). Every box was back as it was to: lifted, the hold is treated as an update staged with no hold —
+  the boxes read, the update marked live, `main` opened — so part 3 is not offered the same update
+  again. Put beside it: a hold as any other, the lift leaving the stage and the wall offering a second
+  whole outage for an update every box runs; and no hold, `not live` with `main` closed.
+- **A run with nothing staged ends `live`** (D4, A): the part made what it makes; its record says it
+  carried nothing, and the press's entry keeps the date the estate last took an update. Put beside
+  it: `not live`, red on the band.
+- **The words** (D5): under a box ahead, `ci away`, `this wall, gatus`, `the forge` — the stills'
+  of 2026-11-15; the last station `main opening`, then `main open — live` or `main stood open —
+  nothing staged`, or `main not opened: <repo> — <why>`, and the page `press held at open`.
+- **The proof is one whole run by hand, nothing staged** (D6, A), to `live`; the new endings are
+  fired in the suites, each red first on purpose. Put beside it: a second whole run with forgebee's
+  snapshot failed on purpose, held there at its 20 minutes and lifted.
+
+Said to him beside the calls and not asked, so the agent's: nothing needs his key, a sops edit or a
+NetBird change, and no box repo changes; a box after msa2 is judged as nas and kopia are — a new
+boot id, the system it was to boot, its pool — and the forge's return is read by `open` needing its
+GitLab, which the lift's own wait covers; every box after msa2 joins the ask of every box before
+anything stops; part 3 starts nothing after msa2's boot; and once built whole the wall's third row
+takes a tap on an update every box has staged, which nothing stages until a hand moves the roster's
+`through` to `stage`.
+
+What the build settled, beside the calls:
+
+- **`open` is the lift's own work** (`open_doors` in `stage.py`), run under the lock part 3's run
+  holds: one way to open `main`, which names who marked an update live — `the lift, by hand`, or
+  `part 3, run <id>`.
+- **The roster names the wall's box and the watch-tower's** (`press-roster/v11`): `away`, `wall`,
+  `watch` on a box, at most one box each and never msa2, refused otherwise where msa2's system is
+  built. The walk carries the two flags on the box's station, and the page reads them there.
+- **A line under a station holds 25 characters on the wall's panel** (measured by the hub's check),
+  so the beat's word under wallbee is `goes dark in a moment`, and the page's calm line carries the
+  sentence: `the wallbee reboot — this wall goes dark and comes back by itself in about a minute`. The
+  page draws that line only where it was up before the station began, so a kiosk back before the
+  press has read wallbee back keeps the station's own line. A box after msa2 says `reboot sent` once
+  its word is out: what it does on its way down is its own.
+- **With an update staged, what each box is held to is read before anything stops and kept in the
+  run's record** (`want`), for the boxes the carry-on reboots after msa2's boot; a record that holds
+  one to no system is not guessed at, the box not rebooted.
+- **The carried-on run's bound grows** by a turn for each box after msa2, the beat and the lift's
+  wait: 10630 s.

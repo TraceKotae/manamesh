@@ -205,12 +205,21 @@
   # first (Daniel, 2026-11-18: its `main` moves most, and a merge its GitLab refuses there is
   # refused while nothing is merged anywhere).
   # `attr` defaults to nixosConfigurations.<name>.config.system.build.toplevel.
+  #
+  # FOR THE WALL (press/walk.py, THE BOXES; [[press-boxes-after-msa2]]): `away`, what a box's
+  # reboot takes away, in the band's few words under its station while it is still ahead — the
+  # stills' words of 2026-11-15, taken by Daniel on 2026-11-25 (D5 of [[pi-consolidation]] #59);
+  # `wall`, the box the wall's kiosk runs on, and `watch`, the box Gatus runs on — at most one
+  # each, never msa2. Part 3 waits a beat before it reboots the wall's box, so that the page on
+  # the wall says it goes dark before it does (D2 of #59; ../press.nix, `wallBeatS`), and the
+  # page reads a Gatus it cannot reach as expected while the watch-tower's box reboots. A box
+  # that moves the wall or Gatus moves these two words with it.
   boxes = [
     { name = "nas"; repo = "manamesh"; }
     { name = "kopia"; repo = "manamesh"; }
     { name = "msa2"; repo = "manamesh"; }
-    { name = "nixci"; repo = "nixci"; }
-    { name = "wallbee"; repo = "wallbee"; }
-    { name = "forgebee"; repo = "forgebee"; }
+    { name = "nixci"; repo = "nixci"; away = "ci away"; }
+    { name = "wallbee"; repo = "wallbee"; away = "this wall, gatus"; wall = true; watch = true; }
+    { name = "forgebee"; repo = "forgebee"; away = "the forge"; }
   ];
 }

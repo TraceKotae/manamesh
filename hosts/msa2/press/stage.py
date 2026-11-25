@@ -215,7 +215,11 @@ decides what it does (Daniel, 2026-11-20 and 2026-11-21):
       merge or a stage: after a hold the repos that merged stay merged and the boxes that
       staged stay staged, and the record of the run that stopped says which. A hold of
       part 3's (live.py, WHERE A RUN HOLDS) is lifted alike: the stage stays, and part 3
-      then walks again on the same update, from its start (Daniel, 2026-11-22, D3 of #52).
+      then walks again on the same update, from its start (Daniel, 2026-11-22, D3 of #52) —
+      but for part 3's hold at its last station, `open`, where every box had booted the
+      update and `main` did not open: that one is lifted as an update staged with no hold,
+      below, the boxes read first and the update marked live (Daniel, 2026-11-25, D3 of
+      #59; `reads_the_boxes`).
     * An update staged, and no hold: it reads the six boxes FIRST. When each has booted
       what it staged (boxes.py, `boot`), it marks the update live — `live` in the entry,
       `staged` gone — and opens `main`. Otherwise it names the boxes and opens nothing.
@@ -224,6 +228,9 @@ decides what it does (Daniel, 2026-11-20 and 2026-11-21):
       took an update go on counting. A box that was not rebooted still boots the update at
       its next reboot.
     * Neither: every `main` that stands closed is opened, and one that is open is left.
+The lift's work is `open_doors`, and part 3's last station, `open`, runs it under the lock
+that part's run holds (live.py, MAIN OPENS): one way to open `main`, by hand or by the press,
+which names who marked an update live — `the lift, by hand`, or `part 3, run <id>`.
 
 WHAT EVERY BOX SAYS. `--boxes` asks all six through the lane and prints one line each,
 held to an update where the press's entry leads to one: the update that is staged; the
@@ -2112,87 +2119,127 @@ def lift(roster, state, anyway=False):
     try:
         os.ftruncate(lock_fd, 0)
         os.pwrite(lock_fd, ("part %d, the lift, pid %d\n" % (PART, os.getpid())).encode(), 0)
-        try:
-            was = feed.read_stands(feed.stands_path(state))
-        except feed.Unread as e:
-            say("not lifted: %s — nothing was opened" % clip(e, 200))
-            return 1
-        hold, staged = was.get("hold"), was.get("staged")
-        # An update is staged and nothing holds: the boxes are read before anything opens.
-        reads_boxes = hold is None and staged is not None
-        live, not_booted = None, []
-        if reads_boxes:
-            update = staged.get("run") or "an update it does not name"
-            try:
-                rows = booted_boxes(roster, record_of(state, staged.get("by")),
-                                    roster["stage"]["ask_s"])
-            except prepare.Unread as e:
-                if not anyway:
-                    say("not lifted: the update of run %s is staged, and what each box was to "
-                        "boot was not read — %s; nothing was opened. To open main without that "
-                        "read: %s --anyway" % (update, clip(e, 200), roster["merge"]["lift"]))
-                    return 1
-                rows = None
-                say("the update of run %s is staged, and what each box was to boot was not "
-                    "read — %s; main is opened all the same, and nothing is marked live"
-                    % (update, clip(e, 200)))
-            if rows is not None:
-                for name, how, words in rows:
-                    say("%s: %s — %s" % (name, how, words))
-                not_booted = [name for name, how, _ in rows if how != boxes.BOOTED]
-                if not_booted and not anyway:
-                    say("not lifted: the update of run %s is staged and has not booted on %s — "
-                        "nothing was opened, and main stays closed. Reboot them "
-                        "(docs/runbook-reboot-round.md) and lift again, or open main all the "
-                        "same: %s --anyway" % (update, ", ".join(not_booted), roster["merge"]["lift"]))
-                    return 1
-                if not not_booted:
-                    live = {"at": iso(now()), "run": staged.get("run"), "by": "the lift, by hand"}
-        conf, names = roster["merge"], order(roster)
-        until, said, left = time.monotonic() + conf["away_s"], set(), []
-        for name in names:
-            repo = roster["repos"][name]
-            try:
-                words = set_door(name, repo, "open", until, roster["gates"]["poll_s"], said)
-                say("%s: %s is open on its GitLab — %s" % (name, repo["branch"], words))
-            except (Waited, Odd, gitlab.Refused) as e:
-                words = refusal(e) if isinstance(e, gitlab.Refused) else str(e)
-                left.append(name)
-                say("%s: %s was not opened on its GitLab — %s" % (name, repo["branch"], clip(words, 300)))
-        if left:
-            say("not lifted: main is not open in %s — the press's entry is left as it was, and "
-                "the hold with it" % ", ".join(left))
-            return 1
-        changes = {"main": "open", "hold": None}
-        if reads_boxes:
-            changes["staged"] = None
-            if live is not None:
-                changes["live"] = live
-        try:
-            feed.write_stands(state, **changes)
-        except (OSError, ValueError, feed.Unread) as e:
-            say("not lifted: main is open on each repo's GitLab, and the press's entry was not "
-                "written: %s" % clip(e, 200))
-            return 1
-        if reads_boxes and live is not None:
-            more = (", and the update of run %s is live: every box booted what it staged"
-                    % (staged.get("run") or "?"))
-        elif reads_boxes:
-            more = (", and the update of run %s is no longer staged in the entry — it was NOT "
-                    "marked live%s; a box that was not rebooted still boots it at its next "
-                    "reboot" % (staged.get("run") or "?",
-                                ": not booted on %s" % ", ".join(not_booted) if not_booted else ""))
-        elif isinstance(hold, dict):
-            more = (", and the hold at %s is gone — what a box staged stays staged, and `%s` "
-                    "says what each holds" % (hold.get("box") or "the press",
-                                              roster["stage"]["boxes"]))
-        else:
-            more = ""
-        say("lifted: main is open in %s and in the press's entry%s — a merge the press made "
-            "stays merged" % (", ".join(names), more))
-        return 0
+        return 0 if open_doors(roster, state, anyway=anyway)["ok"] else 1
     finally:
         tell_feed(state, "ended")
+
+
+# Who marked an update live, as the press's entry names it: the hand's lift, or part 3's own
+# last station (live.py, MAIN OPENS), which names its run.
+LIFTED_BY = "the lift, by hand"
+
+
+def reads_the_boxes(hold, staged):
+    """Whether opening `main` reads every box first: with an update staged and no hold — or a
+    hold part 3 left at its last station, `open`, where every box had booted the update and
+    `main` did not open (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #59: lifted, it marks
+    the update live as a lift with no hold does, and part 3 is not offered it again)."""
+    if staged is None:
+        return False
+    if hold is None:
+        return True
+    run = hold.get("run") if isinstance(hold, dict) else None
+    return (isinstance(hold, dict) and hold.get("box") == feed.HOLD_AT_OPEN
+            and isinstance(run, dict) and run.get("part") == 3)
+
+
+def open_doors(roster, state, anyway=False, by=LIFTED_BY, tell=None):
+    """THE LIFT's work (the header), under the press's one lock, which the caller holds: the
+    hand's lift, and part 3's last station, `open` (live.py, MAIN OPENS) — one way to open
+    `main`. `by` is who marks an update live; `tell` says each line, `say` where none is given.
+    Returns {ok, why, staged, boxes, repos, left, live}: `ok` when `main` is open everywhere and
+    the entry says so — `why` the sentence where it is not, the entry then as it was; `boxes`,
+    each box as it was read — [name, booted | not booted | unread, words] — or None where none
+    was; `repos`, each repo opened, with how its `main` stands; `left`, each that was not, and
+    why; `live`, the update this marked live, or None."""
+    tell = tell or say
+    out = {"ok": False, "why": None, "staged": None, "boxes": None, "repos": {}, "left": {},
+           "live": None}
+
+    def refused(why):
+        out["why"] = why
+        tell("not lifted: %s" % why)
+        return out
+
+    try:
+        was = feed.read_stands(feed.stands_path(state))
+    except feed.Unread as e:
+        return refused("%s — nothing was opened" % clip(e, 200))
+    hold, staged = was.get("hold"), was.get("staged")
+    out["staged"] = staged
+    # An update is staged and nothing holds — or part 3 held at its own last station: the boxes
+    # are read before anything opens.
+    reads_boxes = reads_the_boxes(hold, staged)
+    live, not_booted = None, []
+    if reads_boxes:
+        update = staged.get("run") or "an update it does not name"
+        try:
+            rows = booted_boxes(roster, record_of(state, staged.get("by")),
+                                roster["stage"]["ask_s"])
+        except prepare.Unread as e:
+            if not anyway:
+                return refused("the update of run %s is staged, and what each box was to boot was "
+                               "not read — %s; nothing was opened. To open main without that read: "
+                               "%s --anyway" % (update, clip(e, 200), roster["merge"]["lift"]))
+            rows = None
+            tell("the update of run %s is staged, and what each box was to boot was not read — %s; "
+                 "main is opened all the same, and nothing is marked live" % (update, clip(e, 200)))
+        if rows is not None:
+            out["boxes"] = [list(row) for row in rows]
+            for name, how, words in rows:
+                tell("%s: %s — %s" % (name, how, words))
+            not_booted = [name for name, how, _ in rows if how != boxes.BOOTED]
+            if not_booted and not anyway:
+                return refused("the update of run %s is staged and has not booted on %s — nothing "
+                               "was opened, and main stays closed. Reboot them "
+                               "(docs/runbook-reboot-round.md) and lift again, or open main all the "
+                               "same: %s --anyway" % (update, ", ".join(not_booted),
+                                                       roster["merge"]["lift"]))
+            if not not_booted:
+                live = {"at": iso(now()), "run": staged.get("run"), "by": by}
+    conf, names = roster["merge"], order(roster)
+    until, said = time.monotonic() + conf["away_s"], set()
+    for name in names:
+        repo = roster["repos"][name]
+        try:
+            words = set_door(name, repo, "open", until, roster["gates"]["poll_s"], said)
+            out["repos"][name] = words
+            tell("%s: %s is open on its GitLab — %s" % (name, repo["branch"], words))
+        except (Waited, Odd, gitlab.Refused) as e:
+            words = refusal(e) if isinstance(e, gitlab.Refused) else str(e)
+            out["left"][name] = clip(words, 300)
+            tell("%s: %s was not opened on its GitLab — %s" % (name, repo["branch"], clip(words, 300)))
+    if out["left"]:
+        return refused("main is not open in %s — the press's entry is left as it was, and the hold "
+                       "with it" % ", ".join(out["left"]))
+    changes = {"main": "open", "hold": None}
+    if reads_boxes:
+        changes["staged"] = None
+        if live is not None:
+            changes["live"] = live
+    try:
+        feed.write_stands(state, **changes)
+    except (OSError, ValueError, feed.Unread) as e:
+        return refused("main is open on each repo's GitLab, and the press's entry was not written: "
+                       "%s" % clip(e, 200))
+    if reads_boxes and live is not None:
+        more = (", and the update of run %s is live: every box booted what it staged"
+                % (staged.get("run") or "?"))
+    elif reads_boxes:
+        more = (", and the update of run %s is no longer staged in the entry — it was NOT "
+                "marked live%s; a box that was not rebooted still boots it at its next "
+                "reboot" % (staged.get("run") or "?",
+                            ": not booted on %s" % ", ".join(not_booted) if not_booted else ""))
+    elif isinstance(hold, dict):
+        more = (", and the hold at %s is gone — what a box staged stays staged, and `%s` "
+                "says what each holds" % (hold.get("box") or "the press",
+                                          roster["stage"]["boxes"]))
+    else:
+        more = ""
+    tell("lifted: main is open in %s and in the press's entry%s — a merge the press made stays "
+         "merged" % (", ".join(names), more))
+    out.update(ok=True, live=live)
+    return out
 
 
 # ---------------------------------------------------------------- what every box says

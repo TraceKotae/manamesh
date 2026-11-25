@@ -39,8 +39,11 @@ import feed  # noqa: E402
 import walk  # noqa: E402
 import test_prepare as part1  # noqa: E402 — its rig: a roster, a state folder, a PATH
 import test_estate  # noqa: E402 — its stand-in Gatus, served on the loopback
+import test_stage as part2  # noqa: E402 — its stand-in GitLab, which `open` opens main on
+import gitlab  # noqa: E402 — how the press's rule that closes a `main` is named
 
 LIVE = os.path.join(HERE, "live.py")
+STAGE = os.path.join(HERE, "stage.py")
 STOP_UNIT = "manamesh-stop-pods.service"
 KEEP_UP = ["container@hub.service", "container@ntfy.service"]
 # Up before the stop, both dialects — and an on-demand pod that is down before it, and stays so.
@@ -82,6 +85,19 @@ B_STAGED = said("own-1", booted=SYS_B_BOOTED, profile=SYS_B_NEXT, pool="none",
                 staged=UPDATE_COMMIT, staged_top=SYS_B_NEXT)
 B_UNREAD = (r"^the reboots: b: it was not read before its reboot, asked 8 times: .+ — it was not "
             r"rebooted$")
+# Box c, the one the rig's roster has after the press's own: the box the wall's kiosk and Gatus
+# run on (`wall`, `watch`), rebooted once the estate is green, after its beat (live.py, THE
+# BOXES AFTER THE PRESS'S OWN, THE WALL'S OWN BOX). Its pool is none, as wallbee's lane prints it.
+SYS_C_BOOTED = "/nix/store/%s-nixos-system-c-booted" % ("g" * 32)
+SYS_C_NEXT = "/nix/store/%s-nixos-system-c-next" % ("h" * 32)
+C_BEFORE = said("c-1", booted=SYS_C_BOOTED, profile=SYS_C_NEXT, pool="none")
+C_AFTER = said("c-2", booted=SYS_C_NEXT, profile=SYS_C_NEXT, pool="none")
+C_STAGED = said("c-1", booted=SYS_C_BOOTED, profile=SYS_C_NEXT, pool="none",
+                staged=UPDATE_COMMIT, staged_top=SYS_C_NEXT)
+C_BOOTED = said("c-2", booted=SYS_C_NEXT, profile=SYS_C_NEXT, pool="none", applied=UPDATE_COMMIT)
+C_AWAY = "this wall, gatus"
+# The two repos' tokens that merge, as the stand-in GitLab knows them.
+TOKENS = {"group/" + name: "the-token-that-merges-in-%s" % name for name in ("one", "two")}
 OWN_UNIT = "manamesh-safe-reboot.service"
 LIVE_UNIT = "manamesh-press-live.service"
 # The roster's lift, and what a hold says of a box before the press's own that is not back.
@@ -353,6 +369,16 @@ sys.exit(0)
 '''
 
 
+_LIVE = {}
+
+
+def live_mod():
+    """live.py, loaded once, for its constants."""
+    if "mod" not in _LIVE:
+        _LIVE["mod"] = load_live()
+    return _LIVE["mod"]
+
+
 def load_live():
     spec = importlib.util.spec_from_file_location("press_live", LIVE)
     mod = importlib.util.module_from_spec(spec)
@@ -406,17 +432,38 @@ class Rig:
                         PRESS_BOXES="a b c", PRESS_OWN_BOX="b",
                         PRESS_OWN_REBOOT_UNIT=OWN_UNIT, PRESS_OWN_DOWN_S="3",
                         PRESS_GATUS=self.gatus.url, PRESS_GREEN_BOUND_S="2",
-                        PRESS_GREEN_POLL_S="0.05")
+                        PRESS_GREEN_POLL_S="0.05", PRESS_WALL_BEAT_S="0.05")
         self.set_units(self.as_before())
         self.jobs()
-        self.roster_file = self.part1.roster(boxes=self.part1.taking("a", "c"))
-        # Box a reboots and comes back on its next boot, its pool ONLINE, unless a test says so.
+        # The repos' GitLab, which `open` opens main on — each `main` open as the roster declares
+        # it, the press's covering rule nowhere — with each repo's token that merges.
+        for name in ("one", "two"):
+            with open(os.path.join(tmp, "merge-" + name), "w") as f:
+                f.write(TOKENS["group/" + name] + "\n")
+        self.gitlab = part2.FakeGitlab({"group/" + name: self.part1.url(name) for name in ("one", "two")},
+                                       TOKENS, self.part1.env,
+                                       {"group/" + name: part1.OPEN[name] for name in ("one", "two")})
+        self.roster_file = self.roster()
+        # Box a reboots and comes back on its next boot, its pool ONLINE, unless a test says so;
+        # and so does box c, after the press's own, once the estate is green.
         self.lane("a", before=BEFORE, after=[AFTER])
+        self.lane("c", before=C_BEFORE, after=[C_AFTER])
         # Box b, the press's own, answers the run's first ask of every box (live.py, EVERY BOX
         # FIRST) and is away from then on, unless a test walks its reboot (`own`): a run then
         # walks the stop, the snapshots and a's reboot, and ends at b, not rebooted.
         self.own_walked = False
         self.lane("b", before=[B_BEFORE, "!away\n"])
+
+    def roster(self, boxes=None, **change):
+        """The rig's roster as a file: part 1's, with box b the press's own, box c the wall's and
+        the watch-tower's, and the repos on the stand-in GitLab — or these boxes, or keys changed."""
+        if boxes is None:
+            boxes = self.part1.taking("a", "c")
+            boxes[2].update(away=C_AWAY, wall=True, watch=True)
+        repos = self.part1.default()["repos"]
+        for name, repo in repos.items():
+            repo.update(api=self.gitlab.url, merge_token_file=os.path.join(self.tmp, "merge-" + name))
+        return self.part1.roster(**dict({"boxes": boxes, "repos": repos}, **change))
 
     @staticmethod
     def as_before():
@@ -487,12 +534,16 @@ class Rig:
         if not self.own_walked:
             # Box b stands staged on the update at the run's first ask, then is away.
             self.lane("b", before=[B_STAGED, "!away\n"])
+        # Box c stands staged on it until its reboot, and has booted it after.
+        self.lane("c", before=C_STAGED, after=[C_BOOTED])
         folder = os.path.join(self.state, "runs-2", STAGED["by"])
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "record.json"), "w") as f:
-            json.dump({"id": STAGED["by"], "repos": {"one": {"commit": UPDATE_COMMIT}},
+            json.dump({"id": STAGED["by"], "repos": {"one": {"commit": UPDATE_COMMIT},
+                                                     "two": {"commit": UPDATE_COMMIT}},
                        "boxes": {"a": {"repo": "one", "system": system},
-                                 "b": {"repo": "one", "system": SYS_B_NEXT}}}, f)
+                                 "b": {"repo": "one", "system": SYS_B_NEXT},
+                                 "c": {"repo": "two", "system": SYS_C_NEXT}}}, f)
 
     def jobs(self, **plans):
         """What each backup job does: ntfy's, as on msa2, stops and starts the pager it keeps up."""
@@ -642,6 +693,7 @@ class Suite(unittest.TestCase):
         self.rig = Rig(self.tmp)
         self.addCleanup(self.rig.stop_the_stop)
         self.addCleanup(self.rig.gatus.close)
+        self.addCleanup(self.rig.gitlab.close)
 
     def fresh_rig(self):
         tmp = tempfile.mkdtemp(prefix="press-live-")
@@ -649,6 +701,7 @@ class Suite(unittest.TestCase):
         rig = Rig(tmp)
         self.addCleanup(rig.stop_the_stop)
         self.addCleanup(rig.gatus.close)
+        self.addCleanup(rig.gitlab.close)
         return rig
 
     # -- a run ---------------------------------------------------------------------------
@@ -660,7 +713,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = self.rig.record()
         self.assertEqual((rec["schema"], rec["outcome"], rec["update"], rec["built"], rec["parked"]),
-                         ("press-live/v1", "not live", None, "green", None))
+                         ("press-live/v1", "not live", None, "open", None))
         self.assertEqual(len(rec["why"]), 1)
         self.assertRegex(rec["why"][0], B_UNREAD)
         self.assertIsNotNone(rec["ended"])
@@ -678,9 +731,10 @@ class Suite(unittest.TestCase):
         self.assertFalse(self.rig.own_sent())
         self.assertIsNone(self.rig.carry())
         # Box a, the one before the press's own: asked, sent its reboot, read back from its next
-        # boot — and box c, after the press's own, never asked.
-        self.assertEqual(self.rig.lane_log()[:5], ["a", "b", "a", "reboot a", "a.after"])
-        self.assertFalse(any("c" in line.split() for line in self.rig.lane_log()), self.rig.lane_log())
+        # boot — and box c, after the press's own, asked with every box before anything stopped,
+        # and never sent its reboot.
+        self.assertEqual(self.rig.lane_log()[:6], ["a", "b", "c", "a", "reboot a", "a.after"])
+        self.assertEqual([line for line in self.rig.lane_log() if "c" in line.split()], ["c"])
         boot = rec["reboots"]["a"]
         self.assertEqual((boot["ok"], boot["reason"], boot["exit"], boot["taken"], boot["want"]),
                          (True, None, 0, True, SYS_NEXT))
@@ -764,10 +818,11 @@ class Suite(unittest.TestCase):
                          {"prepared": None, "staged": STAGED["at"], "live": None})
         # Box a held to the system part 2 read it staged, and back on it.
         self.assertEqual((rec["reboots"]["a"]["ok"], rec["reboots"]["a"]["want"]), (True, SYS_NEXT))
-        # The wall's row: the part's own check passes, and the part is not built whole.
-        self.assertEqual(feed.compose(self.rig.state)["parts"][2]["why"],
-                         feed.LIVE_PARTIAL % feed.built_words(feed.LIVE_BUILT))
-        # main stays as part 2 left it: part 3 opens it once it is built as far as `open`.
+        # The wall's row: the part's own check passes, the part is built whole, and the update is
+        # still staged — a run that ended before any of its boxes after msa2 offers it again.
+        row = feed.compose(self.rig.state)["parts"][2]
+        self.assertEqual((row["live"], row["why"]), (True, None))
+        # main stays as part 2 left it: part 3 opens it at its last station, not reached here.
         self.assertEqual(feed.read_stands(feed.stands_path(self.rig.state))["main"], "closed")
 
     def test_a_start_is_refused_in_the_checks_words_and_writes_nothing(self):
@@ -1155,9 +1210,10 @@ class Suite(unittest.TestCase):
         self.assertTrue(rec["why"][0].endswith("; nothing was stopped"), rec["why"])
         self.assertIn("nothing was stopped, and nothing is started again", rec["detail"])
         self.assertNotIn("lift --anyway", rec["detail"])
-        self.assertEqual(self.rig.lane_log(), ["a"] * 8 + ["b"])
-        self.assertEqual((rec["ready"]["a"]["ok"], rec["ready"]["a"]["said"], rec["ready"]["b"]["ok"]),
-                         (False, None, True))
+        # Every box the run reboots, in the roster's order — box c, after the press's own, too.
+        self.assertEqual(self.rig.lane_log(), ["a"] * 8 + ["b", "c"])
+        self.assertEqual((rec["ready"]["a"]["ok"], rec["ready"]["a"]["said"], rec["ready"]["b"]["ok"],
+                          rec["ready"]["c"]["ok"]), (False, None, True, True))
         self.assertEqual(rec["ready"]["b"]["said"]["boot_id"], "own-1")
         acts = self.rig.walk()
         self.assertEqual((acts["stop"]["st"], acts["stop"]["failed"]), ("bad", "a: unread"))
@@ -1213,7 +1269,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = self.ended_at_a("unread — not rebooted", "it was not read before its reboot, asked 8 "
                               "times: its lane ended 255", sent=False)
-        self.assertEqual(self.rig.lane_log(), ["a", "b"] + ["a"] * 8)
+        self.assertEqual(self.rig.lane_log(), ["a", "b", "c"] + ["a"] * 8)
         self.assertEqual((rec["reboots"]["a"]["asked"], rec["reboots"]["a"]["before"]), (None, None))
         # Nothing was sent, so its stop step waits for nothing and starts the services again.
         p = self.rig.back()
@@ -1268,11 +1324,11 @@ class Suite(unittest.TestCase):
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 rec = self.ended_at_a("reboot refused", "its lane refused the reboot, " + said_, rig=rig)
                 self.assertEqual((rec["reboots"]["a"]["taken"], rig.rebooted()), (False, False))
-                self.assertEqual(rig.lane_log(), ["a", "b", "a", "reboot a"])
+                self.assertEqual(rig.lane_log(), ["a", "b", "c", "a", "reboot a"])
                 # A refused reboot took nothing down: the stop step asks no box, and starts.
                 p = rig.back()
                 self.assertEqual((p.returncode, rig.starts()), (0, [["start", "--"] + UP]), p.stdout)
-                self.assertEqual(rig.lane_log(), ["a", "b", "a", "reboot a"])
+                self.assertEqual(rig.lane_log(), ["a", "b", "c", "a", "reboot a"])
 
     def test_a_reboot_whose_send_drops_is_read_back_by_the_boxs_boot(self):
         self.rig.lane("a", before=BEFORE, after=["!away\n", "!away\n", AFTER], reboot="!dropped\n")
@@ -1282,7 +1338,7 @@ class Suite(unittest.TestCase):
         self.assertEqual((boot["ok"], boot["exit"], boot["taken"]), (True, 255, None))
         self.assertIsNotNone(boot["away"])
         self.assertEqual(self.rig.walk()["reboot-a"]["st"], "done")
-        self.assertEqual([line for line in self.rig.lane_log() if line != "b"],
+        self.assertEqual([line for line in self.rig.lane_log() if line not in ("b", "c")],
                          ["a", "a", "reboot a", "a.after", "a.after", "a.after"])
 
     def test_a_box_that_never_goes_down_is_named_at_the_bound_and_is_up_for_the_services(self):
@@ -1521,7 +1577,7 @@ class Suite(unittest.TestCase):
         """Every start of a service the stop stopped: the stop step's `start -- …`."""
         return [call for call in (rig or self.rig).starts() if call[1:2] == ["--"]]
 
-    def test_a_whole_run_reboots_the_presss_own_box_and_carries_on_after_its_boot_to_green(self):
+    def test_a_whole_run_reboots_every_box_in_order_and_ends_live_with_main_open(self):
         rig = self.rig
         rec, said_ = self.parked()
         # On its way down: the run is in flight still, waiting to be carried on.
@@ -1566,12 +1622,13 @@ class Suite(unittest.TestCase):
                       p.stdout)
         self.assertEqual([call for call in rig.starts() if call[:2] == ["start", "--no-block"]][-1],
                          ["start", "--no-block", "--", LIVE_UNIT])
-        # The unit carries the same run on: b back on the system it was to boot, the estate green.
+        # The unit carries the same run on: b back on the system it was to boot, the estate green,
+        # then box c, after the press's own — its beat first, as the wall's box — and `main`.
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(rig.runs(), [rec["id"]])
         rec = rig.record()
-        self.assertEqual((rec["outcome"], rec["why"], rec["parked"]), ("not live", [GREEN_HERE], None))
+        self.assertEqual((rec["outcome"], rec["why"], rec["parked"]), ("live", [], None))
         self.assertEqual((rec["carried"]["boot_id"], rec["carried"]["since"]), ("own-2", carry["since"]))
         boot = rec["reboots"]["b"]
         self.assertEqual((boot["ok"], boot["reason"], boot["after"]),
@@ -1580,16 +1637,43 @@ class Suite(unittest.TestCase):
         self.assertEqual((green["ok"], green["verdict"], green["asks"], green["excused"], green["bound_s"]),
                          (True, "green", 1, ["reboot_c"], 2))
         acts = rig.walk()
-        self.assertEqual((acts["reboot-b"]["st"], acts["green"]["st"]), ("done", "done"))
+        self.assertEqual([acts[sid]["st"] for sid in ("reboot-b", "green", "reboot-c", "open")],
+                         ["done"] * 4)
         self.assertRegex(acts["reboot-b"]["did"], r"^back in \d+ s$")
         self.assertRegex(acts["green"]["did"], r"^green in \d+ s$")
-        self.assertTrue(all(acts[sid]["st"] == "wait" for sid in ("reboot-c", "open")), acts)
+        self.assertRegex(acts["reboot-c"]["did"], r"^back in \d+ s$")
+        self.assertEqual((acts["reboot-c"]["wall"], acts["reboot-c"]["watch"], acts["reboot-c"]["will"]),
+                         (True, True, C_AWAY))
+        self.assertEqual(acts["open"]["did"], "main stood open — nothing staged")
+        # Box c: asked with every box before anything stopped, then again at its station, its
+        # beat waited, its reboot sent, read back from its next boot on the system it was to boot.
+        c = rec["reboots"]["c"]
+        self.assertEqual((c["ok"], c["reason"], c["taken"], c["want"], c["beat_s"]),
+                         (True, None, True, SYS_C_NEXT, 0.05))
+        self.assertEqual(c["after"], {"boot_id": "c-2", "booted": SYS_C_NEXT, "pool": "none"})
+        log = rig.lane_log()
+        self.assertEqual(log[log.index("reboot c") - 1:log.index("reboot c") + 2], ["c", "reboot c", "c.after"])
+        self.assertLess(log.index("reboot a"), log.index("reboot c"))
+        # `main`, with nothing staged: found open as the roster declares it on both repos, and
+        # nothing changed there or in the press's entry — nothing is marked live.
+        opened = rec["open"]
+        self.assertEqual((opened["ok"], opened["staged"], opened["live"], opened["boxes"], opened["left"]),
+                         (True, False, None, None, None))
+        self.assertEqual(sorted(opened["repos"]), ["one", "two"])
+        self.assertEqual(rig.gitlab.sent, [])
+        stands = feed.read_stands(feed.stands_path(rig.state))
+        self.assertEqual((stands.get("main"), stands.get("live"), stands.get("staged"), stands.get("hold")),
+                         ("open", None, None, None))
         self.assertRegex(rec["detail"], r" · carried on after its boot: b back in \d+ s; the estate green "
-                                        r"in \d+ s; part 3 is built as far as the estate turning green, "
-                                        r"and b's boot started its services$")
+                                        r"in \d+ s; the boxes after it: c back in \d+ s; main stood open — "
+                                        r"nothing was staged, and nothing is marked live$")
         self.assertIsNone(rig.carry())
         self.assertEqual(feed.held(rig.state), (False, ""))
-        self.assertEqual(rig.status()["walk"]["point"], "green")
+        self.assertEqual(rig.status()["walk"]["point"], "open")
+        # The wall: the run made its product, and the part's row offers nothing — nothing staged.
+        entry = feed.compose(rig.state)
+        self.assertEqual((entry["run"]["outcome"], entry["run"]["ok"]), ("live", True))
+        self.assertEqual(rig.status()["live"]["id"], rec["id"])
         # Its stop step starts nothing: b's boot started the services (D5 of #56).
         p = rig.back(SERVICE_RESULT="success", EXIT_CODE="exited", EXIT_STATUS="0")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -1598,7 +1682,200 @@ class Suite(unittest.TestCase):
         self.assertEqual(self.service_starts(), [])
         self.assertEqual(rig.record()["start_back"]["reason"],
                          "the press's own box rebooted, and its boot started the services")
-        self.assertEqual(rig.record()["outcome"], "not live")
+        self.assertEqual(rig.record()["outcome"], "live")
+
+    # -- the boxes after the press's own, and `main` (#59) --------------------------------
+
+    def staged_everywhere(self, rig):
+        """An update staged on every box, each box standing on it before its reboot and naming it
+        after, and `main` closed on both repos' GitLab as part 2's merge leaves it."""
+        rig.staged_update()
+        rig.lane("a", before=said("boot-1", staged=UPDATE_COMMIT, staged_top=SYS_NEXT),
+                 after=[said("boot-2", booted=SYS_NEXT, staged=UPDATE_COMMIT, staged_top=SYS_NEXT)])
+        rig.own(before=said("own-1", booted=SYS_B_BOOTED, profile=SYS_B_NEXT, pool="none",
+                            staged=UPDATE_COMMIT, staged_top=SYS_B_NEXT),
+                after=said("own-2", booted=SYS_B_NEXT, profile=SYS_B_NEXT, pool="none",
+                           staged=UPDATE_COMMIT, staged_top=SYS_B_NEXT))
+        for project in TOKENS:
+            rig.gitlab.rules[project] = [part2.FakeGitlab.rule(gitlab.cover_of("main"), 0, 0)]
+
+    def carried(self, rig, **env):
+        """A run parked at the press's own reboot, then carried on after its boot: (the carry-on's
+        process, its record)."""
+        self.parked(rig=rig)
+        rig.boot()
+        p = rig.start(env=env)
+        return p, rig.record()
+
+    def test_a_whole_run_with_an_update_staged_marks_it_live_and_opens_main(self):
+        rig = self.rig
+        self.staged_everywhere(rig)
+        p, rec = self.carried(rig)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual((rec["outcome"], rec["why"]), ("live", []))
+        # Every box held to what part 2 staged on it, read before anything stopped — box c's too,
+        # which the run carried on after msa2's boot rebooted.
+        self.assertEqual(rec["want"], {"a": [UPDATE_COMMIT, SYS_NEXT], "b": [UPDATE_COMMIT, SYS_B_NEXT],
+                                       "c": [UPDATE_COMMIT, SYS_C_NEXT]})
+        self.assertEqual((rec["reboots"]["c"]["ok"], rec["reboots"]["c"]["want"]), (True, SYS_C_NEXT))
+        # `main`: every box read as booted on the update, the update marked live by this run, and
+        # `main` opened on both repos as the roster declares it — the press's rule gone.
+        opened = rec["open"]
+        self.assertEqual((opened["ok"], opened["staged"], opened["left"]), (True, True, None))
+        self.assertEqual([(name, how) for name, how, _ in opened["boxes"]],
+                         [("a", "booted"), ("b", "booted"), ("c", "booted")])
+        self.assertEqual((opened["live"]["run"], opened["live"]["by"]),
+                         (STAGED["run"], "part 3, run %s" % rec["id"]))
+        for name in ("one", "two"):
+            self.assertEqual(rig.gitlab.stands("group/" + name),
+                             [{"name": "main", "push": [part1.OPEN[name]["push"]],
+                               "merge": [part1.OPEN[name]["merge"]]}])
+        stands = feed.read_stands(feed.stands_path(rig.state))
+        self.assertEqual((stands["main"], stands.get("staged"), stands.get("hold"), stands["live"]),
+                         ("open", None, None, opened["live"]))
+        self.assertEqual(rig.walk()["open"]["did"], "main open — live")
+        self.assertRegex(rec["detail"], r"; the boxes after it: c back in \d+ s; main open — the update "
+                                        r"of run %s is live$" % STAGED["run"])
+        self.assertIn("main: lifted: main is open in one, two and in the press's entry, and the update "
+                      "of run %s is live" % STAGED["run"], p.stdout)
+        # The wall: the update the estate went live on, and part 2 refuses it again (#49).
+        entry = feed.compose(rig.state)
+        self.assertEqual((entry["run"]["outcome"], entry["run"]["ok"], entry["stands"]["live"]["run"]),
+                         ("live", True, STAGED["run"]))
+        self.assertEqual(entry["parts"][2]["why"], feed.NOTHING_STAGED)
+
+    def test_the_walls_own_box_waits_its_beat_before_its_reboot_and_no_other_does(self):
+        rig = self.rig
+        self.parked(rig=rig)
+        rig.boot()
+        proc = rig.spawn(env={"PRESS_WALL_BEAT_S": "1.5"})
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        seen, until = None, time.monotonic() + 30
+        while time.monotonic() < until and seen is None:
+            try:
+                acts = {act["id"]: act for act in rig.status()["walk"]["acts"]}
+            except (OSError, ValueError, KeyError, TypeError):
+                acts = {}
+            station = acts.get("reboot-c") or {}
+            if station.get("st") == "on" and station.get("doing") == live_mod().WALL_BEAT:
+                seen = (station, list(rig.lane_log()))
+            time.sleep(0.02)
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIsNotNone(seen, "the band never saw box c's beat")
+        station, log = seen
+        # While the wall's box waits its beat, its station says so — with its flags, so the page
+        # on the wall draws its calm line — and its reboot has not gone out.
+        self.assertEqual((station["wall"], station["watch"], station["say"]), (True, True, "the c reboot"))
+        self.assertNotIn("reboot c", log)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["reboots"]["c"]["beat_s"], rec["reboots"]["a"]["beat_s"]),
+                         ("live", 1.5, None))
+        self.assertGreaterEqual(rec["reboots"]["c"]["took_s"], 0)
+
+    def test_a_box_after_the_presss_own_that_does_not_come_back_holds_the_press_there(self):
+        # Once its reboot went out: held at the box, by name, no dark-services suffix — msa2's
+        # boot started them — and `main` and the stage left as they stand (WHERE A RUN HOLDS).
+        rig = self.rig
+        self.staged_everywhere(rig)
+        rig.lane("c", before=C_STAGED, after=None)
+        p, rec = self.carried(rig)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(rec["outcome"], "held")
+        self.assertEqual(rig.walk()["reboot-c"]["failed"], "not back in 2 s")
+        self.assertEqual(rig.walk()["open"]["st"], "wait")
+        self.assertIsNone(rec["open"])
+        hold = self.assert_hold(rig, "c", rec, rec["reboots"]["c"]["reason"][:80], main="closed")
+        self.assertNotIn("stay dark", hold["why"])
+        stands = feed.read_stands(feed.stands_path(rig.state))
+        self.assertEqual((stands["main"], stands["staged"]["run"]), ("closed", STAGED["run"]))
+        self.assertEqual(rig.gitlab.sent, [])
+        # Not ready at its own station — nothing went out — ends the run `not live`, no hold.
+        rig = self.fresh_rig()
+        self.staged_everywhere(rig)
+        rig.lane("c", before=[C_STAGED, "!away\n"], after=[C_BOOTED])
+        p, rec = self.carried(rig)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual((rec["outcome"], rig.walk()["reboot-c"]["failed"]), ("not live", "unread — not rebooted"))
+        self.assertTrue(rec["why"][0].startswith("the reboots: c: it was not read before its reboot"), rec["why"])
+        self.assertIsNone(feed.read_stands(feed.stands_path(rig.state)).get("hold"))
+        self.assertNotIn("reboot c", rig.lane_log())
+        # A record that holds it to no system of the staged update — never written so by a run,
+        # which reads every box's system before anything stops — is not guessed at: not rebooted.
+        rig = self.fresh_rig()
+        self.staged_everywhere(rig)
+        self.parked(rig=rig)
+        path = os.path.join(rig.state, "runs-3", rig.runs()[-1], "record.json")
+        with open(path) as f:
+            parked = json.load(f)
+        del parked["want"]["c"]
+        with open(path, "w") as f:
+            json.dump(parked, f)
+        rig.boot()
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rig.walk()["reboot-c"]["failed"]), ("not live", "not staged"))
+        self.assertEqual(rec["why"], ["the reboots: c: the run's record holds it to no system of the "
+                                      "staged update — it was not rebooted"])
+        self.assertNotIn("reboot c", rig.lane_log())
+        self.assertIsNone(feed.read_stands(feed.stands_path(rig.state)).get("hold"))
+
+    def test_main_that_does_not_open_holds_the_press_at_open_and_the_lift_marks_the_update_live(self):
+        rig = self.rig
+        self.staged_everywhere(rig)
+        silent = {"on": True}
+
+        def booting(method, _project, rest, _body):
+            # A GitLab that is starting answers 502 with a page: no answer to wait out.
+            return (502, "<html>booting</html>") if silent["on"] and rest.startswith("/protected") else None
+
+        rig.gitlab.hooks.append(booting)
+        p, rec = self.carried(rig)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(rec["outcome"], "held")
+        opened = rec["open"]
+        self.assertEqual((opened["ok"], sorted(opened["left"]), opened["live"]), (False, ["one", "two"], None))
+        self.assertTrue(rig.walk()["open"]["failed"].startswith("main not opened: one — "),
+                        rig.walk()["open"]["failed"])
+        self.assertTrue(rec["why"][0].startswith("main's opening: main was not opened: main is not open in "
+                                                 "one, two"), rec["why"])
+        hold = self.assert_hold(rig, "open", rec, opened["reason"][:80], main="closed")
+        stands = feed.read_stands(feed.stands_path(rig.state))
+        self.assertEqual((stands["main"], stands["staged"]["run"], stands.get("live")),
+                         ("closed", STAGED["run"], None))
+        # The hand's lift on a hold at `open` reads the boxes as a lift with no hold does: every
+        # one booted, so it marks the update live and opens `main` — part 3 is not offered again.
+        silent["on"] = False
+        lift = subprocess.run([sys.executable, STAGE, "--roster", rig.roster_file, "--lift"],
+                              env=rig.environ(None), capture_output=True, text=True, timeout=60)
+        self.assertEqual(lift.returncode, 0, lift.stdout + lift.stderr)
+        self.assertIn("c: booted — ", lift.stdout)
+        stands = feed.read_stands(feed.stands_path(rig.state))
+        self.assertEqual((stands["main"], stands.get("staged"), stands.get("hold")), ("open", None, None))
+        self.assertEqual((stands["live"]["run"], stands["live"]["by"]), (STAGED["run"], "the lift, by hand"))
+        self.assertEqual(feed.compose(rig.state)["parts"][2]["why"], feed.NOTHING_STAGED)
+        del hold
+
+    def test_main_waits_for_a_gitlab_that_comes_back_within_the_lifts_wait(self):
+        # The forge's GitLab answers 502 for its first minutes after forgebee's boot: `open` asks
+        # again, as the lift does, and opens main once it answers.
+        rig = self.rig
+        self.staged_everywhere(rig)
+        asked = {"n": 0}
+
+        def starting(method, _project, rest, _body):
+            if method == "GET" and rest.startswith("/protected"):
+                asked["n"] += 1
+                return (502, "<html>starting</html>") if asked["n"] <= 3 else None
+            return None
+
+        rig.gitlab.hooks.append(starting)
+        p, rec = self.carried(rig)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual((rec["outcome"], rec["open"]["ok"]), ("live", True))
+        self.assertGreater(asked["n"], 3)
+        self.assertIn("unread — ", p.stdout)
 
     def test_the_presss_own_box_is_held_to_the_system_part_2_staged_on_it(self):
         rig = self.rig
@@ -1613,7 +1890,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["reboots"]["b"]["want"], SYS_B_NEXT)
         rig.boot()
         self.assertEqual(rig.start().returncode, 0)
-        self.assertEqual((rig.record()["outcome"], rig.record()["reboots"]["b"]["ok"]), ("not live", True))
+        self.assertEqual((rig.record()["outcome"], rig.record()["reboots"]["b"]["ok"]), ("live", True))
         # A box not staged on the update is not rebooted, and the run waits for nothing.
         rig = self.fresh_rig()
         rig.staged_update()
@@ -1789,9 +2066,10 @@ class Suite(unittest.TestCase):
                 p = rig.start(env={"PRESS_GREEN_BOUND_S": bound})
                 self.assertEqual(p.returncode, 0 if ok else 1, p.stdout + p.stderr)
                 rec = rig.record()
-                self.assertEqual((rec["outcome"], rec["green"]["ok"]), ("not live" if ok else "held", ok))
+                self.assertEqual((rec["outcome"], rec["green"]["ok"]), ("live" if ok else "held", ok))
                 if ok:
-                    self.assertEqual(rec["why"], [GREEN_HERE])
+                    # Green, then box c and `main`: the part made its product.
+                    self.assertEqual((rec["why"], rig.walk()["open"]["st"]), ([], "done"))
                     self.assertEqual(rec["green"]["asks"], len(answers))
                     self.assertIsNone(feed.read_stands(feed.stands_path(rig.state)).get("hold"))
                 else:
@@ -2190,15 +2468,19 @@ class Suite(unittest.TestCase):
         # The press's own box, and the estate turning green after it: built since #56.
         self.assertEqual(live.walked(acts, "reboot-b"), ["stop", "backup", "reboot-a", "reboot-b"])
         self.assertEqual(live.walked(acts, "green"), ["stop", "backup", "reboot-a", "reboot-b", "green"])
-        self.assertEqual(live.walked(acts, feed.LIVE_BUILT), live.walked(acts, "green"))
-        for built in ("reboot-c", "open", "nope", None):
-            with self.subTest(built=built), self.assertRaises(ValueError):
-                live.walked(acts, built)
-        # …and a start that would walk one is refused before anything is touched.
-        with mock.patch.object(feed, "LIVE_BUILT", "reboot-c"):
+        # The boxes after it and `main` opening: built since #59, the part whole.
+        self.assertEqual(live.walked(acts, "reboot-c"),
+                         ["stop", "backup", "reboot-a", "reboot-b", "green", "reboot-c"])
+        self.assertEqual(live.walked(acts, None), [act["id"] for act in acts])
+        self.assertEqual(live.walked(acts, feed.LIVE_BUILT), live.walked(acts, None))
+        with self.assertRaises(ValueError):
+            live.walked(acts, "nope")
+        # …and a start that would walk a station this file has no code for is refused before
+        # anything is touched — `open`, as it was before #59.
+        with mock.patch.object(live, "STATIONS", (live.STOP, live.BACKUP, live.GREEN)):
             code, words = part1.in_process(self.rig.env, live.main, ["--roster", self.rig.roster_file])
         self.assertEqual(code, 2, words)
-        self.assertIn("this program has no code for reboot-c", words)
+        self.assertIn("this program has no code for open", words)
         self.assertEqual((self.rig.runs(), self.rig.calls(), self.rig.lane_log()), ([], [], []))
 
     def test_a_box_to_reboot_with_no_way_to_send_it_one_is_refused_before_anything_is_touched(self):

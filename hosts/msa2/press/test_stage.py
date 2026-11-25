@@ -3906,6 +3906,53 @@ class Suite(unittest.TestCase):
         self.assertIn("the hold at nas is gone", p.stdout)
         self.open_as_declared()
 
+    def test_a_hold_part_3_left_at_open_is_lifted_with_the_boxes_read_and_the_update_marked_live(self):
+        # Daniel, D3 of [[pi-consolidation]] #59: where part 3 held at its last station, every box
+        # had booted the update and `main` did not open. Lifted, it reads the boxes as a lift with
+        # no hold does — marks the update live and opens `main` — so part 3 is not offered again.
+        rig = self.rig
+        prep, rec = self.staged_run()
+        staged = rig.stands()["staged"]
+        part3 = {"part": 3, "id": "20261125T200000Z", "outcome": "held", "ok": False}
+        hold = {"box": "open", "at": "2026-11-25T20:40:00Z", "why": "main was not opened: …",
+                "lift": LIFT, "run": part3}
+        feed.write_stands(rig.state, hold=hold)
+        # A box that has not booted it there: nothing opens and the hold stands — the lift says
+        # which box, as without a hold.
+        rig.says("a", rig.booted_text(prep, "a"))
+        rig.says("b", rig.staged_text(prep, "b"))
+        rig.says("c", rig.booted_text(prep, "c"))
+        p = rig.lift_whole()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("has not booted on b", p.stdout)
+        self.assertEqual((rig.stands()["hold"]["box"], rig.stands()["staged"]), ("open", staged))
+        # Every box booted: the update marked live by the hand's lift, `main` open, the hold and
+        # the stage gone — every box read once more.
+        rig.says("b", rig.booted_text(prep, "b"))
+        asked = rig.asks()
+        p = rig.lift_whole()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"], stands["staged"]), ("open", None, None))
+        self.assertEqual((stands["live"]["run"], stands["live"]["by"]), (staged["run"], "the lift, by hand"))
+        self.assertEqual({box: rig.asks(box) - asked.get(box, 0) for box in ("a", "b", "c")},
+                         {"a": 1, "b": 1, "c": 1})
+        self.assertIn("the update of run %s is live: every box booted what it staged" % staged["run"],
+                      p.stdout)
+        self.open_as_declared()
+
+    def test_a_hold_at_open_of_another_part_or_with_nothing_staged_is_lifted_as_any_hold(self):
+        load = load_stage()
+        staged = {"run": "20261125T064500Z", "at": "2026-11-25T08:00:00Z", "by": "20261125T070000Z"}
+        part3 = {"box": "open", "run": {"part": 3, "id": "x"}}
+        self.assertTrue(load.reads_the_boxes(None, staged))
+        self.assertTrue(load.reads_the_boxes(part3, staged))
+        self.assertFalse(load.reads_the_boxes(part3, None))
+        self.assertFalse(load.reads_the_boxes({"box": "open", "run": {"part": 2, "id": "x"}}, staged))
+        self.assertFalse(load.reads_the_boxes({"box": "open", "run": None}, staged))
+        self.assertFalse(load.reads_the_boxes({"box": "nas", "run": {"part": 3, "id": "x"}}, staged))
+        self.assertFalse(load.reads_the_boxes(None, None))
+
     def test_a_lift_with_nothing_staged_reads_no_box(self):
         rig = self.rig
         rig.prepared()

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""press-live — the press's part 3, as far as it is built (ADR-0102, and its amendments of
-2026-11-22, 2026-11-23, 2026-11-24 and 2026-11-25). Part 3 takes a staged update live: msa2's
-services stop, the snapshots are taken and every box reboots in the roster's order, each read
-back on what it staged, and `main` opens. It is built along its walk, a session a station
-([[pi-consolidation]] #53 to #59), and this program walks as far as it is built: the stop since
-#53, the snapshots since #54, since #55 the reboots of the boxes the roster has before the
-press's own — nas and kopia, each through its safe stop — and since #56 the press's own box,
-msa2, through its safe stop, the run carried on after msa2's boot, and the estate turning green.
-Since #57 every box is asked before anything stops (EVERY BOX FIRST), and a box that does not
-come back as it was to, or an estate that does not turn green, holds the press (WHERE A RUN
-HOLDS).
+"""press-live — the press's part 3 (ADR-0102, and its amendments of 2026-11-22 to 2026-11-25).
+Part 3 takes a staged update live: msa2's services stop, the snapshots are taken and every box
+reboots in the roster's order, each read back on what it staged, and `main` opens. It was built
+along its walk, a session a station ([[pi-consolidation]] #53 to #59): the stop since #53, the
+snapshots since #54, since #55 the reboots of the boxes the roster has before the press's own —
+nas and kopia, each through its safe stop — since #56 the press's own box, msa2, through its
+safe stop, the run carried on after msa2's boot, and the estate turning green; since #57 every
+box is asked before anything stops (EVERY BOX FIRST), and a box that does not come back as it
+was to, or an estate that does not turn green, holds the press (WHERE A RUN HOLDS); and since #59
+the boxes after the press's own — nixci, wallbee, forgebee (THE BOXES AFTER THE PRESS'S OWN,
+THE WALL'S OWN BOX) — and `main` opening (MAIN OPENS): the part whole.
 
     press-live --roster FILE                a run (its unit's ExecStart) — or the carry-on of
                                             a run that waits for it (THE CARRY-ON)
@@ -19,12 +19,11 @@ HOLDS).
                                             run waits to be carried on after msa2's reboot
 
 HOW FAR A RUN WALKS. The stations are walk.py's, its list of part 3; a run walks them from the
-first up to the one feed.py says the part is built as far as (`LIVE_BUILT`), and every station
-after it waits. No knob says where a run stops (Daniel, 2026-11-23, D2 of #53): a run walks all
-that is built, so each build session's proof is the first run after its landing, ending at the
-session's own station. A start that would walk a station this file has no code for is refused
-(`walked`). Built: `stop`, `backup`, `reboot-<box>` for each box up to the press's own — the
-boxes before it through their lane, the press's own by the run itself — and `green`. A box the
+first up to the one feed.py says the part is built as far as (`LIVE_BUILT`), every station after
+it waiting — since #59 None: all of them. No knob says where a run stops (Daniel, 2026-11-23, D2
+of #53). A start that would walk a station this file has no code for is refused (`walked`).
+Built: `stop`, `backup`, `reboot-<box>` for every box — the boxes before the press's own and
+after it through their lane, the press's own by the run itself — `green` and `open`. A box the
 run would reboot through its lane that the roster hands no `reboot` command for is refused
 there too.
 
@@ -41,10 +40,11 @@ msa2's reboot (feed.py, A RUN THAT CARRIES ON) takes the lock past it, carries t
 writes what became of it, and starts no other (THE CARRY-ON).
 
 EVERY BOX FIRST (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #57: «as recommended»). Before the
-backup box is asked and before anything stops, a run asks every box it will reboot what that
-box's own station asks right before its send (boxes.py, `ready`), each up to BEFORE_TRIES times a
-poll apart: its boot id, the system it boots next — held to the staged update where one is — and
-its pool. One that cannot be read, does not stand on the staged update, or whose pool is not
+backup box is asked and before anything stops, a run asks every box it will reboot — those after
+the press's own too — what that box's own station asks right before its send (boxes.py, `ready`),
+each up to BEFORE_TRIES times a poll apart: its boot id, the system it boots next — held to the
+staged update where one is, from the run of part 2 that staged it, read here and kept in the
+record for the boxes the carry-on reboots (`want`) — and its pool. One that cannot be read, does not stand on the staged update, or whose pool is not
 ONLINE ends the run `not live` with nothing stopped, by name, as a backup box that does not
 answer does: the run would otherwise find it at that box's own station, after the stop and the
 snapshots — an outage for nothing. It holds nothing, for nothing is broken. A box that no longer
@@ -143,13 +143,50 @@ when the box never went down and the run is written so. msa2's boot started its 
 part 3 starts none after it, the units its stop stopped included (Daniel, 2026-11-24, D5 of
 #56: «A boot always starts the same services, regardless of what was on.»).
 
+THE BOXES AFTER THE PRESS'S OWN (`reboot-<box>` after `green`; Daniel's order, 2026-11-20 and
+2026-11-21: nixci, then wallbee, then forgebee — [[press-boxes-after-msa2]]). Once the estate is
+green the run carried on after msa2's boot reboots each box the roster has after the press's
+own, in its order, exactly as the boxes before it (THE REBOOTS): asked, held to the system the
+record keeps for it, sent `reboot` through its lane, read back from a new boot on that system,
+up to PRESS_REBOOT_BOUND_S from the send. What each does on its way down is its own — nixci's
+lane starts its press reboot, which lets a CI job finish first; wallbee's is a plain reboot;
+forgebee's starts its own unit, which stops the forge and takes its snapshot — and its lane says
+nothing of it, so the station says `reboot sent` until the box is away, and a box still on its
+old boot at the bound is `never went down` (Daniel, 2026-11-25, D1 of #59: «as recommended» —
+the lane saying what the box's own reboot unit does is a task of its own). A record that holds
+a box to no system of a staged update is not guessed at: the box is not rebooted. Nothing is
+started after any of them: msa2's boot started its services. A bad ending once the reboot went
+out holds the press at that box, as before msa2 (WHERE A RUN HOLDS); before the send, the run
+ends `not live`.
+
+THE WALL'S OWN BOX (Daniel, 2026-11-25, D2 of #59: «as recommended»). The box the roster marks
+`wall` — wallbee, the wall's kiosk — would take the page on the wall with it the instant its
+reboot is sent, so its station first says `goes dark in a moment` and waits
+PRESS_WALL_BEAT_S: the page on the wall, which sees the station running and marked `wall`, draws
+its calm line before the reboot takes it (app/hub/README.md). The beat is in its record
+(`beat_s`).
+
+MAIN OPENS (`open`; Daniel, 2026-11-25, D3 and D4 of #59: «as recommended»). The last station
+opens `main` by the lift's own work (stage.py, `open_doors`), under the lock this run holds: one
+way to open it, the hand's and the press's. With an update staged it reads every box first, and
+once each has booted what it staged it marks the update live — `live` in the press's entry, by
+`part 3, run <id>` — and opens `main` on every repo's GitLab; it waits for a GitLab that does
+not answer as the lift does (the roster's `merge.away_s`), so the forge's GitLab, which serves
+again some minutes after forgebee is back, is waited for. With nothing staged — a run by hand —
+`main` stood open, and nothing is marked live. Either way the run ends `live`, the part's
+product (D4); a run with nothing staged leaves the entry's `live` as it was. A box that has not
+booted the update, a GitLab still silent at the end of the wait, rules the press did not make or
+an entry that could not be written hold the press at `open` (D3): every box was back as it was
+to, so the hand's lift reads the boxes as with no hold, marks the update live and opens `main`.
+
 THE ESTATE TURNING GREEN (`green`). Whether the estate is green is asked of estate.py, the one
 place that knows how (Daniel, 2026-11-14: one function every caller goes through), every
 PRESS_GREEN_POLL_S seconds up to PRESS_GREEN_BOUND_S from the station's start — 50 minutes
 (D3 of #56): msa2's GitLab is away from the stop until msa2's boot, so forgebee's half-hourly
 update fails inside that absence and keeps its row red until its next tick, 27 minutes on
 2026-11-23. The reboot debt of every box the roster has after the press's own is excused (D2
-of #56; estate.py, WHAT IS EXCUSED). The station is done with `green in <n> s`; while it waits
+of #56; estate.py, WHAT IS EXCUSED). The boxes after it are rebooted once it is done (THE
+BOXES AFTER THE PRESS'S OWN). The station is done with `green in <n> s`; while it waits
 it says the rows that are red, or that Gatus was not read; at the bound it is bad by name —
 `still red at 50 min — <rows>`, `Gatus unread` — and the run ends there `held`, at `green` (D4
 of #56; WHERE A RUN HOLDS).
@@ -157,8 +194,9 @@ of #56; WHERE A RUN HOLDS).
 WHERE A RUN HOLDS (Daniel, 2026-11-25, D1 and D2 of [[pi-consolidation]] #57: «as recommended»;
 ADR-0102, decision 7). A box that does not come back as it was to once its reboot went out and
 was not refused — `not back in 20 min`, `booted another system`, `pool <state>`, `pool not there`,
-`unread on the box`, `never went down`, the press's own box read back after its boot among them —
-and an estate that does not turn green after msa2 hold the press. The run ends `held` and its
+`unread on the box`, `never went down`, the press's own box read back after its boot and the boxes
+after it among them — an estate that does not turn green after msa2, and `main` that does not open
+(MAIN OPENS) hold the press. The run ends `held` and its
 unit fails, so hosts_msa2 reds — the page that still goes when ntfy is what is down, as for part
 2's holds — and `hold`, where the press stands (feed.py, WHERE THE PRESS STANDS), names the box,
 or `green`; since when; why, in the station's own sentence; the command that lifts it; and the run
@@ -213,15 +251,18 @@ THE RECORD. runs-3/<run>/record.json, a press-live/v1, and status-3.json in part
 which the press's entry on the hub's feed carries to the wall (feed.py). Kept seven days, as
 the other parts' runs are.
 
-HOW A RUN ENDS (`outcome`). `not live`: it walked every station that is built and ended there —
-or a box or the backup box was not ready, or a station went bad before any reboot went out —
-and the unit is clean: a part that declines to go on is no fault of its unit, and the record and
+HOW A RUN ENDS (`outcome`). `live`: it walked every station and `main` is open — the part's
+product, a staged update marked live, or with nothing staged nothing marked (MAIN OPENS). `not
+live`: it walked every station that is built and ended there, while the part was not built
+whole — or a box or the backup box was not ready, or a station went bad before a box's reboot
+went out — and the unit is clean: a part that declines to go on is no fault of its unit, and the record and
 the wall say why, as for part 2's gated runs. `held`: a box did not come back as it was to once
-its reboot went out, or the estate did not turn green (WHERE A RUN HOLDS); the unit fails,
+its reboot went out, the estate did not turn green, or `main` did not open (WHERE A RUN HOLDS);
+the unit fails,
 hosts_msa2 pages, and the reporter pages the hold by name. `stopped`, `crashed`: told to stop, or
 met what it has no name for; the unit fails, and hosts_msa2 pages. `died`: it ended without a word —
-written by its unit's stop step, or by the next start. `live`, the part's product, once the part
-is built whole. A run that msa2's reboot ended keeps `running` until it is carried on, and its
+written by its unit's stop step, or by the next start. A run that msa2's reboot ended keeps
+`running` until it is carried on, and its
 record says so (`parked`); the carry-on writes `carried` and ends it as any run ends.
 
 WHAT IT IS HANDED, by the module (hosts/msa2/press.nix), from the stop's own declarations:
@@ -243,7 +284,8 @@ failed try. For the press's own box: PRESS_OWN_REBOOT_UNIT, its safe stop's unit
 PRESS_OWN_DOWN_S, how long after the send it may take to go down — that unit's own start bound
 and a minute. For `green`: PRESS_GATUS, the address of every row's newest result, which
 estate.py reads; PRESS_GREEN_BOUND_S and PRESS_GREEN_POLL_S, how long the station waits and how
-often it asks. One that is missing or malformed is a refusal: exit 2, nothing touched.
+often it asks. For the wall's own box: PRESS_WALL_BEAT_S, the beat its station waits before the
+send. One that is missing or malformed is a refusal: exit 2, nothing touched.
 """
 import datetime
 import json
@@ -260,6 +302,7 @@ import boxes  # noqa: E402 — what the press asks a box, what it sends one, and
 import estate  # noqa: E402 — whether the estate is green: the one place that knows how
 import feed  # noqa: E402 — the press's lock, part 3's check, and the entry on the hub's feed
 import prepare  # noqa: E402 — what the parts do alike: the record, a stop, the prune
+import stage  # noqa: E402 — the lift's own way of opening main, which `open` takes (MAIN OPENS)
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 PART = 3
@@ -269,17 +312,26 @@ USAGE = "usage: press-live --roster FILE [--start-back | --after-boot]"
 STOP = "stop"
 BACKUP = "backup"
 GREEN = "green"
+OPEN = "open"
 # A box's station in walk.py's list of part 3: `reboot-<box>`.
 REBOOT = "reboot-"
 # The stations this file has code for by their names, beside the reboots of the boxes up to
 # the press's own (`has_code`).
-STATIONS = (STOP, BACKUP, GREEN)
+STATIONS = (STOP, BACKUP, GREEN, OPEN)
 # How often a box is asked before its reboot, a poll apart, before it is given up: a blip of
 # the mesh — a box that is up answers its lane's lingering user in a second — two minutes on
 # msa2's 15 s.
 BEFORE_TRIES = 8
 # What a box's answer is kept of, before its reboot and after it, in the record.
 BEFORE_KEYS = ("boot_id", "booted", "profile", "pool")
+# What a box's station says while it waits its beat before the send — the box the wall's kiosk
+# runs on (THE WALL'S OWN BOX), where the page on the wall says the rest in its calm line — and
+# once the reboot of a box after the press's own is sent: what such a box does on its way down
+# is its own (nixci drains its runner, forgebee snapshots the forge), and its lane does not say
+# it. A line under a station holds 25 characters on the wall's panel (app/hub/README.md).
+WALL_BEAT = "goes dark in a moment"
+SENT = "safe stop and reboot"
+SENT_AFTER = "reboot sent"
 AFTER_KEYS = ("boot_id", "booted", "pool")
 # How a run ends that walked all that is built, or met a bad station — and the part's product.
 NOT_LIVE = "not live"
@@ -373,7 +425,7 @@ def handed(environ=None):
         raise Refusal("PRESS_BACKUP_SPACING_S is not a number of seconds: %r"
                       % env.get("PRESS_BACKUP_SPACING_S", ""))
     polls = {}
-    for key in ("PRESS_REBOOT_POLL_S", "PRESS_GREEN_POLL_S"):
+    for key in ("PRESS_REBOOT_POLL_S", "PRESS_GREEN_POLL_S", "PRESS_WALL_BEAT_S"):
         poll = env.get(key, "")
         if not SPACING_RE.match(poll) or float(poll) <= 0:
             raise Refusal("%s is not a number of seconds above 0: %r" % (key, poll))
@@ -392,7 +444,7 @@ def handed(environ=None):
             "reboot_s": bounds["PRESS_REBOOT_BOUND_S"], "reboot_poll_s": polls["PRESS_REBOOT_POLL_S"],
             "own_unit": own_unit, "own_down_s": bounds["PRESS_OWN_DOWN_S"],
             "gatus": env["PRESS_GATUS"], "green_s": bounds["PRESS_GREEN_BOUND_S"],
-            "green_poll_s": polls["PRESS_GREEN_POLL_S"]}
+            "green_poll_s": polls["PRESS_GREEN_POLL_S"], "wall_beat_s": polls["PRESS_WALL_BEAT_S"]}
 
 
 def own_unit():
@@ -416,12 +468,12 @@ def own_index(acts):
 
 def has_code(acts, i):
     """Whether this file has code for the station at `i` of a walk of part 3: the stop, the
-    snapshots, the reboot of each box up to the press's own and the estate turning green."""
-    act, own = acts[i], own_index(acts)
+    snapshots, the reboot of every box — those before the press's own, its own, and those after
+    it — the estate turning green and `main` opening. Since #59 that is every station."""
+    act = acts[i]
     if act["id"] in STATIONS:
         return True
-    return (act["id"].startswith(REBOOT) and bool(act.get("box"))
-            and own is not None and i <= own)
+    return act["id"].startswith(REBOOT) and bool(act.get("box")) and own_index(acts) is not None
 
 
 def walked(acts, built):
@@ -488,6 +540,17 @@ def before_own(roster):
     names = [box["name"] for box in roster["boxes"]]
     own = [i for i, box in enumerate(roster["boxes"]) if box.get("own_store")]
     return list(roster["boxes"][:own[0]]) if own and names else []
+
+
+def split_at_own(roster, rebooting):
+    """The boxes a run reboots through their lane (`to_reboot`), split at the press's own: (those
+    before it, which the run reboots before its own; those after it, which the run carried on
+    after the press's own box's boot reboots once the estate is green)."""
+    names = [box["name"] for box in roster["boxes"]]
+    own = [i for i, box in enumerate(roster["boxes"]) if box.get("own_store")]
+    at = own[0] if own else len(names)
+    return ([box for box in rebooting if names.index(box["name"]) < at],
+            [box for box in rebooting if names.index(box["name"]) > at])
 
 
 def as_far_as(sid):
@@ -1129,14 +1192,17 @@ def kept(said, keys):
     return {key: said.get(key) for key in keys} if isinstance(said, dict) else None
 
 
-def reboot_box(rec, conf, moved, box, update):
-    """A box's station, `reboot-<box>` (the header, THE REBOOTS): the problems, each in the
-    record's words — none when the box is back on the system it was to boot. `update` is
-    (commit, system), what part 2 staged on it, or None with nothing staged."""
+def reboot_box(rec, conf, moved, box, update, sent=SENT):
+    """A box's station, `reboot-<box>` (the header, THE REBOOTS, and THE BOXES AFTER THE PRESS'S
+    OWN): the problems, each in the record's words — none when the box is back on the system it
+    was to boot. `update` is (commit, system), what part 2 staged on it, or None with nothing
+    staged; `sent` is what the station says once the reboot is sent. The box the wall's kiosk
+    runs on waits its beat first (THE WALL'S OWN BOX)."""
     name = box["name"]
     sid = REBOOT + name
     one = {"asked": None, "exit": None, "said": None, "taken": None, "before": None, "want": None,
-           "away": None, "back": None, "took_s": None, "after": None, "ok": None, "reason": None}
+           "beat_s": None, "away": None, "back": None, "took_s": None, "after": None, "ok": None,
+           "reason": None}
     rec["reboots"][name] = one
     moved(walk.begin(rec["walk"], sid, time.time(), doing="asking it before its reboot"))
 
@@ -1164,10 +1230,17 @@ def reboot_box(rec, conf, moved, box, update):
         return bad(brief, "%s — it was not rebooted" % words)
     one["want"] = want
 
+    # The wall's own box: the station says that the wall goes dark, and waits for the page on
+    # the wall to draw it before the send takes the page away (THE WALL'S OWN BOX).
+    if box.get("wall"):
+        one["beat_s"] = conf["wall_beat_s"]
+        moved(walk.count(rec["walk"], sid, None, doing=WALL_BEAT))
+        time.sleep(conf["wall_beat_s"])
+
     # The reboot. The record says it was sent before it is — so that the stop step of a run
     # killed here waits for the box (the header, THE START-BACK) — and then how the send ended.
     one["asked"] = iso(now())
-    moved(walk.count(rec["walk"], sid, None, doing="safe stop and reboot"))
+    moved(walk.count(rec["walk"], sid, None, doing=sent))
     t0 = time.monotonic()
     code, said_words = boxes.send(box, conf["lane_ask_s"])
     one.update(exit=code, said=said_words or None, taken=boxes.taken(code))
@@ -1384,6 +1457,60 @@ def wait_green(rec, conf, moved, still):
     return [g["reason"]]
 
 
+def open_main(rec, roster, state, moved):
+    """The station `open` (the header, MAIN OPENS): the lift's own way of opening `main`
+    (stage.py, `open_doors`), under the lock this run holds — its problems, in the record's
+    words, none once `main` is open everywhere and the entry says so. With an update staged it
+    reads every box first and marks the update live once each has booted it; with nothing
+    staged it finds `main` open, as a run by hand left it, and marks nothing."""
+    o = {"began": iso(now()), "ended": None, "took_s": None, "staged": rec.get("update") is not None,
+         "boxes": None, "repos": None, "left": None, "live": None, "ok": None, "reason": None}
+    rec["open"] = o
+    moved(walk.begin(rec["walk"], OPEN, time.time(), doing="main opening"))
+    t0 = time.monotonic()
+    done = stage.open_doors(roster, state, by="part 3, run %s" % rec["id"],
+                            tell=lambda line: say("main: %s" % line))
+    o.update(ended=iso(now()), took_s=int(round(time.monotonic() - t0)), boxes=done["boxes"],
+             repos=done["repos"] or None, left=done["left"] or None, live=done["live"])
+    if done["ok"] and (done["live"] is not None or not o["staged"]):
+        o["ok"] = True
+        did = "main open — live" if done["live"] is not None else "main stood open — nothing staged"
+        moved(walk.end(rec["walk"], OPEN, time.time(), did=did))
+        return []
+    if done["ok"]:
+        # Opened, with an update staged that was not marked live: only a lift told `--anyway`
+        # does that, and this station never tells it so.
+        o["reason"] = "main was opened and the update was not marked live"
+    elif done["left"]:
+        o["reason"] = done["why"]
+    else:
+        o["reason"] = done["why"] or "main was not opened, and the lift's work did not say why"
+    not_booted = [row[0] for row in done["boxes"] or () if row[1] != boxes.BOOTED]
+    if done["left"]:
+        name = next(iter(done["left"]))  # the first in the press's order of repos
+        brief = "main not opened: %s — %s" % (name, clip(done["left"][name], 60))
+    elif not_booted:
+        brief = "main not opened: %s not booted" % ", ".join(not_booted)
+    else:
+        brief = "main not opened: %s" % clip(o["reason"], 60)
+    o["ok"] = False
+    moved(walk.fail(rec["walk"], OPEN, time.time(), brief))
+    return ["main was not opened: %s" % o["reason"]]
+
+
+def after_sentence(rec, later):
+    """What the reboots of the boxes after the press's own did, for the run's sentence: `nixci
+    back in 37 s, wallbee back in 44 s` — each box its station reached."""
+    parts = []
+    for box in later:
+        one = (rec.get("reboots") or {}).get(box["name"])
+        if not isinstance(one, dict):
+            continue
+        parts.append("%s back in %d s" % (box["name"], one.get("took_s") or 0) if one.get("ok")
+                     else "%s: %s" % (box["name"], one.get("reason") or "not back"))
+    return ", ".join(parts)
+
+
 def reboots_sentence(rec):
     """What the reboots did, for the run's sentence: `nas back in 52 s, kopia back in 70 s`. The
     press's own box, while it is on its way down and back, is the run's own to say."""
@@ -1409,6 +1536,11 @@ def hold_of(rec, before):
     green = rec.get("green")
     if isinstance(green, dict) and green.get("ok") is False:
         return GREEN, green.get("reason") or "the estate did not turn green"
+    opened = rec.get("open")
+    if isinstance(opened, dict) and opened.get("ok") is False:
+        # Every box was back as it was to: the lift opens `main` there and marks a staged
+        # update live (D3 of #59; stage.py, THE LIFT).
+        return feed.HOLD_AT_OPEN, opened.get("reason") or "main did not open"
     acts = {act.get("id"): act for act in rec.get("walk") or []}
     for name, one in (rec.get("reboots") or {}).items():
         if not (isinstance(one, dict) and one.get("ok") is False and one.get("asked") is not None
@@ -1454,7 +1586,7 @@ def hold_it(roster, state, rec, held):
 
 # ---------------------------------------------------------------- a run
 
-def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
+def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, later=()):
     runs_dir = feed.runs_path(state, PART)
     os.makedirs(runs_dir, exist_ok=True)
     # A run is named by the second it started in, as the other parts' are.
@@ -1478,6 +1610,11 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         "update": update,
         # Each box the run will reboot, asked before anything stops (`ask_boxes`).
         "ready": None,
+        # With an update staged, what each box the run reboots is held to — [commit, system],
+        # from the run of part 2 that staged it, read before anything stops — for the boxes
+        # after the press's own too, which the run carried on after its boot reboots; null with
+        # nothing staged.
+        "want": None,
         "stop": {"unit": conf["unit"], "began": None, "ended": None, "took_s": None,
                  "exit": None, "said": None, "receipt": None, "keep_up": None, "ok": None,
                  "reason": None},
@@ -1495,6 +1632,8 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         "carried": None,
         # The estate turning green, once its station has begun (`wait_green`).
         "green": None,
+        # `main` opening, once its station has begun (`open_main`).
+        "open": None,
         # What the unit's stop step started again, once it has (`start_back`).
         "start_back": None,
         "detail": ("the update run %s prepared, staged on every box" % update["run"] if update
@@ -1518,10 +1657,11 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending):
         # With an update staged, the system each box is to boot comes from the run of part 2
         # that staged it — read before anything stops: one it does not name ends the run here.
         unknown, want = [], {}
-        held_to = rebooting + ([own] if own is not None else [])
+        held_to = rebooting + ([own] if own is not None else []) + list(later)
         if held_to and update is not None:
             try:
                 want = staged_systems(state, update, held_to)
+                rec["want"] = {name: list(pair) for name, pair in want.items()}
             except prepare.Unread as e:
                 unknown = [str(e)]
         # Every box the run will reboot, before anything stops: one that is not ready for its
@@ -1680,9 +1820,10 @@ def ask_tries(box, conf):
     return None, unread
 
 
-def carry_on(roster, state, lock_fd, conf, carry, upto, ending):
+def carry_on(roster, state, lock_fd, conf, carry, upto, ending, later=(), opens=False):
     """A start that finds a run waiting to be carried on (the header, THE CARRY-ON): it carries
-    that run on, or writes what became of it — and starts no other."""
+    that run on, or writes what became of it — and starts no other. `later` are the boxes after
+    the press's own that the walk reboots, and `opens` whether it walks `main` opening."""
     run_id = carry["run"]
     run_dir = os.path.join(feed.runs_path(state, PART), run_id)
     box = next((b for b in roster["boxes"] if b["name"] == carry["box"]), None)
@@ -1747,27 +1888,67 @@ def carry_on(roster, state, lock_fd, conf, carry, upto, ending):
         back_why = own_back(rec, conf, moved, box, heard, carry)
         green_why = (wait_green(rec, conf, moved, after_own(roster))
                      if not back_why and GREEN in upto else [])
+        # The boxes after the press's own, in the roster's order, each held to what the run read
+        # before anything stopped (THE BOXES AFTER THE PRESS'S OWN) — then `main` (MAIN OPENS).
+        later_why, want = [], rec.get("want") or {}
+        for one in later if not (back_why or green_why) else ():
+            if rec.get("update") is not None and one["name"] not in want:
+                rec["reboots"][one["name"]] = {"asked": None, "ok": False,
+                                               "reason": "the run's record holds it to no system of "
+                                                         "the staged update — it was not rebooted"}
+                moved(walk.fail(rec["walk"], REBOOT + one["name"], time.time(), "not staged"))
+                later_why = ["%s: %s" % (one["name"], rec["reboots"][one["name"]]["reason"])]
+                break
+            pair = want.get(one["name"])
+            later_why = reboot_box(rec, conf, moved, one, tuple(pair) if pair else None,
+                                   sent=SENT_AFTER)
+            if later_why:
+                break
+        open_why = (open_main(rec, roster, state, moved)
+                    if opens and not (back_why or green_why or later_why) else [])
         rec["outcome"] = NOT_LIVE
         booted = "%s's boot started its services" % box["name"]
+        back_s = rec["reboots"][box["name"]].get("took_s")
+        green_s = "; the estate green in %s s" % rec["green"]["took_s"] if rec.get("green") else ""
+        after = after_sentence(rec, later)
+        after_s = "; the boxes after it: %s" % after if after else ""
         if back_why:
             rec["why"] = ["the reboots: %s" % line for line in back_why]
             rec["detail"] += " · carried on after its boot: %s; %s" % (" · ".join(back_why), booted)
         elif green_why:
             rec["why"] = ["the estate turning green: %s" % line for line in green_why]
             rec["detail"] += (" · carried on after its boot: %s back in %s s; the estate %s; %s"
-                              % (box["name"], rec["reboots"][box["name"]].get("took_s"),
-                                 " · ".join(green_why), booted))
+                              % (box["name"], back_s, " · ".join(green_why), booted))
+        elif later_why:
+            rec["why"] = ["the reboots: %s" % line for line in later_why]
+            rec["detail"] += (" · carried on after its boot: %s back in %s s%s%s; %s"
+                              % (box["name"], back_s, green_s, after_s, booted))
+        elif open_why:
+            rec["why"] = ["main's opening: %s" % line for line in open_why]
+            rec["detail"] += (" · carried on after its boot: %s back in %s s%s%s; %s; %s"
+                              % (box["name"], back_s, green_s, after_s, " · ".join(open_why), booted))
+        elif opens:
+            # The part made its product (Daniel, 2026-11-25, D4 of #59: a run with nothing staged
+            # ends `live` too, its record saying it carried nothing, and the entry's `live` left
+            # as it was — `open_doors` writes it only for an update every box booted).
+            rec["outcome"], rec["why"] = LIVE, []
+            live = (rec.get("open") or {}).get("live")
+            rec["detail"] += (" · carried on after its boot: %s back in %s s%s%s; %s"
+                              % (box["name"], back_s, green_s, after_s,
+                                 "main open — the update of run %s is live" % live.get("run")
+                                 if isinstance(live, dict)
+                                 else "main stood open — nothing was staged, and nothing is "
+                                      "marked live"))
         else:
             rec["why"] = ["part 3 is built as far as %s, and a run ends there: %s"
                           % (as_far_as(upto[-1]), booted)]
-            rec["detail"] += (" · carried on after its boot: %s back in %s s%s; part 3 is built as "
-                              "far as %s, and %s" % (box["name"], rec["reboots"][box["name"]].get("took_s"),
-                                                      "; the estate green in %s s" % rec["green"]["took_s"]
-                                                      if rec.get("green") else "",
+            rec["detail"] += (" · carried on after its boot: %s back in %s s%s%s; part 3 is built as "
+                              "far as %s, and %s" % (box["name"], back_s, green_s, after_s,
                                                       as_far_as(upto[-1]), booted))
-        # The press's own box not back as it was to, or an estate that did not turn green,
-        # holds the press (WHERE A RUN HOLDS).
-        held = hold_of(rec, ()) if (back_why or green_why) else None
+        # The press's own box not back as it was to, an estate that did not turn green, a box
+        # after it that did not come back once its reboot went out, or `main` that did not
+        # open, holds the press (WHERE A RUN HOLDS).
+        held = hold_of(rec, ()) if (back_why or green_why or later_why or open_why) else None
         if held is not None:
             rec["outcome"], code = HELD, 1
             rec["detail"] += "; held at %s — a hand lifts it on msa2: %s" % (
@@ -2182,8 +2363,9 @@ def main(argv):
         return after_boot(state, conf, roster)
     try:
         upto = walked(walk.stations(PART, roster["boxes"]), feed.LIVE_BUILT)
-        rebooting = to_reboot(roster, upto)
+        rebooting, later = split_at_own(roster, to_reboot(roster, upto))
         own = own_box(roster, upto)
+        opens = OPEN in upto
     except ValueError as e:
         print("%s refused: %s — nothing touched\n%s" % (TAG, e, USAGE), file=sys.stderr)
         return 2
@@ -2209,7 +2391,7 @@ def main(argv):
     ending = {"mine": "ended"}
     if carry is not None:
         try:
-            return carry_on(roster, state, lock_fd, conf, carry, upto, ending)
+            return carry_on(roster, state, lock_fd, conf, carry, upto, ending, later, opens)
         finally:
             tell_feed(state, ending["mine"])
     why, stands = feed.live_check(state)
@@ -2217,7 +2399,7 @@ def main(argv):
         say("refused: %s — this start did nothing" % why)
         return 0
     try:
-        return run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending)
+        return run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, later)
     finally:
         # Last, and however the run ended: the entry says again what would start. A run that
         # was killed never gets here; its unit's stop step writes the entry in its place.

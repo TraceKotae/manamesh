@@ -18,7 +18,8 @@ import walk  # noqa: E402
 
 # Six boxes in the press's order, as the roster has them: the third is the press's own.
 BOXES = [{"name": "nas"}, {"name": "kopia"}, {"name": "msa2", "own_store": True},
-         {"name": "nixci", "away": "ci"}, {"name": "wallbee", "away": "this wall, gatus"},
+         {"name": "nixci", "away": "ci"},
+         {"name": "wallbee", "away": "this wall, gatus", "wall": True, "watch": True},
          {"name": "forgebee", "away": "the forge"}]
 NAMES = [box["name"] for box in BOXES]
 
@@ -68,6 +69,24 @@ class Lists(unittest.TestCase):
                          {"reboot-msa2": "the hub goes blind", "green": "services back",
                           "reboot-nixci": "ci", "reboot-wallbee": "this wall, gatus",
                           "reboot-forgebee": "the forge", "open": "main opens"})
+
+    def test_part_3_marks_the_reboot_that_takes_the_walls_own_screen_and_the_watch_tower(self):
+        # The page on the wall cannot draw across the reboot of the box it runs on, and the
+        # spine cannot read Gatus across its box's: each such station says so, by the roster's
+        # flags, and no other does — a flag that is not `true` marks nothing.
+        acts = walk.stations(3, BOXES)
+        self.assertEqual([a["id"] for a in acts if a.get("wall")], ["reboot-wallbee"])
+        self.assertEqual([a["id"] for a in acts if a.get("watch")], ["reboot-wallbee"])
+        odd = [dict(box, wall="yes", watch=1) if box["name"] == "nixci" else box for box in BOXES]
+        self.assertEqual([a["id"] for a in walk.stations(3, odd) if a.get("wall") or a.get("watch")],
+                         ["reboot-wallbee"])
+        # A box before the press's own may carry them too: the walk spells no box.
+        early = [dict(box, wall=True) if box["name"] == "kopia" else box for box in BOXES]
+        self.assertEqual([a["id"] for a in walk.stations(3, early) if a.get("wall")],
+                         ["reboot-kopia", "reboot-wallbee"])
+        # Parts 1 and 2 take nothing away from the wall: their boxes' stations carry neither.
+        for part in (1, 2):
+            self.assertFalse([a for a in walk.stations(part, BOXES) if "wall" in a or "watch" in a])
 
     def test_part_3_names_its_last_span_for_any_number_of_boxes_after_its_own(self):
         cases = [(BOXES[:3], "the rest"),                       # none after it

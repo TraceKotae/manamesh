@@ -479,7 +479,7 @@ ADR-0102's amendments of those days.)
   the tap cannot change what is staged; the part takes that update or refuses it. It would
   start only where the press's roster lets a run walk the part whole (`through = "stage"`,
   [`hosts/msa2/press/roster.nix`](../../hosts/msa2/press/roster.nix)); between the part's
-  real runs msa2's says `gates` until part 3 is built, and the row says `the roster stops
+  real runs msa2's says `gates` until the press runs whole from the wall, and the row says `the roster stops
   part 2 at its gates, so the wall does not start it` — save while the newest prepared
   update is the one the estate last went live on, when the part's own refusal comes first,
   `the update run … prepared went live at … — part 1 prepares the next`, until part 1
@@ -493,12 +493,10 @@ ADR-0102's amendments of those days.)
   `pressmenustage` taps row 2 twice and holds the start to the update the entry named.
 - **Part 3's row says the part's own answer** (Daniel, 2026-11-23, [[pi-consolidation]] #53;
   ADR-0102's amendment of that day): its check — a part running, a hold, `main` closed with
-  nothing staged — then `no update is staged — part 2 stages one`, then `part 3 is built as
-  far as its backup, so the wall does not start it` (its `backup` since #54, the station
-  name moving as each is built). The part is built along its walk, a
-  station a session, and the row takes no tap until it is built whole and an update is
-  staged; a run by hand on msa2 walks what is built ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md),
-  «A run of part 3, as far as it is built»). When it would start, its second tap posts
+  nothing staged — then `no update is staged — part 2 stages one`. While the part was built
+  along its walk it said how far it was built and took no tap; since 2026-11-25 it is built
+  whole ([[press-boxes-after-msa2]]) and the row takes a tap on an update every box has staged
+  ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «A run of part 3»). When it would start, its second tap posts
   `/api/press/3/start` with no update after it: part 3 takes the one that is staged.
   For as long as its merge request in manamesh's repo is open, the forge tile says `1 MR`
   and *waiting on you* counts it, though it is the press's to merge and no decision a
@@ -1653,7 +1651,10 @@ is three parts, started on different days, and the band shows the one that runs:
   old press had 22, so a node is 46 px and a name reads from the sofa. Under each station
   is one line: what it did and how long it took once it is done; its count, or what it is
   doing, while it runs; why, once it is bad; and what it will take away while it is still
-  ahead — `the hub goes blind` at msa2's reboot, `this wall, gatus` at wallbee's. A station
+  ahead — `the hub goes blind` at msa2's reboot, `this wall, gatus` at wallbee's. A line
+  holds 25 characters at the wall's 1920 px and a longer one is cut — measured with
+  `check.py`'s own `cut` on 2026-11-25, which reds a cut line in every band scene — so a
+  station's words are written to fit. A station
   that counts fills by its count, one with a usual length by that, and every other lit one
   orbits. Boxes that work side by side each fill by themselves.
 - **`now` and `next`:** the part's own sentence where it gives one — without one, what each
@@ -1714,8 +1715,8 @@ fixed, and the structural one holds whatever the wording later becomes:
 `.spineverdict` is shrinkable, wrapping and capped at a third of the row, so the teeth
 keep two thirds no matter what any future wording does.
 
-Four behaviours that exist to stop the wall lying. Each rests on what a STATION says of
-itself — `down`, `blind` — and no longer on its place in one ladder:
+Six behaviours that exist to stop the wall lying. Each rests on what a STATION says of
+itself — `down`, `blind`, `wall`, `watch` — and no longer on its place in one ladder:
 
 - **The red storm is explained, not hidden.** Part 3 stops every service on purpose, so
   Gatus reddens on purpose. While a station that says it keeps the services off is running,
@@ -1741,15 +1742,32 @@ itself — `down`, `blind` — and no longer on its place in one ladder:
   band (`no word from msa2 for …`), and past the same bound it alarms with the station it
   stopped at. msa2 serves its last payload for about a minute and a half after it returns,
   and both reads keep speaking until a fresh one arrives.
+- **The wall's own screen going dark.** The reboot of the box the wall's kiosk runs on —
+  wallbee's, a station that says `wall` — takes the page with it, so no latch can speak
+  across it and nothing is timed. Part 3 waits a beat before it sends that reboot, and on
+  the wall alone the band spends it on a calm line over the dimmed walk: `the wallbee reboot
+  — this wall goes dark and comes back by itself in about a minute`. The wall's last frame
+  says what is about to happen; the kiosk that comes back loads afresh and draws the walk as
+  it stands. Only a page that was up before the station began draws the line, so a kiosk back
+  before the press has read wallbee back — it asks every 15 s — keeps the station's own line.
+  A workstation's screen stays lit, so it keeps the station's own line too (Daniel,
+  2026-11-25, D2 of [[pi-consolidation]] #59; [[press-boxes-after-msa2]]).
+- **The watch-tower away on purpose.** The same reboot takes Gatus's pod, and the spine's
+  read fails for about a minute. While a station that says `watch` runs, in a run whose word
+  is fresh, the spine goes stale under the caption `unreachable · expected — the press: the
+  wallbee reboot`, without the alarm colour. It is time-boxed by the blind window's bound
+  from the station's own start — past it, `unreachable · wallbee has not come back in 11m`,
+  in the alarm hue — and asked of the host feed's entry, every 5 s and every second between,
+  never of the estate's 60 s poll, so it turns when the bound passes. A station that ended,
+  one with no start to time, or a word gone stale leaves the plain alarm.
 
 **What ends the re-caption is the run's end, as the entry tells it.** A part that died is
 told as ended once the entry is written again, and today only part 1 and its reporter write
 it — after every ending of part 1's unit, and every thirty minutes. So a part that keeps
 the services off has to write the entry at every ending of its own unit, as part 1 does;
-that is [[press-backup-and-reboot]]'s to build with its stations. Not designed either: what
-the wall says across its own box's reboot — wallbee's turn takes the kiosk and Gatus's pod.
+that is [[press-backup-and-reboot]]'s to build with its stations.
 
-`check.py` fires every row of the table and all four behaviours, in the scenes named
+`check.py` fires every row of the table and all six behaviours, in the scenes named
 `band…` («checking a change», below).
 
 **Seen on the real wall once,** on 2026-11-15: a run of part 1 made to end not prepared.
@@ -2413,13 +2431,15 @@ spans; the three teeth. Then each scene holds one thing:
 | `bandpart2`, `bandhalf` | part 2's boxes side by side under the part's headline, each filling by itself; and half staged — a hold, which stays |
 | `bandpart3`, `bandnoback`, `bandlate`, `bandcount`, `bandup` | the span where the services are off: the time they are expected back, the reds explained on the spine and in the attention pane; nothing said with one usual length missing; the time moving once a station has outrun its own; a station that counts; and past the span, where the same reds are faults again |
 | `bandblind`, `bandoverdue`, `bandquiet`, `bandquietover` | the blind window and the band's own age read, each calm and then past its bound — one poll, then a hub that answers 502, the second pair on eleven minutes of virtual time |
+| `bandwall`, `bandwalldesk`, `bandwallback`, `bandwallrefused`, `bandwallreturned` | wallbee's reboot about to be sent, its station begun after the page loaded: on the wall the calm line over the dimmed walk, on a workstation the station's own line and no calm line; and on the wall once wallbee is back, its reboot refused, or the station begun before the page loaded — a kiosk back before the press read wallbee back — no calm line. The wall scenes load with the kiosk's `?wall=1` (`WALL_SCENES`) |
+| `bandwatch`, `bandwatchover`, `bandwatchturns`, `bandwatchnone`, `bandwatchquiet` | Gatus answering once and then 502 while the host feed goes on: the caption the press's while wallbee's station runs; the alarm with the number past the bound, and turning to it on the host feed's beat when the bound passes after the estate's last read; the plain alarm at a station that does not take Gatus, and when msa2's word is stale |
 | `bandheld`, `bandheldrun` | a hold at a box, forty-two minutes old and still there, with the command that lifts it; and the same under a part 1 seven minutes into its run |
 | `banddone3`, `banddone3over` | part 3 ended live, all three teeth made, and gone past its three minutes |
 | `bandother` | a walk under another run's name: the entry takes none of it, and nothing opens |
 
 All of them run in the far zone (below), since the band shows three kinds of time: when a
 product was made, since when a hold stands, and when the services are expected back.
-Forty-seven ways the band could go wrong were each made once — in `app.js`, in `app.css`
+Fifty-six ways the band could go wrong were each made once — in `app.js`, in `app.css`
 or in the press's `feed.py` — and each failed a scene.
 
 ⭐ **A check picks its subject from the capture, or brings its own — never names one.** Two
