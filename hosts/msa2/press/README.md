@@ -2210,11 +2210,12 @@ is handed the same roster and reads none.
   box fired inside a run's outage on 2026-11-25 (12:37:03Z, #57's first run) and failed its two
   self-test boxes against the stopped gateway. A failed unit keeps `hosts_msa2` red after a run
   that ends before msa2's reboot, until a hand resets it once it has read why; msa2's reboot clears
-  it otherwise. Nothing tells such a red from a real one.
+  it otherwise. Nothing tells such a red from a real one ([[press-outage-failed-checks]]).
 - **A login that ends inside msa2's boot.** A session of `estate-off`, the estate's off button's
   user, ended at 13:38:26Z on 2026-11-25, inside msa2's boot (#57's third run), before systemd
   could attach it: `session-3.scope` failed (`resources`). A failed scope keeps `hosts_msa2` red —
-  and so `green` — until a hand resets it, so a real run could hold at `green` for it.
+  and so `green` — until a hand resets it, so a real run could hold at `green` for it
+  ([[boot-login-failed-scope]]).
 - **A pool the lane cannot tell from none.** The lane prints `pool=none` for a box with no
   pool and for one whose pool `zpool` did not list: a box is held to the pool it showed before
   its reboot, and one that showed `none` there — nas or kopia with their pool already gone —
