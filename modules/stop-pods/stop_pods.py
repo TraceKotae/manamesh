@@ -47,7 +47,8 @@ SCHEMA = "stop-pods/v1"
 # Set by modules/stop-pods.nix. Both unit lists are baked at EVAL in both dialects
 # (ADR-0080 rule 4) and never spelled here: hub and ntfy have each changed dialect, and
 # the two literals that outlived a move cost two press runs with the estate stopped
-# (CLAUDE.md). Nothing in this file may quote a service unit name.
+# (a name that lives in two dialects resolved once at eval). Nothing in
+# this file may quote a service unit name.
 STOP_UNITS = os.environ.get("STOP_UNITS", "").split()
 KEEP_UP_UNITS = os.environ.get("KEEP_UP_UNITS", "").split()
 PROGRESS_FILE = os.environ.get("PROGRESS_FILE", "/run/manamesh-stop-pods.json")
@@ -111,9 +112,10 @@ def unit_states(units):
     """States keyed by unit — or None when the READ itself failed.
 
     ⚠ None is not {}. A rollup keyed on "is there an answer?" cannot tell a failed SUBJECT
-    from a failed CHECK, and the check fails far more often (buildpi's `all_ok`, CLAUDE.md).
-    Returning {} here would make every unit look like it had not stopped; returning None
-    lets the caller leave the state it learned NOTHING about untouched, and say so."""
+    from a failed CHECK, and the check fails far more often (buildpi's `all_ok`,
+    [[pibuilder-rollup-verdicts]]). Returning {} here would make every unit look like it
+    had not stopped; returning None lets the caller leave the state it learned NOTHING
+    about untouched, and say so."""
     if not units:
         return {}
     args = []
@@ -173,9 +175,10 @@ def forced_containers(since_epoch, names):
 
     `--since @<epoch>`, never a formatted stamp: journalctl reads the BOX's timezone and
     msa2 runs CEST, so a bare UTC stamp lands two hours early and returns nothing
-    (CLAUDE.md). `-t dockerd`, docker's own lines: a container's log comes through
-    docker.service as well, under the container's id, so by that unit a log line quoting
-    these words would read as a force-kill ([[force-kill-check-reads-quotes]])."""
+    (`journalctl --since` reads the BOX's timezone). `-t dockerd`, docker's own
+    lines: a container's log comes through docker.service as well, under the container's
+    id, so by that unit a log line quoting these words would read as a force-kill
+    ([[force-kill-check-reads-quotes]])."""
     try:
         p = subprocess.run(
             ["journalctl", "-q", "-t", "dockerd", "--no-pager",
@@ -183,8 +186,9 @@ def forced_containers(since_epoch, names):
             capture_output=True, text=True, timeout=SCTL_TIMEOUT_S,
             env={**os.environ, "TZ": "UTC"})
     except (subprocess.TimeoutExpired, OSError):
-        # ⚠ Distinguish "none" from "could not look" (CLAUDE.md): a silent [] here would
-        # report a clean stop on a run nothing read.
+        # ⚠ Distinguish "none" from "could not look"
+        # (a probe that could not look reports unread, never fine): a silent []
+        # here would report a clean stop on a run nothing read.
         log("could not read docker's journal — force-kills for this run are UNKNOWN, "
             "not zero (hosts_msa2's container-force-killed still covers them)")
         return [{"container": "<journal unread>", "id": "", "grace": "", "signal": ""}]
@@ -473,7 +477,7 @@ def configured():
     2026-09-05: `manamesh-stop-pods` at a root prompt logged "nothing declared to stop on
     this host", exited 0, and left all 46 containers up. Someone who read that as "the
     estate is stopped" would then reboot nas under a live hard NFS mount, which is the
-    2026-08-23 incident verbatim (CLAUDE.md's storage lesson).
+    2026-08-23 incident verbatim (msa2's pods stop before nas reboots).
 
     An EMPTY list stays legitimate — it is exactly what nas and kopia declare, and it is
     what lets `manamesh-safe-stop` be one shape on three boxes. What is refused is an

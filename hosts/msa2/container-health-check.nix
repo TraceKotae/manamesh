@@ -23,7 +23,7 @@
 # The test seam is the docker binary itself (DOCKER, and BOUND_S to keep the hang short): the
 # build runs the lines the live tick runs against a stub that also checks the call it gets, so
 # every verdict — names, none, a failing docker, a hanging one, one failing only the second
-# question — is proven here. A check whose red never ran is unshipped code (CLAUDE.md).
+# question — is proven here. A check whose red branch never ran is unshipped code.
 { pkgs }:
 let
   script = pkgs.writeShellApplication {

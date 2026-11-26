@@ -43,10 +43,10 @@ The sequence this implements, in the task file's easy words:
                      Gatus drains green -> the boxes after msa2 (6-boxes: nixci) ->
                      receipt (incl. every sibling's outcome)
 
-Every exit path writes WHICH point it exited at and why into the state file (the
-CLAUDE.md which-exit rule) — hoststats relays that file to the hub, and the unit's own
-failure reds `hosts_msa2` through the failed-units count (the decided failure channel:
-no dedicated dead-man row, Daniel 2026-08-18).
+Every exit path writes WHICH point it exited at and why into the state file
+(a run with many exits records which one it took) — hoststats relays that
+file to the hub, and the unit's own failure reds `hosts_msa2` through the failed-units
+count (the decided failure channel: no dedicated dead-man row, Daniel 2026-08-18).
 
 Descended from the retired `ci/flake-lock/open-lock-mr.py` (recover:
 `git show 0275c69^:ci/flake-lock/open-lock-mr.py`); its scars carried over: the
@@ -498,7 +498,7 @@ def _api(path: str, token: str, data: dict | None = None, method: str | None = N
          base: str | None = None, project: str | None = None):
     """One GitLab API call. base/project default to the forge + manamesh; sibling
     repos pass their own (TWO GitLabs exist — the host is explicit per call, never
-    a trusted default: the glab-host lesson, CLAUDE.md)."""
+    a trusted default: the glab-host lesson, ADR-0070's trap (b))."""
     url = "%s/api/v4/projects/%s%s" % (
         base or FORGE_URL, urllib.parse.quote(project or PROJECT, safe=""), path)
     req = urllib.request.Request(
@@ -2388,7 +2388,8 @@ def resolve_recipes(dry: bool = False) -> list:
 #                            image-seeded /nix volume, 2026-09-04 — [[gate-image-nix-cache]])
 # The declared-pin lint (ci/declared-pin-lint.py) imports THIS parser and THIS scan set, so
 # "every image line is declared" (the lint) and "every declared line moves" (the walk) are
-# one enumeration — parser and trigger are one capability (CLAUDE.md).
+# one enumeration — parser and trigger are one capability
+# (a parser and its trigger changed together).
 # The GitLab CI files among them are the homes where a job's `services:` list carries images
 # too — a scratch database beside a job (the gate's authentik-walk, [[authentik-walk-in-gate]]).
 # One form is read there, `- name: <image>` with its marker on that line; any other form is a
@@ -4250,8 +4251,8 @@ def merge(token: str, iid: int, head_sha: str, title: str,
           base: str | None = None, project: str | None = None,
           marker: bool = True, regate=None, point: str = "4-merge",
           name: str = "manamesh") -> str:
-    """sha-pinned squash merge (race-safe against a moved branch — the CLAUDE.md lesson),
-    which SURVIVES A FOREIGN LANDING ([[press-merge-rebase]]).
+    """sha-pinned squash merge (race-safe against a moved branch: GitLab merges the pinned
+    head or nothing), which SURVIVES A FOREIGN LANDING ([[press-merge-rebase]]).
 
     GitLab refuses with 405/406 both while it re-checks mergeability and when the branch
     has fallen behind an ff-only main, so the code alone cannot tell a wait from a wall:
@@ -4699,8 +4700,8 @@ def fresh_receipt(d, not_before: str):
     the discipline the shutdown wrapper reads it with: the schema must be the one this
     reader knows, and a receipt STARTED before this point began is a different run's —
     the stop writes no file at all on its refusal path, so a stale one from earlier in
-    the boot would otherwise be read as this run's verdict (the "key on an observation
-    NEWER than the trigger" rule, CLAUDE.md)."""
+    the boot would otherwise be read as this run's verdict
+    (keys on an observation NEWER than its trigger)."""
     if not isinstance(d, dict):
         return None, "no receipt could be read"
     if d.get("schema") != STOP_RECEIPT_SCHEMA:
@@ -5305,7 +5306,7 @@ def reboot_note(st: dict) -> str:
 def resume_action(st, boot_id: str = "") -> str:
     """Pure routing (self-tested): 'noop' | 'live' | 'resume' | 'died'. Every
     ACTIVATION runs the resume unit — switch-to-configuration starts every wantedBy
-    oneshot, not only a boot (the CLAUDE.md lesson) — so "a run parked here means msa2
+    oneshot, not only a boot ([[hub-press-band-phantom]]) — so "a run parked here means msa2
     rebooted" is a premise, and it was false on 2026-09-03: a press landing that
     changed nothing on msa2 live-switched at 4-staged, this tail called the LIVE run
     dead, failed the activation and quarantined the sha. The run records the boot id
@@ -5506,9 +5507,9 @@ def resume():
     # 5.8's receipt: the safe-reboot unit's own lines from the boot this run recorded —
     # the only place they survive, since the stop unit's receipt file lives on tmpfs and
     # the pair was dropped before the sync. Read by BOOT ID, never `-b -1`: this tail
-    # runs on every activation (CLAUDE.md), and "the previous boot" is this run's only
-    # when nothing booted in between. Recorded on the station it belongs to (the wall
-    # relays `points`) and under `reboot` for the receipt's clause.
+    # runs on every activation ([[press-resume-boot-premise]]), and "the previous boot" is
+    # this run's only when nothing booted in between. Recorded on the station it belongs to
+    # (the wall relays `points`) and under `reboot` for the receipt's clause.
     _state["reboot"] = safe_reboot_receipt(st.get("boot_id") or "")
     note = reboot_note(_state).strip()
     _state["points"]["5.8-reboot"] = "%s · %s" % (

@@ -27,7 +27,7 @@
   #
   # This host gets no mesh DNS. The NetBird zone is distributed per-group (netbird/dns.tf)
   # to resolvers that can program systemd-resolved; msa2 can, this host cannot. curl's
-  # --resolve — the estate's usual answer (CLAUDE.md; hosts/msa2/kestra-stats.nix) — is no
+  # --resolve — the estate's usual answer (hosts/msa2/kestra-stats.nix) — is no
   # help here because the caller will be **git**, which takes no such flag. So the same
   # whisper-IP precedent (a literal mesh IP at the point of use, with the peer as its
   # truth) lands as an /etc/hosts pin for the one name the deploy loop will need.

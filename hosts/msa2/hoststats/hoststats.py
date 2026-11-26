@@ -131,7 +131,8 @@ KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
 # ([[pi-kernel-lag-visibility]], ADR-0078; srv_acc_pihealth_tcp). The kopia hubstats
 # mold for the third time — 8731 kopia, 8732 the Pi lane's build manifest, 8733 here.
 # What only the BOX can know: which system it booted versus which one it has since
-# switched to. Mesh IPs pinned, not names: estate hosts have no mesh DNS (CLAUDE.md).
+# switched to. Mesh IPs pinned, not names: not every box resolves mesh names, though msa2,
+# where this runs, does — why this pin stays is [[investigate-host-mesh-dns]]'s to say.
 # Re-pin here if a Pi ever re-enrolls. watchpi left this list when Gatus moved to wallbee and
 # took its address along: the address every health publisher pushes to is a pod now, which
 # serves no facts ([[watchtower-on-beelink]]); wallpi and buildpi left it when they retired

@@ -15,9 +15,10 @@
 #   2. exit-steer — `iif wt0 lookup 100` (v4 + v6): ONLY traffic that ARRIVED on the mesh
 #      interface is routed by table 100, i.e. into the tunnel. A oneshot with a preStop; it
 #      never waits for anything, because a wait in the boot transaction is exactly what deadlocks
-#      a container's READY (CLAUDE.md, measured 2026-08-30). The kernel accepts an `iif` rule for
-#      a device that does not exist yet and attaches it when the device appears — pinned by the
-#      VM test (T8), because netbird creates wt0 seconds after this unit ran.
+#      a container's READY (new-service-onboarding.md §2, measured 2026-08-30). The kernel
+#      accepts an `iif` rule for a device that does not exist yet and attaches it when the
+#      device appears — pinned by the VM test (T8), because netbird creates wt0 seconds after
+#      this unit ran.
 #   3. table inet exit — SNAT onto mlv0's Mullvad address, and the KILL SWITCH: anything that
 #      came in on wt0 and would leave by any interface but mlv0 is DROPPED. A dead tunnel fails
 #      CLOSED — the device loses internet, nothing ever leaves msa2's uplink with its home address
@@ -139,8 +140,9 @@ in
     };
 
     # 2. steering. `del` before `add` makes a restart idempotent; the `|| true` guards the
-    # deletion of a rule whose expected state is "not there yet" — never a read (CLAUDE.md's
-    # bare-|| true lesson: the `add` below is the policy, and it cannot pass while failing).
+    # deletion of a rule whose expected state is "not there yet" — never a read
+    # (a sentinel, never a bare `|| true`; the `add` below is the policy, and it
+    # cannot pass while failing).
     systemd.services.exit-steer = {
       description = "exit: steer traffic arriving on ${mesh} into table ${table} (the Mullvad tunnel)";
       wantedBy = [ "multi-user.target" ];

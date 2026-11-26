@@ -30,8 +30,10 @@
 #      note's commands from elsewhere on the estate never count.
 #   7. every ADR-NNNN that CLAUDE.md names is an ADR in docs/adr/
 #      ([[claude-md-trunk]]) — the pointers that are not paths.
+#   8. nothing outside the files that describe CLAUDE.md names it ([[claude-md-trunk]]):
+#      every session reads it, so a comment states its reason in its own words.
 #
-#   reflint.sh [--root DIR]   # --root: run checks 1, 4, 5, 6 and 7 against DIR instead
+#   reflint.sh [--root DIR]   # --root: run checks 1, 4, 5, 6, 7 and 8 against DIR instead
 #                             # (the fixture inversion in ci/forge-gate.yml)
 #
 # Any other argument is refused (exit 2): a mistyped --root used to run the
@@ -158,6 +160,33 @@ for cmd_file in "$ROOT/CLAUDE.md"; do
     [ "$found" = yes ] || err "CLAUDE.md: $num names no ADR in docs/adr/"
   done < <(grep -oE '\bADR-[0-9]{4}\b' "$cmd_file" | sort -u)
 done
+
+# ---- 8. nothing outside the files that describe CLAUDE.md names it -------------
+# A comment that cites "(CLAUDE.md)" outlives the line it pointed at: the 09-06 cull left
+# comments citing lessons it had removed, one of them a line that was false
+# ([[claude-md-trunk]]). Every session reads CLAUDE.md at its start, so nothing needs to
+# point at it (Daniel): a comment states its reason in its own words, or points at the
+# lesson's home — an ADR, a doc, a task. Not read, each for its reason: the task files
+# and ADR bodies keep their text by law (history in transit; records amended, never
+# rewritten); this file, the gate, the waivers and the two notes that describe CLAUDE.md
+# speak of it as a file; obsidianai, its agent box, silverbullet-sync and estate-graph's
+# self-test mean another CLAUDE.md.
+CITE_SKIP='^(docs/tasks/|docs/adr/[0-9]|CLAUDE\.md$|ci/reflint-fixture/|ci/reflint-waivers\.txt$|tools/reflint\.sh$|ci/forge-gate\.yml$|docs/README\.md$|tools/README\.md$|app/obsidianai/|hosts/msa2/obsidianai-box/|app/silverbullet-sync/|tools/estate-graph\.py$)'
+if [ -f "$ROOT/CLAUDE.md" ]; then
+  # dot-directories are skipped as a class: .git, and the worktrees tools park under .claude
+  hits=$(grep -rnIH --exclude-dir='.?*' 'CLAUDE\.md' "$ROOT") \
+    || [ $? -eq 1 ] || err "check 8 unread — the search for mentions of CLAUDE.md failed"
+  # the sentinel: the notes that describe CLAUDE.md always name it, so a search that finds
+  # no mention at all did not look — never "nothing names it"
+  [ -n "$hits" ] || err "check 8 unread — the search found no mention of CLAUDE.md anywhere"
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    file=${hit%%:*}; rest=${hit#*:}; line=${rest%%:*}
+    rel=${file#"$ROOT"/}
+    [[ $rel =~ $CITE_SKIP ]] && continue
+    err "$rel:$line names CLAUDE.md — every session reads it; state the reason in its own words"
+  done <<< "$hits"
+fi
 
 # stale waivers: a waived token no longer mentioned is residue — remove it
 if [ "$FIXTURE" -eq 0 ] && [ -f "$WAIVERS" ]; then

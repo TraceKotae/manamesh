@@ -29,8 +29,8 @@
 # The test seam is the zpool binary (ZPOOL, BOUND_S to keep a hang short, NOW for the clock): the
 # build runs the lines the live tick runs against a stub answering with nas's and kopia's real
 # readouts, one field changed per case, and checking the call it gets — so every verdict, the 65 days
-# from both sides and every way of not reading is proven here (CLAUDE.md: a red that never ran is
-# unshipped).
+# from both sides and every way of not reading is proven here
+# (a check whose red branch never ran is unshipped code).
 { pkgs, zfs, pool }:
 let
   inherit (pkgs) lib;

@@ -56,7 +56,8 @@ implements the migration is `tasks/done/docs-colocate-drain.md`.)
   in editors, and under grep. Never `[[wikilinks]]` outside `docs/tasks/` board
   notation (GitLab does not render them in repo files). Gate-enforced: the `ref-lint`
   job (`tools/reflint.sh`) reds on dead relative links, a broken ADR index, dead task
-  `adr:` anchors, dead path and ADR mentions in CLAUDE.md, and a
+  `adr:` anchors, dead path and ADR mentions in CLAUDE.md, a file that names CLAUDE.md
+  instead of saying its reason (every session reads CLAUDE.md), and a
   [`tools/README.md`](../tools/README.md) out of step with its directory. Declared
   references are a separate layer with its own law: "The estate graph" below.
 

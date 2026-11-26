@@ -1293,8 +1293,9 @@ premerge() { # everything that must hold before the merge is sent
         log "--anyway: merging without waiting for the estate; estate-sync said: $(bash "$ROOT/tools/estate-sync.sh" 2>&1 | tr '\n' ' ')"
         return 0
     fi
-    # One change lands at a time (CLAUDE.md): the estate is in sync on every box before the next
-    # merge, so no box skips a version and none is mid-apply when its next poke arrives.
+    # One change lands at a time (one change in flight, estate-wide): the estate is
+    # in sync on every box before the next merge, so no box skips a version and none is
+    # mid-apply when its next poke arrives.
     t0=$(date +%s)
     while :; do
         out=$(bash "$ROOT/tools/estate-sync.sh" 2>&1)

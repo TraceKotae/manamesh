@@ -204,8 +204,9 @@ in
       description = "Stop every manamesh service except the keep-up pair";
       # NOT wantedBy anything: this unit is started BY a caller, never by a target. In
       # particular it is not hooked to shutdown.target — ordering a stop of 26 services
-      # into the shutdown transaction is how you get an ordering cycle, and systemd breaks
-      # those by DELETING an arbitrary job (CLAUDE.md). The wrapper calls it explicitly.
+      # into the shutdown transaction is how you get an ordering cycle, and systemd breaks those
+      # by DELETING an arbitrary job (systemd breaks a cycle by deleting a job).
+      # The wrapper calls it explicitly.
       serviceConfig = {
         Type = "oneshot";
         # ⚠ RemainAfterExit is deliberately UNSET. With it, a second
@@ -214,7 +215,8 @@ in
         # price is that a successful run leaves `ActiveEnterTimestamp` EMPTY (a plain
         # oneshot goes activating -> inactive and never enters active), so "did it run?"
         # is answered by `ExecMainStartTimestamp` + `Result`, never by the timestamp a
-        # failed-unit sweep would read (CLAUDE.md's corollary).
+        # failed-unit sweep would read (measured on msa2's CI image loader,
+        # hosts/msa2/ci-images.nix).
         TimeoutStartSec = toString startTimeoutSec;
         ExecStart = "${stopPods}/bin/manamesh-stop-pods";
       };

@@ -452,7 +452,7 @@ function tweenReading(el, val) {
 // lane's countdown, which is exactly the element Daniel objected to. A hand-maintained
 // list of tickers is a list someone has to keep correct forever; asking the element how
 // recently it last changed cannot be forgotten, and it classifies sites that do not
-// exist yet. (CLAUDE.md: fix the class, not the instance.)
+// exist yet. (fix the class, not the instance.)
 //
 // The threshold has to sit between the two clocks that drive this page: above the 1 Hz
 // view clock, so a per-second countdown is always caught, and below the 5 s host poll,

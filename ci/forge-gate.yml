@@ -444,8 +444,8 @@ tasks-lint:
 # Relative md links resolve; ADR index ↔ directory both ways; task adr: anchors real;
 # CLAUDE.md path mentions exist, root-level docs included (waivers: ci/reflint-waivers.txt,
 # stale waivers red); CLAUDE.md stays under its line budget and width and carries no date
-# stamp ([[claude-md-plain]], [[claude-md-trunk]]); every ADR it names exists;
-# tools/README.md and tools/ agree both ways ([[tools-readme]]).
+# stamp ([[claude-md-plain]], [[claude-md-trunk]]); every ADR it names exists, and
+# nothing else names it; tools/README.md and tools/ agree both ways ([[tools-readme]]).
 # The fixture inversion is the needs-lint idiom: teeth proven on every run — and each
 # seeded fault must be NAMED in the fixture's output, so one check going blind cannot
 # hide behind another still firing (the fixture runs with a budget of 1 line).
@@ -465,6 +465,7 @@ ref-lint:
       out=$(cat fixture.out)
       for fault in 'dead link' 'path mention does not exist' '(missing-guide.md)' 'date stamp' \
                    'over its line budget' 'wider than' 'names no ADR' \
+                   'names CLAUDE.md' \
                    'a tool without an entry' 'an entry without its tool'; do
         case $out in *"$fault"*) ;; *) echo "ERROR: seeded fault not named: $fault"; exit 1 ;; esac
       done

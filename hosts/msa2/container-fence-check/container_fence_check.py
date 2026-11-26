@@ -22,8 +22,8 @@ So each look asks three things, and fires one real packet:
     forwards no IPv6. That is read here on every look, so the day it is switched on is a red
     row and not a line in a header.
 
-THREE ANSWERS, never two (CLAUDE.md: a probe that could not look reports unread, never
-fine). A look that could not be made — docker did not run the knock, the far end answered
+THREE ANSWERS, never two (a probe that could not look reports unread, never fine).
+A look that could not be made — docker did not run the knock, the far end answered
 nobody, iptables could not be asked — pushes NOTHING while it is younger than DEFER_S, and
 red by name after. The row's own heartbeat (control/watchpi/gatus/config.yaml) is the outer
 bound for a reporter that does not run at all.

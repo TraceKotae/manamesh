@@ -36,8 +36,8 @@
 # carries zero capability (modules/deploy-poke.nix), the tick re-walks the whole
 # share exactly as before. ⚠ Proven by firing once, on purpose, after landing —
 # a path unit reads `active (waiting)` whether or not it can ever fire (the
-# CLAUDE.md symlink lesson); the boot-time risk is the share automount not yet
-# mounted when the watch is armed, which RequiresMountsFor= orders away.
+# symlink lesson, [[pi-kernel-lag-visibility]]); the boot-time risk is the share
+# automount not yet mounted when the watch is armed, which RequiresMountsFor= orders away.
 #
 # Idempotence: remote branch exists ⇒ the push landed ⇒ delete the folder and
 # move on. A crash between push and delete re-enters there. A re-export under

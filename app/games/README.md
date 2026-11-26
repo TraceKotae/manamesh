@@ -114,9 +114,9 @@ so nobody reads the lower number as a downgrade.
 ⚠ **The Minecraft pack served at `/pack/` does NOT move with the press.** It is served from
 the store because a container sees `/nix/store`, but the path changes only when a deliberate
 pack PR merges — **minecraft takes no automated updates, mods included, by decision**
-(CLAUDE.md's one exception; `app/minecraft/README.md`). This migration changed where the
-manifest is served from, never how it moves: a merged pack PR changes the path, nginx inside
-restarts at the converge, and friends' launchers see the new manifest on the next launch —
+(`update-guide.md`'s moved-by-hand list; `app/minecraft/README.md`). This migration changed
+where the manifest is served from, never how it moves: a merged pack PR changes the path, nginx
+inside restarts at the converge, and friends' launchers see the new manifest on the next launch —
 exactly as before, minus the env-file hop the pod needed to see a path outside its own app dir.
 
 ## Ops (from msa2)

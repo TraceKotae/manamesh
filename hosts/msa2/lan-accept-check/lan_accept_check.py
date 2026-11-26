@@ -17,8 +17,8 @@ THE ROADS — each box's table as only that box can read it, every producer writ
   pihealth:<path>  the four Pis: filter_v4/filter_v6 in their pihealth facts, as msa2's
                    hoststats last fetched them — no second fetch, no second address list
 
-THREE ANSWERS PER BOX, never two (CLAUDE.md: a probe that could not look reports unread,
-never fine):
+THREE ANSWERS PER BOX, never two
+(a probe that could not look reports unread, never fine):
   read, clean   the newest table, younger than STALE_S, walks clean
   a door        the newest table read has an accept beyond the chosen list — red at once, and
                 red until a newer table walks clean, however long the box is dark after it

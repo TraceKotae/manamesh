@@ -19,7 +19,7 @@
 # ⭐ THE FIX IS SHAPE, NOT CARE. Per-service chain names (MANAMESH-CTR-NAT-vault) would
 # also work and would keep N units — but it leaves the next author one forgotten suffix
 # away from the same outage, which is the definition of a default rather than an
-# enforcement (CLAUDE.md: fix the class, not the instance). One unit that renders every
+# enforcement (fix the class, not the instance). One unit that renders every
 # member cannot collide with itself: adding the third container is one member line, and
 # there is no second writer of the chain to race.
 #
@@ -28,7 +28,7 @@
 #            reach the control plane and the relays. NOT `networking.nat`: that option's
 #            internalInterfaces feeds dhcpcd's config, and a live switch then restarts
 #            dhcpcd, whose stop deletes msa2's default route (measured 2026-08-22,
-#            ~75 min dark — CLAUDE.md's restart-footprint lesson). Own-chain rules in a
+#            ~75 min dark — what a knob restarts). Own-chain rules in a
 #            oneshot touch neither dhcpcd nor the firewall unit.
 #   * filter — explicit FORWARD accepts for the veth: the only way a cable's traffic and
 #            its replies cross msa2, whose FORWARD policy is DROP (ADR-0068 #11,
@@ -201,9 +201,9 @@ in
 
         # Pre-this-file per-service chains, unhooked wherever they survive a switch. The
         # `|| true`s guard cleanup of objects whose expected state is "already gone" —
-        # not a read whose failure could be mistaken for success (CLAUDE.md's bare-|| true
-        # lesson); the rebuild below is what establishes the policy, and it cannot pass
-        # while failing.
+        # not a read whose failure could be mistaken for success
+        # (a sentinel, never a bare `|| true`); the rebuild below is what
+        # establishes the policy, and it cannot pass while failing.
         ${lib.concatMapStringsSep "\n" unhook legacyChains}
 
         # Rebuilt from scratch, atomically, every start — idempotent by construction, and

@@ -15,7 +15,7 @@
 # pushes): no container prints NOTHING (not ours to judge), an unreadable log prints
 # `ytqueue-pair-unread,` (what a probe could not look at is not a state it learned), only
 # the warning prints `ytqueue-pair-mismatch,`. Both log verdicts are proven in THIS build
-# against fixture logs — a check whose red branch never ran is unshipped code (CLAUDE.md).
+# against fixture logs — a check whose red branch never ran is unshipped code.
 { pkgs }:
 let
   script = pkgs.writeShellApplication {

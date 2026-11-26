@@ -18,7 +18,7 @@
 
     T0  READY: the exit's job queue is empty once multi-user.target is up — the steering unit
         and the tunnel units wait for nothing (a wait in the boot transaction deadlocks a
-        container's veth; CLAUDE.md, measured 2026-08-30).
+        container's veth; new-service-onboarding.md §2, measured 2026-08-30).
     T1  the tunnel handshakes; the dedicated table holds both default routes; the main table
         never learns mlv0; both steering rules are in place.
     T2  a phone packet to the internet goes THROUGH the tunnel: ping answers, and the ISP side

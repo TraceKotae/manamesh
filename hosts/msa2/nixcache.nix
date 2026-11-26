@@ -546,7 +546,8 @@ in
 
         # The run's completion stamp, written LAST and only here. INFORMATIONAL since the
         # 2026-08-18 revision: nothing alarms on its age, because an on-demand unit has no
-        # cadence to be late against (CLAUDE.md's summonable-probe rule — Daniel rejected
+        # cadence to be late against
+        # (summon a probe that consumes the capacity it tests — Daniel rejected
         # sizing a heartbeat for it twice). The builder's death is discovered at the next
         # attended summon, which is exactly where a human is watching; this stamp just
         # answers "when did it last complete" in triage.

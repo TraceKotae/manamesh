@@ -43,10 +43,10 @@
 #     (`MC_PACK_DIR`) to reach a path outside it (the #431 quarantine); that hop is gone.
 #     ⚠ "Served from the store" is NOT "moves with the press": MINECRAFT TAKES NO AUTOMATED
 #     UPDATES BY DECISION — the pack, its mods and the server pin move only by a deliberate PR
-#     (CLAUDE.md's one exception; app/minecraft/README.md). This file changes where the manifest
-#     is served from, never how it moves; a merged pack PR changes the path here, nginx inside
-#     restarts at the converge, and friends' launchers see the new manifest on the next launch —
-#     exactly as before.
+#     (update-guide.md's moved-by-hand list; app/minecraft/README.md). This file changes where
+#     the manifest is served from, never how it moves; a merged pack PR changes the path here,
+#     nginx inside restarts at the converge, and friends' launchers see the new manifest on the
+#     next launch — exactly as before.
 #   * The BlueMap world map is a read-only bind of /var/lib/games/minecraft-map, which the MC pod
 #     writes as uid 846. The pod's nginx read it as ROOT; this one reads as uid 60, so the tree's
 #     permissions were measured before this was written: 154,888 entries, every one of them

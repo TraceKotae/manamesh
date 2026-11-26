@@ -11,10 +11,10 @@
 #
 # What it deliberately does NOT assert anymore: staleness. The old `no-tick-for-Nh` alarm
 # measured lateness against the 15-min timer; a summoned builder has no cadence to be late
-# against (CLAUDE.md's summonable-probe rule — a heartbeat for an on-demand signal was
-# rejected twice, 2026-08-13). The builder's death is discovered at the next attended
-# summon, which parks and pings the flow that summoned it. `state/last-tick` survives as
-# triage information only.
+# against (summon a probe that consumes the capacity it tests — a heartbeat
+# for an on-demand signal was rejected twice, 2026-08-13). The builder's death is
+# discovered at the next attended summon, which parks and pings the flow that summoned it.
+# `state/last-tick` survives as triage information only.
 #
 # The grace period went with it: under the timer, a blip self-healed within two 15-min
 # ticks, so 45 min of grace kept blips off the tile. A summoned run has no automatic

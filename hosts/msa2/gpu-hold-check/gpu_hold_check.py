@@ -33,7 +33,7 @@ stuck card reaches anyone about fifteen minutes after its last handle closed.
 
 A memory that cannot be written is a verdict, not a pass: a checker whose stamp never
 lands would see a "first sighting" for ever and never red on the exact card it exists to
-catch (CLAUDE.md: a probe that could not look reports unread, never fine).
+catch (a probe that could not look reports unread, never fine).
 """
 
 import datetime

@@ -314,8 +314,9 @@ class TestSystemctlOutputIsNotPiped(unittest.TestCase):
 
 class TestUnreadIsNotSurvivor(unittest.TestCase):
     """A rollup keyed on "is there an answer?" cannot tell a failed SUBJECT from a failed
-    CHECK, and the check fails far more often (buildpi's `all_ok`, CLAUDE.md). A unit whose
-    state could not be READ has not been shown to survive — say so, in its own words."""
+    CHECK, and the check fails far more often (buildpi's `all_ok`,
+    [[pibuilder-rollup-verdicts]]). A unit whose state could not be READ has not been shown
+    to survive — say so, in its own words."""
 
     def test_a_dead_read_yields_unread_not_survivor(self):
         f = FakeSctl({"a.service": ("active", "success")})

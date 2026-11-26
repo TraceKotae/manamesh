@@ -29,9 +29,10 @@
 # THE POSTURE: past the budget the unit DEFERS — a `DEFER:` line naming what was not ready,
 # exit 0, nothing pushed to Gatus — and converges at the next switch that changes it, or at
 # boot. A not-ready Nextcloud (mid-upgrade, maintenance mode, a slow first
-# `maintenance:install`) is "not mine to do yet", never "this failed" (CLAUDE.md's
-# best-effort lesson); every unit's pod-down branch already takes exactly this posture. One
-# not-ready reason is a defect, not timing, and FAILS the unit at the budget: an image whose
+# `maintenance:install`) is "not mine to do yet", never "this failed"
+# (a gate has three verdicts — proceed, refuse, defer); every unit's pod-down
+# branch already takes exactly this posture.
+# One not-ready reason is a defect, not timing, and FAILS the unit at the budget: an image whose
 # version cannot be read with the rest of the predicate true — the gate could no longer tell
 # a version move from ready, and a silent defer would hide that forever. What a unit checks
 # AFTER readiness may still fail it on purpose — webhooks' classProbe (a declared event class

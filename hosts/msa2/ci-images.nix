@@ -44,15 +44,15 @@
 #
 # Shape, and why each line:
 #   * Type=oneshot WITHOUT RemainAfterExit, wantedBy multi-user.target: every
-#     switch-to-configuration starts an inactive oneshot (the CLAUDE.md lesson), so every
+#     switch-to-configuration starts an inactive oneshot ([[hub-press-band-phantom]]), so every
 #     converge checks every image — one `docker image inspect` each when nothing moved — and
 #     a hand `docker rmi` self-heals at the next one; a failed load fails the switch, which
 #     deploy-pull rolls back and quarantines, exactly the signal a pod's ExecStartPre has, and
 #     writes no receipt, so the next converge tries it again. Measured at the first landing
 #     (2026-09-03 20:14:58Z): it ran INSIDE the switch, 4.4 s, before the runner pod's restart.
 #     A plain oneshot never enters `active`, so read its fire from `ExecMainStartTimestamp` +
-#     `Result` — `ActiveEnterTimestamp` stays empty by design here (the CLAUDE.md "empty =
-#     never ran" tell is for units that reach active). RemainAfterExit was weighed as the skip
+#     `Result` — `ActiveEnterTimestamp` stays empty by design here (an empty one reads "never
+#     ran" only on a unit that reaches active). RemainAfterExit was weighed as the skip
 #     and not taken: a changed unit would reload all five where one moved, and nothing would
 #     look at docker again until the next change.
 #   * ordered before the runner pod (and wanted by it): at boot the tag exists before the

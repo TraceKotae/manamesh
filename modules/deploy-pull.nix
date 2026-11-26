@@ -310,8 +310,8 @@ let
   # The dark-forge wait (header) — sourced by the unit script below. Its harness runs
   # HERE, at build: an edit that breaks the bound or the capture shape fails `nix flake
   # check` on the gate and the box's own converge, never the next forgepi reboot, which
-  # used to be the first place this code ran (the update-press convention — CLAUDE.md's
-  # "a self-test that runs only when the unit starts is invisible to the gate").
+  # used to be the first place this code ran (the update-press convention: a self-test runs
+  # in the build, where the gate can see it).
   forgeRetry = import ./deploy-pull/retry-lib.nix { inherit pkgs; };
 
   # The apply's questions: did the build fail for this host's reasons, is this the generation

@@ -136,10 +136,10 @@
   # merges it into EVERY unit's own `Environment=` lines (nixos/lib/systemd-lib.nix,
   # `env = cfg.globalEnvironment // def.environment`), so the switch that landed it would
   # have rewritten every unit file on every host and restarted them all — dhcpcd and the
-  # mesh included, the config-knob restart-footprint trap (CLAUDE.md). `DefaultEnvironment`
-  # in system.conf is the manager's, re-read on the daemon-reload every switch already
-  # does, and changes no unit file. Cost: one write syscall per line, on narrators that
-  # write a few hundred lines an hour.
+  # mesh included, the config-knob restart-footprint trap (what a knob restarts).
+  # `DefaultEnvironment` in system.conf is the manager's, re-read on the daemon-reload every
+  # switch already does, and changes no unit file. Cost: one write syscall per line, on
+  # narrators that write a few hundred lines an hour.
   systemd.settings.Manager.DefaultEnvironment = "PYTHONUNBUFFERED=1";
 
   # Every host joins the mesh on the infra plane (ADR-0004); each host's own

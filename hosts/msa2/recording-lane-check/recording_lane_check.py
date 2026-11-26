@@ -20,7 +20,7 @@ THREE ANSWERS, NOT TWO — the one way this differs from tts-lane-check:
                               about the lane. stderr names the read. The reporter pushes
                               NOTHING and the row's heartbeat bounds the silence.
   any other exit              a crash; the reporter pushes `checker-crashed`.
-A probe that could not look reports unread, never fine (CLAUDE.md) — and never red
+A probe that could not look reports unread, never fine — and never red
 either: GitLab is away for a quarter of an hour at every press, and a row that paged for
 that would teach its reader to ignore it. Gatus knows up and down only
 ([[gatus-verdict-rows-unknown]]), so the third answer is silence with a bound.

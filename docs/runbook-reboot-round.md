@@ -83,9 +83,10 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    The glob `systemctl stop "manamesh-pod-*" "container@*"` still works and is the
    fallback if the unit is ever broken; it sweeps hub and ntfy in too.
 
-   **This step binds EVERY deliberate nas reboot, not only full rounds** (CLAUDE.md
-   lesson, measured 2026-08-23: a nas reboot under running pods froze tank-backed I/O for
-   the outage — hard-mount semantics red nothing only because the window stayed short).
+   **This step binds EVERY deliberate nas reboot, not only full rounds**
+   (msa2's pods stop before nas reboots; measured 2026-08-23: a nas reboot under
+   running pods froze tank-backed I/O for the outage — hard-mount semantics red nothing only
+   because the window stayed short).
 
    ⭐ **Steps 2–4 are one command now** ([[msa2-safe-reboot]], 2026-09-06).
    `manamesh-safe-stop <reboot|poweroff>` (`modules/safe-stop.nix`) is on all three hosts

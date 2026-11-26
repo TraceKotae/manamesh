@@ -8,7 +8,7 @@
 # Daniel's decision of 2026-07-05, restated for this migration on 2026-09-02 ("minecraft should
 # NOT receive any automatic updates"), recorded in app/minecraft/README.md §Operations and named
 # THE one exception to the estate's everything-autoupdates posture (ADR-0075's 2026-08-29
-# amendment; CLAUDE.md). What that means for THIS file:
+# amendment; update-guide.md's moved-by-hand list). What that means for THIS file:
 #   * No tag moves, no digest refreshes, no "what digest is this tag now" — `2026.6.1-java21`
 #     is a release, not a channel to track. This recipe declares NO tracked tag, which under
 #     [[press-recipe-versions]]' opt-in design is the whole opt-out; if that design ever turns

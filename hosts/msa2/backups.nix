@@ -221,7 +221,7 @@ let
 in
 {
   # The guard that makes the silent live snapshot impossible rather than merely fixed
-  # (CLAUDE.md: enforce > default > document). `strandedJobs` is empty on a healthy tree;
+  # (enforce > default > document). `strandedJobs` is empty on a healthy tree;
   # a non-empty one means a job would resolve to a unit nothing declares, i.e. the
   # tolerant "cold snapshot" branch is about to run against a service that is UP.
   assertions = [{

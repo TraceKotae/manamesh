@@ -797,7 +797,7 @@ def show(units, props):
 def unit_states(units):
     """{unit: [its ActiveState, its LoadState]} as systemd says now, or None when it could not
     be asked. A unit systemd does not know says `not-found`, and is never taken for one that is
-    there (CLAUDE.md: a guessed name reads as a clean run)."""
+    there (a guessed name reads as a clean run)."""
     if not units:
         return {}
     seen = show(units, ("ActiveState", "LoadState"))

@@ -98,7 +98,7 @@ Since the same day its first row on the wall's menu starts a run, and the old pr
 are gone. Everything below describes the old press: its rules, which are still the rules,
 and its run, which no longer exists.
 
-**Moved by hand, each by decision** — the list CLAUDE.md points at:
+**Moved by hand, each by decision**:
 
 - **minecraft** — no automated bumps of any kind
   ([`app/minecraft/README.md`](app/minecraft/README.md); the minecraft entry below).

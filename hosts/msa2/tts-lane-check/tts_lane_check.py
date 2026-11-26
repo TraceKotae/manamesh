@@ -28,8 +28,8 @@ while the card engine is rendering, so:
   * a card render in flight  -> the progress rules below (chunks, or waiting)
   * no card render in flight -> the wall clock on the portal's own row, which is the
     honest rule for a Kokoro job AND for a portal stuck before or after its POST
-  * the file unreadable      -> `state-unread`, because neither rule can be chosen. A
-    probe that could not look reports unread, never fine (CLAUDE.md).
+  * the file unreadable      -> `state-unread`, because neither rule can be chosen
+    (a probe that could not look reports unread, never fine).
 
 Verdicts, in the order they are tested:
   db-read-error                          the queue DB exists and could not be read

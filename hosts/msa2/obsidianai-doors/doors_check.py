@@ -39,10 +39,11 @@ The look writes a name and password of its own into squid's file, and a stand-in
 of the gateway's two maps, the way the box's launcher does for a run (./doors_files.py), and drops
 them before it ends — so the path that hands a run its credentials is fired on every look.
 
-THREE ANSWERS, never two (CLAUDE.md). A row that is red is red at once. A row that could not look —
-docker did not run the seat, the public web answered nobody, a log line never came — holds the row's
-last push for DEFER_S, then reds it by name. The row's heartbeat (control/watchpi/gatus/config.yaml)
-is the bound on a check that does not run at all.
+THREE ANSWERS, never two (a probe that could not look reports unread, never fine).
+A row that is red is red at once. A row that could not look — docker did not run the seat, the
+public web answered nobody, a log line never came — holds the row's last push for DEFER_S, then
+reds it by name. The row's heartbeat (control/watchpi/gatus/config.yaml) is the bound on a check
+that does not run at all.
 
 NEVER PRINTED, anywhere: either token, a stand-in, a password, a hash — and the router's addresses,
 which each row names by their place on squid's list.

@@ -57,7 +57,9 @@ in: manamesh, or estate-lib (below).
   gate and merges nothing; `watch <full sha>` follows a commit that is already on main.
   `--all` waits for all three boxes; `--anyway` merges although the estate is not in sync
   or the boxes are in their quiet hours. Run it bare and in the background, never through
-  a pipe, which hides its exit code. It keeps no state of its own and asks the forge where
+  a pipe, which hides its exit code, and leave the checkout's copy of the script alone
+  while it runs: bash reads a script as it goes, so an edit to the file mid-run shifts what
+  it reads next (a stray `ile: command not found` on 2026-11-26). It keeps no state of its own and asks the forge where
   the landing stands, so the same command run again continues it and never merges twice:
   that is what `UNFINISHED` asks for. Its ceiling is 50 minutes (`--ceiling` to change it),
   counted while it waits for its turn and for the boxes after it, never while it holds the
@@ -197,7 +199,7 @@ its `OK` line.
 
 ### `tools/reflint.sh` — do the repo's pointers still point at something?
 
-A renamed file breaks every pointer to it without a sound; this finds them. Seven checks:
+A renamed file breaks every pointer to it without a sound; this finds them. Eight checks:
 relative markdown links resolve (task records in `docs/tasks/done/` and ADR bodies are
 history, and skipped); the ADR index in [`docs/adr/README.md`](../docs/adr/README.md)
 matches the directory both ways; task `adr:` anchors name real ADRs; backtick paths in
@@ -205,10 +207,14 @@ CLAUDE.md exist, a bare `*.md` name counting as a doc at the repo's root (the de
 exceptions are [`ci/reflint-waivers.txt`](../ci/reflint-waivers.txt), where a waiver
 nothing needs any more is itself an error); CLAUDE.md stays within its line budget (the
 trunk's length rounded up to the next ten) and 100 characters a line, and carries no date;
-this note matches its directory both ways; and every ADR CLAUDE.md names exists.
+this note matches its directory both ways; every ADR CLAUDE.md names exists; and nothing
+else names CLAUDE.md — every session reads it, so a comment states its reason in its own
+words. The task files, ADR bodies, the files that describe CLAUDE.md as a file and those
+that mean another CLAUDE.md (obsidianai's vaults) are not read for it; the list, with each
+reason, heads check 8 in the script.
 
 - **Answers:** `reflint: OK`, or one `reflint:` line per problem and exit 1.
-- **Run:** `tools/reflint.sh`; `--root DIR` runs checks 1, 4, 5, 6 and 7 against DIR.
+- **Run:** `tools/reflint.sh`; `--root DIR` runs checks 1, 4, 5, 6, 7 and 8 against DIR.
 - **Runs in the gate:** `ref-lint`, which also runs it against the seeded
   `ci/reflint-fixture/` and requires every seeded fault to be named.
 - **Cannot see:** a file named in prose without a link, a path outside CLAUDE.md that is

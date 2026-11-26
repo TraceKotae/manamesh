@@ -50,7 +50,8 @@ SCHEMA = "stop-pods/v1"
 # Set by modules/safe-stop.nix. KEEP_UP_UNITS is the one place the wall's and the pager's
 # unit names are ever spelled, and it is spelled at EVAL from the declarations — the two
 # services have each changed dialect (`manamesh-pod-*` -> `container@*`) and three stale
-# literals cost two press runs with the estate stopped (CLAUDE.md).
+# literals cost two press runs with the estate stopped
+# (a name that lives in two dialects resolved once at eval).
 STOP_UNIT = os.environ.get("STOP_UNIT", "")
 KEEP_UP_UNITS = os.environ.get("KEEP_UP_UNITS", "").split()
 PROGRESS_FILE = os.environ.get("PROGRESS_FILE", "")
@@ -76,8 +77,9 @@ def read_receipt(path, not_before):
     there an answer?" cannot tell a failed subject from a failed check). And a receipt
     older than this run is a receipt from a DIFFERENT run: stop_pods.py writes no file at
     all on its refusal path, so a stale one from earlier in the same boot would otherwise
-    be read as this run's verdict — the "key on an observation NEWER than the trigger"
-    rule, which has already cost this estate a false green (CLAUDE.md, 2026-08-27)."""
+    be read as this run's verdict — the rule
+    (keys on an observation NEWER than its trigger), which has already cost
+    this estate a false green (2026-08-27)."""
     if not path:
         return None, "no receipt path was configured"
     try:

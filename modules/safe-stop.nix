@@ -38,7 +38,7 @@ let
 
   # Script 1's unit. Spelled once, here, and handed to the body in its environment — the
   # body may not know a unit name of its own (the keep-up literals that cost two press
-  # runs, CLAUDE.md).
+  # runs; a name that lives in two dialects resolved once at eval).
   stopUnit = "manamesh-stop-pods.service";
 
   # ── the bounds, every one of them derived ───────────────────────────────────────────
@@ -142,7 +142,7 @@ let
     # the press's lane on nas and kopia (`reboot`, started without waiting) — never by a
     # target. Hooking a 26-service stop into the shutdown
     # transaction is how you get an ordering cycle, and systemd breaks those by DELETING
-    # an arbitrary job (CLAUDE.md).
+    # an arbitrary job (systemd breaks a cycle by deleting a job, silently).
     serviceConfig = {
       Type = "oneshot";
       # RemainAfterExit deliberately unset, script 1's reason: with it, a second
@@ -208,9 +208,10 @@ let
       # which cancels the start job this client is waiting on; the unit had already run
       # to completion and logged `clean`. Left unexplained it is an alarming line and a
       # red exit printed on EVERY successful shutdown, which is precisely how a reader
-      # gets trained to ignore reds (CLAUDE.md's FAILED-lie lesson). The rc is not faked:
-      # the verdict lives in the journal, and a programmatic caller should start the unit
-      # with `--no-block` and read the receipt, as the estate's shutdown starts it (`off`).
+      # gets trained to ignore reds (the FAILED-lie lesson, [[netbird-sidecar-drv]]). The
+      # rc is not faked: the verdict lives in the journal, and a programmatic caller should
+      # start the unit with `--no-block` and read the receipt, as the estate's shutdown
+      # starts it (`off`).
       echo "manamesh-safe-stop: the wait ended rc=$rc — if that was 'Job ... canceled', it is" >&2
       echo "  EXPECTED: the $verb this unit enqueued cancelled the job the client was on." >&2
       echo "  The verdict is the receipt: journalctl -b -u manamesh-safe-$verb" >&2
