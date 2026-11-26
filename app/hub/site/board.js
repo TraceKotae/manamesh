@@ -127,8 +127,10 @@ const reached = (st) => st !== "planned";
 //
 // ⭐ WHAT CAN START COMES FIRST (Daniel, [[board-shows-what-can-start]]'s Briefing): "ready means
 // — work on this can start now". The collector says what every row waits on (`waits`,
-// board_stats.py: its own open blockers or `status: blocked`, else a goal above it that waits,
-// named as `via`), and the page orders and dims by that alone — it decides nothing itself.
+// board_stats.py: its own open blockers, a `blocked-until` date still ahead (`until`) or `status:
+// blocked`, else a goal above it that waits, named as `via`), and the page orders and dims by that
+// alone — it decides nothing itself, the date included: from its day the collector says no wait,
+// and the row is drawn as one that can start, nothing dimmed (Daniel, 2026-11-26).
 // Inside every list what can start comes first and what waits sinks below it, each in the
 // tool's own order, and every waiting row says what it waits on. No hue: waiting is a fact
 // about the schedule, not a fault.
@@ -170,16 +172,29 @@ const readyFirst = (ns) => (knows()
 
 // An arc's place: 0 can start now, or runs; 1 can start once its next session's precondition
 // holds — prose, which nothing can read, so it may still have to wait — or once the work it is
-// planned after is done; 2 waits on other work.
+// planned after is done; 2 waits on other work or a date.
 const TIER_OF = { ready: 0, running: 0, once: 1, waits: 2 };
 const tierOf = (g) => TIER_OF[startOf(g)] ?? 0;
-const TIER_LABEL = [null, "once its precondition holds", "waits on other work"];
+const TIER_LABEL = [null, "once its precondition holds", "waits on other work or a date"];
 const byTier = (gs) => (knows() ? [0, 1, 2].flatMap((k) => gs.filter((g) => tierOf(g) === k)) : gs);
 
-// What a waiting row says beside it: what it waits on, and the goal it waits through.
+// The day a row waits for, in the page's words — "Fri 27 Nov", the year only when it is not the
+// year the board was read in — or as written, should it be no date a calendar has (the tool's
+// lint refuses those at the gate, and the collector names one rather than pass it in silence).
+function untilDay(iso) {
+  const t = dayMs(iso);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !Number.isFinite(t) || isoDay(t) !== iso) return iso;
+  const year = iso.slice(0, 4);
+  return year === String(snap?.collected_at ?? "").slice(0, 4) ? fmtLong(t) : `${fmtLong(t)} ${year}`;
+}
+
+// What a waiting row says beside it: what it waits on, the day it waits for, and the goal it
+// waits through. A date needs no reason beside it (Daniel, 2026-11-26).
 function waitLine(w) {
-  const on = w.on.length ? `waits on ${w.on.join(", ")}` : "waits — blocked";
-  return w.via ? `${on} · through ${w.via}` : on;
+  const what = [w.on.length ? `on ${w.on.join(", ")}` : null,
+                w.until ? `until ${untilDay(w.until)}` : null].filter(Boolean);
+  const line = what.length ? `waits ${what.join(" · ")}` : "waits — blocked";
+  return w.via ? `${line} · through ${w.via}` : line;
 }
 
 // ---------------------------------------------------------------- the arcs
@@ -741,8 +756,10 @@ function drawHistory(force = false) {
 //
 // Five looks, told apart by shape and weight, never by hue: can start now (solid), running (solid,
 // brightest), once its precondition holds (outlined), after the session before it (dark), waits on
-// other work (dashed). Every wait between goals is a faint line; a finger or the pointer on a goal
-// brightens its own and its soft `after:`, and dims every goal it shares none with. The goals
+// other work or a date (dashed) — a date is a reason, never a place: it moves no column, and from its
+// day the session is drawn as if it were never there (Daniel, 2026-11-26). Every wait between goals
+// is a faint line; a finger or the pointer on a goal brightens its own and its soft `after:`, and
+// dims every goal it shares none with. The goals
 // others wait on come first with how many, then by name; what waits comes last, dimmed. A goal no
 // session is planned for is named beneath the plan, never drawn. A tap on a goal's name opens its
 // file, as everywhere on the board.
@@ -755,7 +772,7 @@ const PL_STATES = ["ready", "running", "once", "queued", "waits"];
 const PL_WHY = { ready: "can start now", running: "running", queued: "after the session before it" };
 const PL_KEYS = [["ready", "can start now"], ["running", "running"],
                  ["once", "can start once its precondition holds"],
-                 ["queued", "after the session before it"], ["waits", "waits on other work"]];
+                 ["queued", "after the session before it"], ["waits", "waits on other work or a date"]];
 
 // The collector's plan, checked before a single bar is drawn from it and joined to each goal's own
 // sessions for their titles — or {unread: why}.
@@ -1333,6 +1350,8 @@ function paintReader(slug, meta, body, isClosed) {
   } else {
     for (const k of FIELDS) add(k, meta[k]);
     if (meta.blocked_by?.length) add("blocked by", meta.blocked_by.join(", "));
+    // only while it waits: from its day the date is gone from the wall, here too (Daniel)
+    if (meta.waits?.until) add("waits until", untilDay(meta.waits.until));
   }
 
   const { html, headings } = renderMarkdown(body);

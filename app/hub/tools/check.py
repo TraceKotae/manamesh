@@ -3866,7 +3866,7 @@ def assert_board(m, r, scenario):
 # alone, so each assertion holds the drawn page against the payload it was served. Daniel's
 # words: what can start comes first, and what waits sinks and dims with what it waits on beside it.
 
-TIER_LABEL = {1: "once its precondition holds", 2: "waits on other work"}
+TIER_LABEL = {1: "once its precondition holds", 2: "waits on other work or a date"}
 
 
 def board_nodes(board):
@@ -3902,7 +3902,8 @@ def start_of(g, lanes):
 
 
 def arc_tier(g, lanes):
-    """0 can start now or runs; 1 once its next session's precondition holds; 2 waits on other work."""
+    """0 can start now or runs; 1 once its next session's precondition holds; 2 waits on other work
+    or a date."""
     return {"once": 1, "waits": 2}.get(start_of(g, lanes), 0)
 
 
@@ -3946,9 +3947,11 @@ def assert_board_waits(m, r, scenario, board):
         return
 
     idx, lanes = board_nodes(board), plan_lanes(board)
-    # Every row that waits is drawn as waiting and names what it waits on — and the goal it
-    # waits through — and no row that can start is dimmed or carries a line. An arc says what its
-    # next session waits on, as the plan does ([[board-plan-view]]).
+    read_in = str(board.get("collected_at") or "")[:4]
+    # Every row that waits is drawn as waiting and names what it waits on — the goal it waits
+    # through, and the day it waits for — and no row that can start is dimmed or carries a line:
+    # a date that has come is no wait, so it is drawn as nothing at all. An arc says what its next
+    # session waits on, as the plan does ([[board-plan-view]]).
     wrong, n_wait = [], 0
     for it in rows:
         node = idx.get(it["slug"])
@@ -3958,7 +3961,8 @@ def assert_board_waits(m, r, scenario, board):
         w, line = wait_of(node, lanes), it["line"] or ""
         if w:
             n_wait += 1
-            named = w["on"] + ([w["via"]] if w.get("via") else [])
+            named = (w["on"] + ([w["via"]] if w.get("via") else [])
+                     + ([f"until {until_day(w['until'], read_in)}"] if w.get("until") else []))
             if not it["waits"] or not line.startswith("waits") or any(s not in line for s in named):
                 wrong.append(f"{it['slug']} waits on {named}: drawn waits={it['waits']} line={line!r}")
         elif it["waits"] or line:
@@ -4031,7 +4035,7 @@ def assert_board_waits(m, r, scenario, board):
     at = next((i for i in range(max(len(drawn), len(want)))
                if (drawn + [None] * len(want))[i] != (want + [None] * len(drawn))[i]), None)
     r.check("the arcs come in three groups — can start now, once its precondition holds, waits "
-            "on other work — each in the tool's order",
+            "on other work or a date — each in the tool's order",
             at is None and (scenario != "boardwaits"
                             or {1, 2} <= {arc_tier(g, lanes) for g in board["goals"]}),
             f"{sum(d[0] == 'arc' for d in drawn)} arcs, legends "
@@ -4712,20 +4716,41 @@ def assert_board_plan(m, r, scenario, board):
 
 PL_KEYS = (("ready", "can start now"), ("running", "running"),
            ("once", "can start once its precondition holds"),
-           ("queued", "after the session before it"), ("waits", "waits on other work"))
+           ("queued", "after the session before it"), ("waits", "waits on other work or a date"))
+
+# How Chromium's en-GB spells a day's short names — its ICU says `Sept`, where python says `Sep`
+# (the agenda's pass met it), so the names are written out rather than left to a locale.
+WEEKDAY_SHORT = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MONTH_SHORT = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec")
 
 
-def wait_line(w):
-    """board.js's waitLine: what a waiting row or session says it waits on."""
-    on = f"waits on {', '.join(w['on'])}" if w.get("on") else "waits — blocked"
-    return f"{on} · through {w['via']}" if w.get("via") else on
+def until_day(iso, read_in):
+    """board.js's untilDay: the day a row waits for — "Wed 2 Dec", the year only when it is not
+    READ_IN, the year the board was read in — or as written, should it be no date a calendar has."""
+    try:
+        d = date.fromisoformat(iso) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", iso or "") else None
+    except ValueError:
+        d = None
+    if d is None:
+        return iso
+    day = f"{WEEKDAY_SHORT[d.weekday()]} {d.day} {MONTH_SHORT[d.month - 1]}"
+    return day if str(d.year) == read_in else f"{day} {d.year}"
 
 
-def plan_tip(goal, s, own):
+def wait_line(w, read_in):
+    """board.js's waitLine: what a waiting row or session says it waits on, and the day it waits
+    for — READ_IN the year the board was read in."""
+    what = [f"on {', '.join(w['on'])}" if w.get("on") else None,
+            f"until {until_day(w['until'], read_in)}" if w.get("until") else None]
+    line = f"waits {' · '.join(x for x in what if x)}" if any(what) else "waits — blocked"
+    return f"{line} · through {w['via']}" if w.get("via") else line
+
+
+def plan_tip(goal, s, own, read_in):
     """The readout under a finger on session S of GOAL, OWN its record on the goal's row."""
     once = "; ".join([x for x in [own.get("precondition")] if x]
                      + [f"{a} is done" for a in s.get("after") or []])
-    why = {"waits": wait_line(s["waits"]) if s.get("waits") else None,
+    why = {"waits": wait_line(s["waits"], read_in) if s.get("waits") else None,
            "once": f"can start once {once}", "ready": "can start now", "running": "running",
            "queued": "after the session before it" + (f" · once {once}" if once else "")}[s["state"]]
     col = s["col"]
@@ -4755,6 +4780,7 @@ def assert_board_order(m, r, scenario, board):
         return
 
     idx, lanes = board_nodes(board), p["lanes"]
+    read_in = str(board.get("collected_at") or "")[:4]
     own = {(g, s["n"]): s for g, n in idx.items() for s in n.get("sessions") or []}
     mine = scenario == "boardplan"     # the check's own goals: every shape must be there to look at
 
@@ -4763,7 +4789,7 @@ def assert_board_order(m, r, scenario, board):
     want_labs, grouped = [], False
     for lane in lanes:
         if lane["state"] == "waits" and not grouped:
-            want_labs.append({"group": "waits on other work"})
+            want_labs.append({"group": TIER_LABEL[2]})
             grouped = True
         s0, k = lane["sessions"][0], len(lane["unblocks"])
         o0 = own.get((lane["goal"], s0["n"]), {})
@@ -4771,7 +4797,7 @@ def assert_board_order(m, r, scenario, board):
         want_labs.append({
             "goal": lane["goal"], "waits": lane["state"] == "waits", "href": f"#{lane['goal']}",
             "many": f"{k} wait{'s' if k == 1 else ''} on it" if k else None,
-            "next": (f"{wait_line(s0['waits'])} · {nxt}" if lane["state"] == "waits"
+            "next": (f"{wait_line(s0['waits'], read_in)} · {nxt}" if lane["state"] == "waits"
                      else f"running {nxt}" if lane["state"] == "running" else nxt)})
     got_labs = [{k: v for k, v in lab.items() if k != "mid"} for lab in o["labs"]]
     at = next((i for i, (x, y) in enumerate(zip(got_labs + [None] * len(want_labs),
@@ -4825,7 +4851,7 @@ def assert_board_order(m, r, scenario, board):
         apart = [lane["goal"] for lane in lanes if lane["goal"] not in near]
         lane = next(x for x in lanes if x["goal"] == g)
         s0 = lane["sessions"][0]
-        tip = plan_tip(g, s0, own.get((g, s0["n"]), {}))
+        tip = plan_tip(g, s0, own.get((g, s0["n"]), {}), read_in)
         r.check("a finger on a goal brightens its own waits, dims what shares none, and says why "
                 "its session sits where it does — and all of it goes when the finger does",
                 f["hot"] == len(touch) and f["soft"] == sum(e["soft"] for e in touch)

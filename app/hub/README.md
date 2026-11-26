@@ -2084,8 +2084,13 @@ task in Todoist and press the update; this board lives in git and changes by mer
 request. A tap opens a task, never edits one.
 
 **What can start comes first** (Daniel, [[board-shows-what-can-start]]: *"ready means - work on
-this can start now"*). A row waits while it, or a goal above it, has an open `blocked-by` or is
-`status: blocked`; a blocker that has closed is satisfied. Only a goal passes its wait down — a
+this can start now"*). A row waits while it, or a goal above it, has an open `blocked-by`, a
+`blocked-until` that the collector's UTC day has not reached, or is `status: blocked`; a blocker that
+has closed is satisfied, and a date that has come is no wait at all — from its day the row is drawn
+as one that can start, nothing dimmed and nothing said of the date (Daniel, 2026-11-26: *"if the date
+is passed it should become unblocked on the boards"*, [[board-blocked-until]]). The collector judges
+the date at every run, landing or not, so the wall shows a date that has come within one of its reads
+(§demand). Only a goal passes its wait down — a
 task's parent that is a task is the work it is part of, and `element-web-outsiders`, blocked by its
 own child, would otherwise make that child wait on itself. The collector works this out and puts it
 on every row of the payload (`waits`: what it waits on, and the goal it waits through), and the page
@@ -2094,11 +2099,12 @@ orders and dims by that alone:
 * in every list — a bucket, an arc's tasks, a task's children — what can start comes first and
   what waits after it, each part in the tool's order; nesting is untouched;
 * a waiting row sinks and dims — its name in `--dim`, the rest at half weight — and says beside it
-  what it waits on: `waits on house-resolver`, or `waits on pi-consolidation · through
+  what it waits on: `waits on house-resolver`, `waits until Wed 2 Dec` — the year too when it is not
+  the year the board was read in, and no reason beside it — or `waits on pi-consolidation · through
   press-refinements` for a task whose goal waits;
 * the arcs come in three groups, each under a legend: can start now; once its precondition holds,
   since a session's `precondition:` is prose that nothing can read and may hold already; and waits
-  on other work, dimmed, each naming what it waits on. An arc's group is its next session's place
+  on other work or a date, dimmed, each naming what it waits on. An arc's group is its next session's place
   in the plan (below) — one rule in both views. `next up` names the first arc that can start now;
 * the band counts the **tasks** that can start and the tasks that wait — a goal and a watch are
   rows, not work that starts. The `blocked` count, which counted goals and missed every task
@@ -2110,9 +2116,11 @@ and the agreement check, which holds the collector's text board to the tool's, n
 A feed from before the field — read in the minutes between a landing and the collector's first run
 on the new code — says nothing about what waits, which is not "nothing waits": the page then draws
 the board it drew before and the band's two counts read `–`. `check.py --scenario board` holds the
-drawn page against the payload in every pass — every waiting row dimmed and named and no other, the
-order inside every list, the three groups, the band, `next up` — on a scene of the check's own
-(`boardwaits`) whatever the queue holds that day, and on the old feed (`boardv1`).
+drawn page against the payload in every pass — every waiting row dimmed and named, with the day it
+waits for in the page's words, and no other, the order inside every list, the three groups, the band,
+`next up` — on a scene of the check's own (`boardwaits`, a goal and a task that wait for a date among
+it) whatever the queue holds that day, and on the old feed (`boardv1`). A feed from before `until`
+(`board/v4`) names no date, and the page asks for none: the scene's own older rows carry none.
 
 **The plan view: how the queue moves** (Daniel, [[board-shows-what-can-start]]: *"Im imagining a
 linechart, only caring about open tasks. closed tasks can be bars"*). A `board | plan` switch under
@@ -2155,7 +2163,8 @@ row per goal that has one and one column per step. A column is **order, never ti
 one column after the session before it in its goal and after anything it waits on, so its column
 counts the sessions in front of it — no dates, no durations, no window.
 
-* **The collector places every session; the page draws it.** `plan` on the feed (`board/v4`): each
+* **The collector places every session; the page draws it.** `plan` on the feed (`board/v4`, and
+  since `board/v5` every wait says the day it waits for, `until`): each
   goal's running session, then its planned ones in file order — the schedule — each with its column,
   its state and what it waits on; the waits between goals as edges; and the goals no session is
   planned for (`unplanned`). The page decides no column, no state and no order, and joins each
@@ -2163,10 +2172,12 @@ counts the sessions in front of it — no dates, no durations, no window.
 * **Five looks, told by shape and never by hue:** can start now (solid, `--ink-2`), running (solid,
   `--ink`), once its precondition holds (outlined) — prose nothing can read, or an open soft
   `after:`, so it may still have to wait — after the session before it (dark), and waits on other
-  work (dashed, `--dim`).
+  work or a date (dashed, `--dim`).
 * **What makes a session wait:** for the first, its goal's own wait as its row says it; for any, a
   task of its own that waits on work its goal's earlier sessions neither hold nor already wait on, or
-  is `status: blocked`. A wait on a goal places the session after that goal's last planned session;
+  is `status: blocked` or holds a date still ahead that no earlier session already waits for. A date
+  is a reason, never a place (Daniel, 2026-11-26): it moves no column, and from its day the session is
+  drawn as if it had never waited. A wait on a goal places the session after that goal's last planned session;
   on a task, after the last session of each goal that holds it. A wait on work no session holds — a
   task in no session, a goal with none — cannot be ordered: it moves no column, and the session still
   waits and names it. A soft `after:` sets the column and never makes a session wait; a running

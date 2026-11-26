@@ -41,7 +41,9 @@ from datetime import date, datetime, timezone
 # that day, for the board page's plan view.
 # v4 (2026-11-25): `plan` — every planned session in order, what can start now and what waits on
 # what, for the plan view; the board's arcs take each goal's place from it too.
-SCHEMA = "board/v4"
+# v5 (2026-11-26): a wait can be a date — `until` on every wait, a task's or a goal's
+# `blocked-until` while the run's UTC day has not reached it; from that day on, no wait at all.
+SCHEMA = "board/v5"
 SCHEMA_CLOSED = "board-closed/v1"
 
 # ── the file format (docs/tasks/README.md is the law) ────────────────────────────
@@ -158,6 +160,7 @@ def load_tasks(path, live):
             "blocked_by": [s for s in
                            (x.strip() for x in fm_value(fm, "blocked-by").split(","))
                            if s],
+            "blocked_until": fm_value(fm, "blocked-until"),
             "opened": fm_value(fm, "opened"),
             "closed": fm_value(fm, "closed"),
             "size": fm_value(fm, "size"),
@@ -240,6 +243,9 @@ class Board:
         line = f"{pad}- {ICON.get(t['status'], '○')} [[{s}]] — {t['area']}: {t['desc']}"
         if t["_blocked_raw"]:
             line += f" *(blocked-by: {t['_blocked_raw']})*"
+        # as written, come or not: the tool's board never reads the clock, and nor does this copy
+        if t["blocked_until"]:
+            line += f" *(blocked-until: {t['blocked_until']})*"
         return line
 
     def emit_children(self, s, pad, d, out):
@@ -306,9 +312,12 @@ class Board:
 
 # ── what can start ──────────────────────────────────────────────────────────────
 # Daniel, 2026-11-24 ([[board-shows-what-can-start]]'s Briefing): "ready means — work on this
-# can start now". A row waits while it, or a GOAL above it, has an open `blocked-by` or is
-# `status: blocked`. A blocker that has closed is satisfied, not waited on — counting those
-# would make the waiting grow as work gets done.
+# can start now". A row waits while it, or a GOAL above it, has an open `blocked-by`, a
+# `blocked-until` the run's UTC day has not reached, or is `status: blocked`. A blocker that has
+# closed is satisfied, not waited on — counting those would make the waiting grow as work gets
+# done — and a date that has come is no wait at all: the row is drawn as one that can start, with
+# nothing dimmed and nothing said of the date (Daniel, 2026-11-26: "if the date is passed it should
+# become unblocked on the boards"). The text board below draws the date as written either way.
 #
 # ⭐ Only a goal passes its wait down. A row whose parent is a task is part of that task's
 # work, and element-web-outsiders shows why it must not inherit: it is blocked by its own
@@ -318,26 +327,43 @@ class Board:
 # The page orders and dims by what this says and decides nothing itself; the text board
 # below, which the agreement check holds to the tool's, never reads it.
 
-def own_wait(live, s):
-    """S's own wait — its open blockers in file order, and whether it is `status: blocked` —
-    or None."""
+def until_ahead(t, today):
+    """T's `blocked-until` while TODAY has not reached it — work starts ON the day — else None.
+    A value no calendar has is the tool's lint's to refuse at the gate; should one reach the
+    checkout anyway it waits, named as written, rather than pass in silence."""
+    v = t["blocked_until"]
+    if not v:
+        return None
+    d = day_of(v)
+    return v if d is None or d > today else None
+
+
+def later_of(a, b):
+    """The later of two dates, either of which may be None: several dates wait for the last."""
+    return max(a, b) if a and b else a or b
+
+
+def own_wait(live, s, today):
+    """S's own wait — its open blockers in file order, a date still ahead, and whether it is
+    `status: blocked` — or None."""
     t = live[s]
     on = [b for b in t["blocked_by"] if b in live]
-    if on or t["status"] == "blocked":
-        return {"on": on, "blocked": t["status"] == "blocked", "via": None}
+    until = until_ahead(t, today)
+    if on or until or t["status"] == "blocked":
+        return {"on": on, "until": until, "blocked": t["status"] == "blocked", "via": None}
     return None
 
 
-def waits(live, s):
+def waits(live, s, today):
     """What S waits on: its own wait, else the nearest goal above it that has one, named as
     `via` — or None when work on it can start now."""
-    w = own_wait(live, s)
+    w = own_wait(live, s, today)
     if w:
         return w
     p, n = live[s]["parent"], 0
     while p and p in live and n < 32:  # never hang on a parent cycle — lint refuses those
         if live[p]["type"] == "goal":
-            g = own_wait(live, p)
+            g = own_wait(live, p, today)
             if g:
                 return {**g, "via": p}
         p, n = live[p]["parent"], n + 1
@@ -421,10 +447,10 @@ def history(live, done, today):
 # A goal's lane is its running session, then its planned ones in file order — the schedule (the
 # tool's law). Each session is in one state:
 #   running — it is being worked on, so nothing it waits on holds it any more;
-#   waits   — waits on other work: for the first, its goal's own wait as every row says it
-#             (`waits`); for any, a task of its own that waits on work this goal's earlier
-#             sessions neither hold nor already wait on, or is `status: blocked` and no earlier
-#             one already says so;
+#   waits   — waits on other work or a date: for the first, its goal's own wait as every row says
+#             it (`waits`); for any, a task of its own that waits on work this goal's earlier
+#             sessions neither hold nor already wait on, or is `status: blocked` or holds a date
+#             still ahead and no earlier one already says so;
 #   once    — the first, when its `precondition` (prose, which nothing can read) or an open soft
 #             `after:` stands in front of it: it may start, or may still have to wait;
 #   ready   — the first, when nothing stands in front of it: it can start now;
@@ -434,7 +460,9 @@ def history(live, done, today):
 # places the session the same way and never makes it wait. What an earlier session of the goal
 # already waits on or is planned after is order, and neither waits nor draws a line again. A wait
 # on work no session holds — a task in no session, a goal with none — cannot be ordered: it adds
-# no column, and still makes the session wait. A goal's state is its first session's, and the
+# no column, and still makes the session wait. Nor can a date — a reason, never a place (Daniel's
+# call, 2026-11-26): it adds no column, makes the session wait until its day, and from that day the
+# session is drawn as if the date were never there. A goal's state is its first session's, and the
 # board's arcs group by it, so the two views can never disagree about a goal (Daniel, session 4:
 # one rule for both).
 #
@@ -444,9 +472,10 @@ def history(live, done, today):
 PLANNED = ("running", "planned")
 
 
-def plan(live):
+def plan(live, today):
     """{lanes, edges, unplanned}: each goal with a planned session, its sessions' columns and
-    states in order; the waits between goals as edges; and the goals no session is planned for."""
+    states in order; the waits between goals as edges; and the goals no session is planned for.
+    TODAY is the run's UTC day, which a `blocked-until` is judged against."""
     lanes = {}
     for g, t in live.items():
         if t["type"] == "goal":
@@ -486,10 +515,10 @@ def plan(live):
             return None
         path = path | {(g, i)}
         x = lanes[g][i]
-        # `seen`, `told` and `later`: the blockers and the blocked tasks an earlier session of this
-        # goal already waits on, and the work one is already planned after — order, which the
-        # session before it carries, never a wait or a line of this one's again.
-        r = {"col": 0, "on": [], "blocked": False, "via": None, "after": [],
+        # `seen`, `told` and `later`: the blockers, and the tasks whose blocked status or date, an
+        # earlier session of this goal already waits on, and the work one is already planned after
+        # — order, which the session before it carries, never a wait or a line of this one's again.
+        r = {"col": 0, "on": [], "until": None, "blocked": False, "via": None, "after": [],
              "seen": frozenset(), "told": frozenset(), "later": frozenset()}
 
         def behind(b, soft, mine_is_order):
@@ -516,24 +545,26 @@ def plan(live):
             if q is not None:
                 r["col"] = q["col"] + 1
                 seen, told, later = q["seen"], q["told"], q["later"]
-        w = waits(live, g) if i == 0 else None
+        w = waits(live, g, today) if i == 0 else None
         if w:
             for b in w["on"]:
                 behind(b, False, False)
             r["on"] += w["on"]
-            r["blocked"], r["via"] = w["blocked"], w["via"]
+            r["until"], r["blocked"], r["via"] = w["until"], w["blocked"], w["via"]
         own = above(g)
         for tk in links_in(x["keys"].get("tasks", "")):
-            w = waits(live, tk) if tk in live and tk not in own else None
+            w = waits(live, tk, today) if tk in live and tk not in own else None
             if not w or (w["via"] is not None and w["via"] in own):
                 continue
             on = [b for b in w["on"] if b not in seen and behind(b, False, True)]
             blocked = w["blocked"] and tk not in told
-            if on or blocked:
+            until = w["until"] if tk not in told else None
+            if on or blocked or until:
                 r["on"] += on
                 r["blocked"] = r["blocked"] or blocked
+                r["until"] = later_of(r["until"], until)
                 r["via"] = r["via"] or w["via"]
-                told = told | ({tk} if blocked else set())
+                told = told | ({tk} if blocked or until else set())
         for a in links_in(x["keys"].get("after", "")):
             if a in live and a not in seen | later and behind(a, True, True):
                 r["after"].append(a)
@@ -549,14 +580,15 @@ def plan(live):
             on = list(dict.fromkeys(r["on"]))
             if x["status"] == "running":
                 state = "running"
-            elif on or r["blocked"]:
+            elif on or r["until"] or r["blocked"]:
                 state = "waits"
             elif i == 0:
                 state = "once" if x["keys"].get("precondition") or r["after"] else "ready"
             else:
                 state = "queued"
             sessions.append({"n": int(x["n"]), "col": r["col"], "state": state,
-                             "waits": ({"on": on, "blocked": r["blocked"], "via": r["via"]}
+                             "waits": ({"on": on, "until": r["until"], "blocked": r["blocked"],
+                                        "via": r["via"]}
                                        if state == "waits" else None),
                              "after": list(dict.fromkeys(r["after"]))})
         out.append({"goal": g, "state": sessions[0]["state"], "sessions": sessions})
@@ -599,7 +631,7 @@ NODE_FIELDS = ("slug", "title", "desc", "area", "type", "status", "priority",
                "size", "adr", "blocked_by", "parent", "opened")
 
 
-def node(board, s, depth=0):
+def node(board, s, today, depth=0):
     """One row and its live descendants, in the board's own order.
 
     Children are ONE list whether they are tasks or epics (a goal nested under a
@@ -610,9 +642,9 @@ def node(board, s, depth=0):
     """
     t = board.live[s]
     out = {k: t[k] for k in NODE_FIELDS}
-    out["waits"] = waits(board.live, s)
+    out["waits"] = waits(board.live, s, today)
     out["children"] = [] if depth >= 32 else [
-        node(board, c, depth + 1) for c in board.order
+        node(board, c, today, depth + 1) for c in board.order
         if board.live[c]["parent"] == s]
     if board.is_goal(s):
         alive = board.sessions_live(s)
@@ -692,16 +724,20 @@ def build(repo, tasks_dir, branch=None, today=None):
     done_dir = os.path.join(tasks_dir, "done")
     done = load_tasks(done_dir, False) if os.path.isdir(done_dir) else {}
     board = Board(live, done)
+    stamp = datetime.now(timezone.utc).replace(microsecond=0)
+    # The run's UTC day — what a `blocked-until` is judged against, and where history ends. The
+    # tool stamps its dates in UTC (`date -u +%F`), so a date comes at the same moment for both.
+    day = today or stamp.date()
 
-    goals = [node(board, s) for s in board.goals_in_board_order()]
-    buckets = {p: [node(board, s) for s in board.bucket(p)]
+    goals = [node(board, s, day) for s in board.goals_in_board_order()]
+    buckets = {p: [node(board, s, day) for s in board.bucket(p)]
                for p in ("front", "next", "later")}
-    watches = [node(board, s) for s in board.watch_rows()]
+    watches = [node(board, s, day) for s in board.watch_rows()]
 
     n_goals = sum(1 for s in live if live[s]["type"] == "goal")
     n_watch = sum(1 for s in live if live[s]["type"] == "watch")
     tasks = [s for s in live if live[s]["type"] not in ("goal", "watch")]
-    n_waiting = sum(1 for s in tasks if waits(live, s))
+    n_waiting = sum(1 for s in tasks if waits(live, s, day))
     counts = {
         "tasks": len(tasks),
         "goals": n_goals,
@@ -715,15 +751,14 @@ def build(repo, tasks_dir, branch=None, today=None):
         "waiting": n_waiting,
         "closed": len(done),
     }
-    stamp = datetime.now(timezone.utc).replace(microsecond=0)
     now = stamp.isoformat()
     payload = {
         "schema": SCHEMA,
         "collected_at": now,
         "source": source_of(repo, branch),
         "counts": counts,
-        "history": history(live, done, today or stamp.date()),
-        "plan": plan(live),
+        "history": history(live, done, day),
+        "plan": plan(live, day),
         "goals": goals,
         "buckets": buckets,
         "watches": watches,

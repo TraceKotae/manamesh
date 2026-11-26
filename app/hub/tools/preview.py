@@ -925,7 +925,9 @@ def scenario_boardwaits(fx):
     """The captured board with the check's own shapes of what waits on it, and no session
     running ([[board-ready-first]]): a goal that waits, with a task that waits through it; a goal
     whose next session has a precondition; a task with an open blocker of its own, one blocked
-    with nothing to name, and their blocker, which can start. Whatever the queue holds that day,
+    with nothing to name, and their blocker, which can start; a goal and a task that wait for a
+    date (`until`, board/v5) — and no row the collector says can start carries one, since from its
+    day a date is no wait at all ([[board-blocked-until]]). Whatever the queue holds that day,
     every shape the page must draw is here. Each slug starts with `_`, which sorts it first in
     the collector's order, so the page has to move every one that waits — and with nothing
     running, `next up` is drawn and has to pass over both goals.
@@ -954,7 +956,10 @@ def scenario_boardwaits(fx):
         return g
 
     blk = "_wait-blocker"
+    dated = {"on": [], "until": "2026-12-02", "blocked": False, "via": None}
     b["goals"][:0] = [
+        goal("_wait-dated", "a goal that waits for a date", "a session that waits for its day",
+             waits=dict(dated)),
         goal("_wait-once", "a goal whose next session has a precondition",
              "a session once its precondition holds", pre="the check's own precondition"),
         goal("_wait-goal", "a goal that waits on other work", "a session that waits",
@@ -967,7 +972,8 @@ def scenario_boardwaits(fx):
         row("_wait-blocked", "a task blocked with nothing to name", status="blocked",
             waits={"on": [], "blocked": True, "via": None}),
         row("_wait-own", "a task with an open blocker of its own", blocked_by=[blk],
-            waits={"on": [blk], "blocked": False, "via": None})]
+            waits={"on": [blk], "blocked": False, "via": None}),
+        row("_wait-date", "a task that waits for a date", waits=dict(dated))]
     for g in _board_nodes(b):                       # nothing in flight
         nx = (g.get("walk") or {}).get("next")
         if nx and nx.get("status") == "running":
@@ -983,17 +989,19 @@ def scenario_boardwaits(fx):
                       {"n": 1, "col": 0, "state": "once", "waits": None, "after": []}]},
                   {"goal": "_wait-goal", "state": "waits", "unblocks": [], "sessions": [
                       {"n": 1, "col": 0, "state": "waits",
-                       "waits": {"on": [blk], "blocked": True, "via": None}, "after": []}]}]
+                       "waits": {"on": [blk], "blocked": True, "via": None}, "after": []}]},
+                  {"goal": "_wait-dated", "state": "waits", "unblocks": [], "sessions": [
+                      {"n": 1, "col": 0, "state": "waits", "waits": dict(dated), "after": []}]}]
         lanes.sort(key=_plan_order)
     c = b["counts"]
-    for k, n in (("tasks", 4), ("ready", 1), ("waiting", 3), ("goals", 2), ("front", 1),
-                 ("later", 2)):
+    for k, n in (("tasks", 5), ("ready", 1), ("waiting", 4), ("goals", 3), ("front", 1),
+                 ("later", 3)):
         c[k] += n
-    # The scene's four tasks are open today, so the line's last day holds them too: the line ends
+    # The scene's five tasks are open today, so the line's last day holds them too: the line ends
     # at the band's count ([[board-open-tasks-chart]]).
     h = b.get("history")
     if isinstance(h, dict) and h.get("open"):
-        h["open"][-1] += 4
+        h["open"][-1] += 5
     return fx
 
 
@@ -1058,6 +1066,7 @@ def scenario_boardplan(fx):
     here: a goal another waits on, and so first with its count; a session that can start now, one
     once its precondition holds, one running ahead of an earlier planned one, and the sessions
     after them; a session mid-lane that waits on work no session holds, and so moves no column; a
+    goal whose first session waits for a date, which moves no column either ([[board-blocked-until]]); a
     goal whose own row waits on nothing while its first session's task waits on another goal's
     work — quiet-hours-removed's shape, which the arcs must group as waiting too; a wait between
     goals and a soft `after:`; and a goal no session is planned for, named beneath the plan.
@@ -1091,7 +1100,11 @@ def scenario_boardplan(fx):
 
     wait_ft = {"on": ["_plan-ft"], "blocked": False, "via": None}
     wait_loose = {"on": ["_plan-loose"], "blocked": False, "via": None}
+    wait_date = {"on": [], "until": "2026-12-02", "blocked": False, "via": None}
     b["goals"][:0] = [
+        goal("_plan-dated", "a goal whose first session waits for a date",
+             [ses(1, "waits for its day", tasks=["_plan-dt"]),
+              ses(2, "after the session before it", tasks=["_plan-dt"])]),
         goal("_plan-runs", "a session running ahead of an earlier planned one",
              [ses(1, "planned after another goal's first session", after=["_plan-ft1"]),
               ses(2, "a session that runs", status="running")], status="active"),
@@ -1115,6 +1128,7 @@ def scenario_boardplan(fx):
         lane("_plan-runs", "running", [(2, 0, "running", None, ()),
                                        (1, 1, "queued", None, ("_plan-ft1",))]),
         lane("_plan-waits", "waits", [(1, 3, "waits", wait_ft, ()), (2, 4, "queued", None, ())]),
+        lane("_plan-dated", "waits", [(1, 0, "waits", wait_date, ()), (2, 1, "queued", None, ())]),
     ]
     p["lanes"].sort(key=_plan_order)
     p["edges"] = [{"from": {"goal": "_plan-first", "n": 1}, "to": {"goal": "_plan-runs", "n": 1},
@@ -1122,7 +1136,7 @@ def scenario_boardplan(fx):
                   {"from": {"goal": "_plan-first", "n": 3}, "to": {"goal": "_plan-waits", "n": 1},
                    "soft": False}] + p["edges"]
     p["unplanned"] = sorted(p["unplanned"] + ["_plan-intent"], key=str.encode)
-    b["counts"]["goals"] += 5
+    b["counts"]["goals"] += 6
     return fx
 
 

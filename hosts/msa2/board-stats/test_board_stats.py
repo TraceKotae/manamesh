@@ -186,7 +186,7 @@ class WhatCanStart(unittest.TestCase):
         self.t.add("gone", task(title="Gone", description="d", area="a", type="change",
                                 status="done"), done=True)
         r = rows(self.t.build()[0])
-        self.assertEqual(r["a"]["waits"], {"on": ["b"], "blocked": False, "via": None})
+        self.assertEqual(r["a"]["waits"], {"on": ["b"], "until": None, "blocked": False, "via": None})
         self.assertIsNone(r["b"]["waits"])
 
     def test_every_blocker_closed_means_it_can_start(self):
@@ -199,7 +199,7 @@ class WhatCanStart(unittest.TestCase):
         """Blocked on something outside the queue — the file says what; the row says that it waits."""
         self.add("a", status="blocked")
         self.assertEqual(rows(self.t.build()[0])["a"]["waits"],
-                         {"on": [], "blocked": True, "via": None})
+                         {"on": [], "until": None, "blocked": True, "via": None})
 
     def test_a_goals_wait_reaches_its_tasks_its_epics_and_theirs(self):
         self.add("blocker")
@@ -208,9 +208,9 @@ class WhatCanStart(unittest.TestCase):
         self.add("epic", type="goal", parent="arc")
         self.add("et", parent="epic")
         r = rows(self.t.build()[0])
-        self.assertEqual(r["arc"]["waits"], {"on": ["blocker"], "blocked": True, "via": None})
+        self.assertEqual(r["arc"]["waits"], {"on": ["blocker"], "until": None, "blocked": True, "via": None})
         for s in ("t", "epic", "et"):
-            self.assertEqual(r[s]["waits"], {"on": ["blocker"], "blocked": True, "via": "arc"}, s)
+            self.assertEqual(r[s]["waits"], {"on": ["blocker"], "until": None, "blocked": True, "via": "arc"}, s)
 
     def test_the_nearest_goal_that_waits_is_the_one_named(self):
         self.add("x")
@@ -219,7 +219,7 @@ class WhatCanStart(unittest.TestCase):
         self.add("epic", type="goal", parent="arc", blocked_by="y")
         self.add("et", parent="epic")
         self.assertEqual(rows(self.t.build()[0])["et"]["waits"],
-                         {"on": ["y"], "blocked": False, "via": "epic"})
+                         {"on": ["y"], "until": None, "blocked": False, "via": "epic"})
 
     def test_a_row_with_its_own_blocker_names_its_own(self):
         self.add("x")
@@ -227,7 +227,7 @@ class WhatCanStart(unittest.TestCase):
         self.add("arc", type="goal", blocked_by="x")
         self.add("t", parent="arc", blocked_by="y")
         self.assertEqual(rows(self.t.build()[0])["t"]["waits"],
-                         {"on": ["y"], "blocked": False, "via": None})
+                         {"on": ["y"], "until": None, "blocked": False, "via": None})
 
     def test_a_task_passes_no_wait_to_its_child(self):
         """element-web-outsiders is blocked by its own child: passed down, that wait would make
@@ -235,7 +235,7 @@ class WhatCanStart(unittest.TestCase):
         self.add("parent", type="investigate", status="blocked", blocked_by="child")
         self.add("child", parent="parent")
         r = rows(self.t.build()[0])
-        self.assertEqual(r["parent"]["waits"], {"on": ["child"], "blocked": True, "via": None})
+        self.assertEqual(r["parent"]["waits"], {"on": ["child"], "until": None, "blocked": True, "via": None})
         self.assertIsNone(r["child"]["waits"])
 
     def test_a_task_under_a_task_still_waits_on_the_goal_above_both(self):
@@ -244,7 +244,7 @@ class WhatCanStart(unittest.TestCase):
         self.add("t", parent="arc")
         self.add("sub", parent="t")
         self.assertEqual(rows(self.t.build()[0])["sub"]["waits"],
-                         {"on": ["x"], "blocked": False, "via": "arc"})
+                         {"on": ["x"], "until": None, "blocked": False, "via": "arc"})
 
     def test_ready_and_waiting_count_tasks_alone(self):
         """Goals and watches are rows, not work that starts: neither count holds them, whatever
@@ -327,7 +327,7 @@ class ThePlan(unittest.TestCase):
         p = self.plan()
         self.assertEqual(self.at(p, "b"), [(1, 2, "waits"), (2, 3, "queued")])
         self.assertEqual(self.lane(p, "b")["sessions"][0]["waits"],
-                         {"on": ["a"], "blocked": True, "via": None})
+                         {"on": ["a"], "until": None, "blocked": True, "via": None})
         self.assertEqual(p["edges"], [{"from": {"goal": "a", "n": 2}, "to": {"goal": "b", "n": 1},
                                        "soft": False}])
 
@@ -339,7 +339,7 @@ class ThePlan(unittest.TestCase):
         p = self.plan()
         self.assertEqual(self.at(p, "epic"), [(1, 0, "waits")])
         self.assertEqual(self.lane(p, "epic")["sessions"][0]["waits"],
-                         {"on": ["x"], "blocked": False, "via": "arc"})
+                         {"on": ["x"], "until": None, "blocked": False, "via": "arc"})
 
     def test_a_blocker_an_earlier_session_of_the_goal_holds_is_order_not_a_wait(self):
         """boxes-stay-on-mesh #5's task waits on #4's: the goal's own order, drawn as nothing more."""
@@ -364,7 +364,7 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(self.at(p, "q"), [(1, 2, "waits")])
         self.assertEqual(self.lane(p, "q")["state"], "waits")
         self.assertEqual(self.lane(p, "q")["sessions"][0]["waits"],
-                         {"on": ["p2"], "blocked": False, "via": None})
+                         {"on": ["p2"], "until": None, "blocked": False, "via": None})
         self.assertIsNone(rows(self.t.build()[0])["q"]["waits"], "the goal's own row waits on nothing")
 
     def test_a_task_spanning_sessions_is_done_with_its_last(self):
@@ -407,7 +407,7 @@ class ThePlan(unittest.TestCase):
         p = self.plan()
         self.assertEqual(self.at(p, "g"), [(1, 0, "ready"), (2, 1, "waits")])
         self.assertEqual(self.lane(p, "g")["sessions"][1]["waits"],
-                         {"on": [], "blocked": True, "via": None})
+                         {"on": [], "until": None, "blocked": True, "via": None})
 
     def test_a_soft_after_sets_the_column_and_never_makes_a_session_wait(self):
         self.add("p1", parent="p")
@@ -479,6 +479,116 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(sorted(lane["goal"] for lane in p["lanes"]), ["a", "b"])
         self.assertEqual({lane["state"] for lane in p["lanes"]}, {"waits"})
         self.assertLessEqual(max(s["col"] for lane in p["lanes"] for s in lane["sessions"]), 1)
+
+
+class WaitsForADate(unittest.TestCase):
+    """A task or a goal can wait for a date (Daniel, 2026-11-26): `blocked-until: D` holds it
+    until the UTC day D, and work starts on D itself. A date is a reason, never a place — it adds
+    no column — and from its day the row is drawn as one that can start, nothing dimmed and nothing
+    said of it. The text board draws the date as written either way: it never reads the clock."""
+
+    BEFORE, ON, AFTER = bs.date(2026, 11, 26), bs.date(2026, 11, 27), bs.date(2026, 11, 28)
+
+    def setUp(self):
+        self.t = Tree()
+        self.addCleanup(self.t.close)
+
+    def add(self, slug, **fm):
+        fm.setdefault("title", slug.upper())
+        fm.setdefault("description", "d")
+        fm.setdefault("area", "a")
+        fm.setdefault("type", "change")
+        fm.setdefault("status", "queued")
+        self.t.add(slug, task(**fm))
+
+    def goal(self, slug, *sessions, **fm):
+        """A goal whose sessions are (n, status, {key: value}), in file order."""
+        body = "## Sessions\n" + "".join(
+            f"### {n} · s{n} — {st}\n" + "".join(f"{k}: {v}\n" for k, v in keys.items())
+            for n, st, keys in sessions)
+        self.add(slug, type="goal", _body=body, **fm)
+
+    def on(self, day):
+        return self.t.build(today=day)[0]
+
+    @staticmethod
+    def at(payload, g):
+        """Each session of G as (n, column, state, waits)."""
+        lane = next(lane for lane in payload["plan"]["lanes"] if lane["goal"] == g)
+        return [(s["n"], s["col"], s["state"], s["waits"]) for s in lane["sessions"]]
+
+    def test_a_date_waits_until_its_day_and_not_on_it(self):
+        self.add("a", blocked_until="2026-11-27")
+        before = self.on(self.BEFORE)
+        self.assertEqual(rows(before)["a"]["waits"],
+                         {"on": [], "until": "2026-11-27", "blocked": False, "via": None})
+        self.assertEqual((before["counts"]["ready"], before["counts"]["waiting"]), (0, 1))
+        for day in (self.ON, self.AFTER):
+            p = self.on(day)
+            self.assertIsNone(rows(p)["a"]["waits"], day)
+            self.assertEqual((p["counts"]["ready"], p["counts"]["waiting"]), (1, 0), day)
+
+    def test_a_goals_date_holds_every_task_under_it(self):
+        self.add("arc", type="goal", blocked_until="2026-11-27")
+        self.add("x", parent="arc")
+        self.assertEqual(rows(self.on(self.BEFORE))["x"]["waits"],
+                         {"on": [], "until": "2026-11-27", "blocked": False, "via": "arc"})
+        self.assertIsNone(rows(self.on(self.ON))["x"]["waits"])
+
+    def test_a_blocker_and_a_date_both_wait_and_each_ends_alone(self):
+        self.add("a", blocked_by="b", blocked_until="2026-11-27")
+        self.add("b")
+        self.assertEqual(rows(self.on(self.BEFORE))["a"]["waits"],
+                         {"on": ["b"], "until": "2026-11-27", "blocked": False, "via": None})
+        self.assertEqual(rows(self.on(self.ON))["a"]["waits"],
+                         {"on": ["b"], "until": None, "blocked": False, "via": None})
+
+    def test_a_value_no_calendar_has_waits_named_as_written(self):
+        """The tool's lint refuses it at the gate; one that reached the checkout anyway would
+        otherwise pass in silence, and a row that can start is the claim that must be true."""
+        self.add("a", blocked_until="2026-02-30")
+        self.assertEqual(rows(self.on(self.AFTER))["a"]["waits"]["until"], "2026-02-30")
+
+    def test_the_text_board_draws_the_date_as_written_come_or_not(self):
+        self.add("a", blocked_by="b", blocked_until="2026-11-27")
+        self.add("b")
+        want = "[[a]] — a: d *(blocked-by: b)* *(blocked-until: 2026-11-27)*"
+        for day in (self.BEFORE, self.AFTER):
+            self.assertIn(want, self.t.build(today=day)[2].text(), day)
+
+    def test_a_date_makes_its_session_wait_and_moves_no_column(self):
+        self.add("a", parent="g")
+        self.add("b", parent="g", blocked_until="2026-11-27")
+        self.goal("g", (1, "planned", {"tasks": "[[a]]"}), (2, "planned", {"tasks": "[[b]]"}))
+        self.assertEqual(self.at(self.on(self.BEFORE), "g"), [
+            (1, 0, "ready", None),
+            (2, 1, "waits", {"on": [], "until": "2026-11-27", "blocked": False, "via": None})])
+        self.assertEqual(self.at(self.on(self.ON), "g"),
+                         [(1, 0, "ready", None), (2, 1, "queued", None)])
+
+    def test_a_goals_date_holds_its_first_session_and_then_is_gone(self):
+        self.add("x", parent="g")
+        self.goal("g", (1, "planned", {"tasks": "[[x]]", "precondition": "Daniel's go"}),
+                  blocked_until="2026-11-27")
+        before = self.on(self.BEFORE)
+        lane = next(lane for lane in before["plan"]["lanes"] if lane["goal"] == "g")
+        self.assertEqual(lane["state"], "waits")
+        self.assertEqual(lane["sessions"][0]["waits"]["until"], "2026-11-27")
+        # from its day the date is gone, and what is left is the precondition, prose
+        self.assertEqual(self.at(self.on(self.ON), "g"), [(1, 0, "once", None)])
+
+    def test_a_task_across_sessions_says_its_date_once(self):
+        self.add("t", parent="g", blocked_until="2026-11-27")
+        self.goal("g", (1, "planned", {"tasks": "[[t]] (part 1 of 2)"}),
+                  (2, "planned", {"tasks": "[[t]] (part 2 of 2)"}))
+        self.assertEqual([s[2] for s in self.at(self.on(self.BEFORE), "g")], ["waits", "queued"])
+
+    def test_several_dates_wait_for_the_last(self):
+        self.add("a", parent="g", blocked_until="2026-11-27")
+        self.add("b", parent="g", blocked_until="2026-12-02")
+        self.goal("g", (1, "planned", {"tasks": "[[a]], [[b]]"}))
+        self.assertEqual(self.at(self.on(self.BEFORE), "g")[0][3]["until"], "2026-12-02")
+        self.assertEqual(self.at(self.on(self.ON), "g")[0][3]["until"], "2026-12-02")
 
 
 class OpenTasksOverTime(unittest.TestCase):
