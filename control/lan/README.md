@@ -153,7 +153,10 @@ probepi on 31, 2.4 GHz alone, at −50 dBm ([[forge-sidecar-mesh-drops]]). So th
 nixci, forgebee and wallbee — keep to the 5 GHz radio while it is there, fall back to the 2.4 GHz one
 by themselves while it is not, and are brought back within 15 minutes, a box left on 2.4 GHz with no
 way back red on its host row: estate-lib's `wifi.nix` ([[wifi-5ghz-fallback]]). Their signals on
-5 GHz that night: nixci −38 dBm, wallbee −68, forgebee −76.
+5 GHz that night: nixci −38 dBm, wallbee −68, forgebee −76. A boot can still land on the 2.4 GHz
+radio and stay there until the way back first runs, five minutes after the boot: forgebee did on
+2026-11-25, its first scan probably taken before it heard the 5 GHz radio, which a client may only
+listen for on a channel watched for radar ([[wifi-5ghz-evening-readback]]).
 
 ## The power plugs
 
