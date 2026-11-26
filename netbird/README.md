@@ -171,8 +171,26 @@ hundreds of them ahead of its plan (357 on 2026-10-02), and a `head` over the jo
 back with no plan in it. What this cannot see is a field the provider does not model on the
 objects it wrote; that is what the dumps are for.
 
-The daily `manamesh-drift-plan` on the applier is the standing drift signal; [[mesh-drift-gatus]]
-gives it a Gatus row.
+The daily `manamesh-drift-plan` on the applier is the standing drift signal. It sees only what the
+half-hourly reconcile has not already put back when it runs at 05:00, and nothing Terraform does not
+manage; [[mesh-drift-gatus]], the work that would show the rest, waits for the new monitoring stack
+(ADR-0103).
+
+## Who changed what: NetBird's activity log ([[mesh-drift-gatus]])
+
+NetBird keeps a record of every change to the account: what changed, who changed it and when. The
+applier's token reads it — on forgebee as root, as for the dumps above — at `GET /api/events/audit`,
+which returns the account's whole history as one list, with no filter and no paging (1,407 events,
+the oldest from 2026-06-06, read 2026-11-26). Filter it with `jq` on the box and print counts or the
+fields you need, never the list: its entries carry people's names and email addresses.
+
+- `activity_code` says what changed — `policy.update`, `group.add`, `account.setting.…` — and
+  `initiator_id` who. Every change made with this token is logged as the service user `terraform`,
+  whether the reconcile made it or a hand on forgebee did: a retired box's peer deleted, the token's
+  own rotation. A change on the dashboard shows the person who made it; a peer joining with a setup
+  key and NetBird's billing show no user at all.
+- The hosted service logs codes its public source does not list (`billing.*`,
+  `notification.channel.*`), so a reader keyed on that list takes an unknown code as one to look at.
 
 ## The posture floor ([[ipad-zero-peers]])
 
