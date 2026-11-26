@@ -10,22 +10,28 @@
 #   2. docs/adr/README.md's index matches the directory both ways
 #   3. task `adr:` anchors name real ADRs (live queue only)
 #   4. backtick path mentions in CLAUDE.md exist
-#      (path-shaped spans only; placeholders like `app/<svc>/` are ignored;
-#      deliberate historical mentions live in ci/reflint-waivers.txt, and a
-#      waiver whose token no longer appears is itself an error — the list
-#      only shrinks, the declared-pin mold)
-#   5. CLAUDE.md stays short and undated ([[claude-md-plain]]): at most
-#      CLAUDE_MD_LINE_BUDGET lines (default below) and no YYYY-MM-DD stamp.
+#      (path-shaped spans: /-joined, or a bare `*.md` name, which is a doc at the
+#      repo's root — CLAUDE.md is mostly pointers since [[claude-md-trunk]], and
+#      `update-guide.md` is one as much as `docs/README.md` is; placeholders like
+#      `app/<svc>/` are ignored; deliberate historical mentions live in
+#      ci/reflint-waivers.txt, and a waiver whose token no longer appears is
+#      itself an error — the list only shrinks, the declared-pin mold)
+#   5. CLAUDE.md stays short, narrow and undated ([[claude-md-plain]],
+#      [[claude-md-trunk]]): at most CLAUDE_MD_LINE_BUDGET lines (default below),
+#      no line wider than CLAUDE_MD_WIDTH characters, and no YYYY-MM-DD stamp.
 #      The file every session loads grew 220 → 793 lines in sixteen days
 #      after its last cull, one dated story at a time; the budget makes a
-#      line in cost a line out, and a date is the tell of a story that
-#      belongs in the chronicle. The env override exists for the fixture run.
+#      line in cost a line out, the width keeps the budget from being met by
+#      widening lines, and a date is the tell of a story that belongs in the
+#      chronicle. The env overrides exist for the fixture run.
 #   6. tools/README.md names every tool in tools/, and every tool it names exists
 #      ([[tools-readme]]) — the ADR-index mold, both directions. An entry is a
 #      heading `### `tools/<name>` …`; the prefix is what makes it one, so the
 #      note's commands from elsewhere on the estate never count.
+#   7. every ADR-NNNN that CLAUDE.md names is an ADR in docs/adr/
+#      ([[claude-md-trunk]]) — the pointers that are not paths.
 #
-#   reflint.sh [--root DIR]   # --root: run checks 1, 4, 5 and 6 against DIR instead
+#   reflint.sh [--root DIR]   # --root: run checks 1, 4, 5, 6 and 7 against DIR instead
 #                             # (the fixture inversion in ci/forge-gate.yml)
 #
 # Any other argument is refused (exit 2): a mistyped --root used to run the
@@ -82,7 +88,9 @@ for cmd_file in "$ROOT/CLAUDE.md"; do
   while IFS= read -r span; do
     case "$span" in
       /*) continue ;;                                       # absolute = URL path
-      */*) : ;; *) continue ;;                              # must be /-joined
+      */*) : ;;                                             # /-joined
+      *.md) : ;;                                            # a doc at the root
+      *) continue ;;
     esac
     grep -Eq '^[A-Za-z0-9._/-]+$' <<<"$span" || continue
     grep -q '[A-Za-z]' <<<"$span" || continue    # no bare subnets
@@ -91,16 +99,28 @@ for cmd_file in "$ROOT/CLAUDE.md"; do
   done < <(grep -o '`[^`]*`' "$cmd_file" | sed 's/^`//; s/`$//' | sort -u)
 done
 
-# ---- 5. CLAUDE.md stays short and undated ------------------------------------
-# 260 → 270 with [[claude-md-truth]]: the corrected file, no line wider than 92. From
-# 09-13 on, edits had held 260 by widening lines (92 → 113 characters), and a budget kept
-# that way is not one; the trunk ([[claude-md-trunk]]) replaces this number.
-CLAUDE_MD_LINE_BUDGET=${CLAUDE_MD_LINE_BUDGET:-270}
+# ---- 5. CLAUDE.md stays short, narrow and undated ----------------------------
+# The budget is the trunk's length when it landed, rounded up to the next ten (Daniel,
+# [[claude-md-trunk]]): 216 lines → 220. Before it, 260 → 270 with [[claude-md-truth]],
+# after edits from 09-13 on had held 260 by widening lines (92 → 113 characters) — a
+# budget kept that way is not one, hence the width, at the trunk's 94 plus room.
+# Characters, not bytes: under LC_ALL=C a "—" is three, so the UTF-8 continuation
+# bytes (0x80–0xBF) are dropped before the count.
+CLAUDE_MD_LINE_BUDGET=${CLAUDE_MD_LINE_BUDGET:-220}
+CLAUDE_MD_WIDTH=${CLAUDE_MD_WIDTH:-100}
 for cmd_file in "$ROOT/CLAUDE.md"; do
   [ -f "$cmd_file" ] || continue
   lines=$(wc -l < "$cmd_file")
   [ "$lines" -le "$CLAUDE_MD_LINE_BUDGET" ] \
     || err "CLAUDE.md is over its line budget ($lines > $CLAUDE_MD_LINE_BUDGET) — a line in costs a line out"
+  # the strip runs on its own: in a pipe into grep, a failed sed would read as "no wide line"
+  if stripped=$(sed 's/[\x80-\xBF]//g' "$cmd_file"); then
+    while IFS= read -r wide; do
+      err "CLAUDE.md: line ${wide%%:*} is wider than $CLAUDE_MD_WIDTH characters — wrap it; a wide line is a budget kept by widening"
+    done < <(grep -n ".\{$((CLAUDE_MD_WIDTH + 1)),\}" <<< "$stripped")
+  else
+    err "CLAUDE.md: width unread — sed could not strip its multibyte characters"
+  fi
   while IFS= read -r hit; do
     err "CLAUDE.md: date stamp at $hit — a story goes to the chronicle, an operating fact to its front door"
   done < <(grep -noE '\b20[0-9]{2}-[0-9]{2}-[0-9]{2}\b' "$cmd_file")
@@ -127,6 +147,17 @@ if [ -d "$ROOT/tools" ]; then
     done <<< "$listed"
   fi
 fi
+
+# ---- 7. every ADR CLAUDE.md names exists --------------------------------------
+# An ADR number is a pointer that check 4 cannot see: no slash, no backticks.
+for cmd_file in "$ROOT/CLAUDE.md"; do
+  [ -f "$cmd_file" ] || continue
+  while IFS= read -r num; do
+    found=no
+    for adr in "$ROOT/docs/adr/${num#ADR-}"-*.md; do [ -f "$adr" ] && found=yes; done
+    [ "$found" = yes ] || err "CLAUDE.md: $num names no ADR in docs/adr/"
+  done < <(grep -oE '\bADR-[0-9]{4}\b' "$cmd_file" | sort -u)
+done
 
 # stale waivers: a waived token no longer mentioned is residue — remove it
 if [ "$FIXTURE" -eq 0 ] && [ -f "$WAIVERS" ]; then

@@ -18,6 +18,11 @@ and `hosts_forgebee` red. Operating it — the units, tofu by hand (`manamesh-to
 `manamesh-tofu-dns`), where the states are — is forgebee's README, «The mesh's Terraform»; what
 this page keeps is what a change to the mesh needs.
 
+**A policy that cuts a host off can block the fix for itself.** Work reaches the forge over the
+mesh, so a change here that takes a box's or a station's reach away can leave nothing able to
+push the revert. Host-level breakage still heals itself — quarantine and rollback are local and
+need no network — but the mesh does not: review a removed grant for who loses the forge.
+
 - **Stopping it** for a change made by hand — a dashboard edit, a peer renamed through the API —
   is a hold: `sudo manamesh-applier hold <why>` on forgebee, then the change, then
   `sudo manamesh-applier release`. While held, no tick pulls, plans or applies; `hosts_forgebee`

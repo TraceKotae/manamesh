@@ -38,12 +38,15 @@ job; you don't need a dashboard to learn msa2 is down when your inbox already to
 ## Access
 
 `acc_status` (Daniel's devices only — the ops audience, posture-floored) → `scar_status:443`:
-nixmain, the phone, and since 2026-08-30 **the wall** (`wallbee` since 2026-11-11, `wallpi` before) — the hub's `status.html`
+nixmain, nixsurfer (ADR-0089), the phone, and since 2026-08-30 **the wall** (`wallbee` since 2026-11-11, `wallpi` before) — the hub's `status.html`
 frames this page for the kiosk (the app/games pairing), and the frame could only load once the
 wall was a member; the `frame-ancestors` header was the other half. Browser:
-**`https://status.manamesh.org`**. Every workstation watcher that reads Gatus does so
-through this front door (`https://status.manamesh.org/api/v1/…` — CLAUDE.md's rule; the
-watch-tower's own `:8080` is policy-blocked from workstations).
+**`https://status.manamesh.org`**. **Every workstation watcher that reads Gatus does so
+through this front door** — `https://status.manamesh.org/api/v1/…`, served from msa2, so it is
+down while msa2 is. The watch-tower's own `:8080` admits the hosts and four pods (status, kestra,
+hub, meshcanary — `srv_acc_gatus_tcp` in `netbird/policies.tf`) and no workstation, and a path
+the mesh does not allow times out instead of refusing: a watcher that polls it reads "keep
+waiting" forever.
 
 ## Signal
 

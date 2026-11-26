@@ -82,8 +82,13 @@ Authorized applications; glab then needs its web login again.
 **SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgebee|wallbee|probepi` — all answer
 from either station.
 Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
+The boxes keep different clocks: msa2, nas and kopia run Europe/Berlin (`modules/base.nix`),
+nixci, forgebee, wallbee and probepi UTC (each box repo's `configuration.nix`) — so prefix
+`TZ=UTC` on every remote `journalctl --since`, whose times are read in the box's zone.
 SSH is for verification, not mutation: let the reconcile loops converge, and close root
-sessions afterwards.
+sessions afterwards. A login that ends while the box is switching can fail its update unless
+its user lingers: on msa2, nas and kopia every account that can log in lingers and the build
+checks it (`modules/base.nix`); on the standalone boxes it is each repo's to say.
 
 **Trying an estate build on NixMain.** NixMain's desktop shell exports `LD_LIBRARY_PATH` with
 a library of its own, newer system (`…-alsa-lib-…/lib`), and a program built from the estate's

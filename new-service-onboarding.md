@@ -148,6 +148,8 @@ Decide this **before** the service ships:
 - **Images are store artifacts, never hand-pinned digests** — ADR-0075; a raw `tag@sha256:` fails the declared-pin lint unless waived, an image line in a CI, runner or Kestra home carries a marker the press's walk reads (`# tracked:` / `# lockstep:` / `# loaded:`), and the waiver list is empty.
 - **[lane 2] stack-level restart only** — ADR-0003.
 - **[lane 1] one shared egress unit, never a per-service NAT** — `hosts/msa2/container-nat.nix`.
+- **Container and pod networks live in `172.16.0.0/12`, never a `192.168.*` docker subnet** — ADR-0063. NixOS asserts docker's own address pools on each box; a subnet a compose file names itself is checked by nothing.
+- **A new runtime, interface or mount is probed from the sides `netbird/` does not name before its second instance ships** — policy is reachability (ADR-0068), and a path no policy declares is the one nobody looked at.
 - Everything declarative + in git; **no dashboard clicking** (NetBird via Terraform) — ADR-0002/0013.
 - Secrets only via sops + YubiKeys — ADR-0009.
 - **Every stateful service has its own isolated Kopia source** — never a shared/reused path (last-writer eviction) — ADR-0011.

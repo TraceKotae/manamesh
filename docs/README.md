@@ -39,19 +39,24 @@ implements the migration is `tasks/done/docs-colocate-drain.md`.)
   same mechanism, one of them is already going stale. READMEs say *what it is and how
   to operate it*, code comments say *why this shape*, ADRs say *why this decision* —
   each points at the others.
+- **A current count belongs in a command, not in prose.** Write how to count: a tally is
+  stale the day after it is written and nothing reds when it drifts. A projection derived
+  from decisions is different and safe to write down.
 - **Docs ship with the change.** An MR that alters behavior updates the front door of
   what it touched, in the same MR — the way ADRs and task files already ride the
   branch. Merged without docs is unfinished the same way merged without verification is.
-- **`CLAUDE.md` is not a doc home.** It holds the working agreements and a few rules of
-  thumb — short, undated, under a line budget `tools/reflint.sh` enforces. A fact about a
-  thing lives with the thing (rules 1–4 above), the story of how it was learned in the
-  chronicle (rule 5), and a lesson machinery already enforces as that machinery's comment
-  (rule 2).
+- **`CLAUDE.md` is not a doc home.** It holds the rules every session needs and, for the
+  rest, points at the doc or tool that owns it — undated, under a line budget and a width
+  `tools/reflint.sh` enforces, which also checks that its pointers resolve. A fact about a
+  thing lives with the thing (rules 1–4 above), even when CLAUDE.md needs it: there it
+  becomes a pointer, so the fact cannot go stale in the one file every session reads. The
+  story of how it was learned goes to the chronicle (rule 5), and a lesson machinery
+  already enforces to that machinery's comment (rule 2).
 - **Standard relative markdown links only** — they work in the forge's rendered view,
   in editors, and under grep. Never `[[wikilinks]]` outside `docs/tasks/` board
   notation (GitLab does not render them in repo files). Gate-enforced: the `ref-lint`
   job (`tools/reflint.sh`) reds on dead relative links, a broken ADR index, dead task
-  `adr:` anchors, dead path mentions in CLAUDE.md, and a
+  `adr:` anchors, dead path and ADR mentions in CLAUDE.md, and a
   [`tools/README.md`](../tools/README.md) out of step with its directory. Declared
   references are a separate layer with its own law: "The estate graph" below.
 

@@ -151,6 +151,9 @@ in: manamesh, or estate-lib (below).
   session whose branch predates the turn, which runs the tool its own checkout holds; and the
   other repo's merge requests, since each repo's turn is its own. The press and a hand merge
   take no turn: it waits for them, never they for it.
+- **A box repo lands by hand**, since the tool refuses one: the branch on main's tip, the
+  merge pinned to the merge request's head (`sha=`) with the commit's message as
+  `squash_commit_message`, and main's tip read back as that commit.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
   ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), two runs started together
@@ -194,21 +197,23 @@ its `OK` line.
 
 ### `tools/reflint.sh` — do the repo's pointers still point at something?
 
-A renamed file breaks every pointer to it without a sound; this finds them. Six checks:
+A renamed file breaks every pointer to it without a sound; this finds them. Seven checks:
 relative markdown links resolve (task records in `docs/tasks/done/` and ADR bodies are
 history, and skipped); the ADR index in [`docs/adr/README.md`](../docs/adr/README.md)
 matches the directory both ways; task `adr:` anchors name real ADRs; backtick paths in
-CLAUDE.md exist (the deliberate exceptions are
-[`ci/reflint-waivers.txt`](../ci/reflint-waivers.txt), where a waiver nothing needs any
-more is itself an error); CLAUDE.md stays under its line budget and carries no date; and
-this note matches its directory both ways.
+CLAUDE.md exist, a bare `*.md` name counting as a doc at the repo's root (the deliberate
+exceptions are [`ci/reflint-waivers.txt`](../ci/reflint-waivers.txt), where a waiver
+nothing needs any more is itself an error); CLAUDE.md stays within its line budget (the
+trunk's length rounded up to the next ten) and 100 characters a line, and carries no date;
+this note matches its directory both ways; and every ADR CLAUDE.md names exists.
 
 - **Answers:** `reflint: OK`, or one `reflint:` line per problem and exit 1.
-- **Run:** `tools/reflint.sh`; `--root DIR` runs checks 1, 4, 5 and 6 against DIR.
+- **Run:** `tools/reflint.sh`; `--root DIR` runs checks 1, 4, 5, 6 and 7 against DIR.
 - **Runs in the gate:** `ref-lint`, which also runs it against the seeded
   `ci/reflint-fixture/` and requires every seeded fault to be named.
 - **Cannot see:** a file named in prose without a link, a path outside CLAUDE.md that is
-  not a link, and `[[wikilinks]]`.
+  not a link, `[[wikilinks]]`, and in CLAUDE.md any pointer that is neither a path nor an
+  ADR number — a «section», an ADR's §, a command or a job name.
 - Plain bash, grep and sed; no flake needed.
 
 ### `tools/sops-recipients.py` — who can open each secret?
@@ -371,8 +376,8 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
   kopia) down: it stops the box's services cleanly, then reboots or powers off
   ([`modules/safe-stop.nix`](../modules/safe-stop.nix)), in the runbook's order — msa2's
   pods stop before nas goes down
-  ([`docs/runbook-reboot-round.md`](../docs/runbook-reboot-round.md)). The Pis have no
-  such command.
+  ([`docs/runbook-reboot-round.md`](../docs/runbook-reboot-round.md)). No other box carries
+  it: nixci, forgebee, wallbee and probepi have no such command.
 - **`systemctl start --wait manamesh-stop-pods.service`** — stops every service and takes
   nothing down, so it can be drilled on a live box
   ([`modules/stop-pods.nix`](../modules/stop-pods.nix)). Start the unit, not the binary:
