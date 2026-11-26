@@ -9,21 +9,19 @@
 # (One-off keys are spent at first use and a host's SSH->age key changes on reinstall,
 # so the sops'd key is for the current host, not hands-off disaster recovery.)
 #
-# THE LEVEL ([[reduce-log-noise]], 2026-11-25). Every NetBird client this repo runs logs
-# warnings and errors only: this agent, each NixOS container's client (refused below at any
-# other level) and each pod's sidecar (modules/service-pod.nix, "the sidecar's level"). At
-# INFO they wrote about 40 % of msa2's journal text and more than half of nas's and kopia's,
-# measured 2026-11-25, and the lines that matter drowned in them. What warn gives up: a
-# connection to NetBird's management, signal or relay that drops still logs, but the line
-# saying it came back is INFO; and the relay a client draws (`chosen home Relay server`) is
-# INFO too — `netbird status -d` names it. To read more from one client for a while, raise it
-# at runtime: `netbird-mesh debug log level info` on a host, `netbird-<client> …` inside a
-# container (`nixos-container run <container> -- …`), `docker exec <svc>-sidecar netbird …` in a
-# pod. NetBird keeps that only until the client restarts, which puts warn back.
-{ config, lib, pkgs, ... }:
+# THE LEVEL ([[reduce-log-noise]]). Every NetBird client this repo runs logs warnings and
+# errors only: this agent, each NixOS container's client and each pod's sidecar
+# (modules/service-pod.nix, "the sidecar's level"). The rule, why it holds, what warn gives up
+# and how to read more from one client while debugging live once for the estate, in
+# estate-lib's netbird-level.nix, which this module imports for every flake host: it refuses a
+# client on the host or in one of its containers at any other level, whether or not the host
+# runs the agent.
+{ config, lib, pkgs, estate-lib, ... }:
 let
   cfg = config.manamesh.netbirdHost;
 in {
+  imports = [ "${estate-lib}/netbird-level.nix" ]; # "The level", above
+
   options.manamesh.netbirdHost = {
     enable = lib.mkEnableOption "the host-level NetBird agent (overlay infra plane)";
 
@@ -52,7 +50,7 @@ in {
     };
   };
 
-  config = lib.mkMerge [ (lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable {
     services.netbird.ui.enable = false;
 
     # Per-host setup key from sops, decrypted via the host's SSH->age key (ADR-0009).
@@ -73,35 +71,5 @@ in {
         NB_MANAGEMENT_URL = cfg.managementUrl;
       };
     };
-  })
-
-  # "The level", above: every NetBird client declared on this host or in one of its containers,
-  # whether or not the host runs the agent. A container whose clients cannot be read fails the
-  # evaluation rather than passing it.
-  {
-    assertions =
-      let
-        clients =
-          lib.mapAttrsToList (n: c: { where = "services.netbird.clients.${n}"; inherit (c) logLevel; })
-            config.services.netbird.clients
-          ++ lib.concatLists (lib.mapAttrsToList
-            (cn: ct: lib.mapAttrsToList
-              (n: c: { where = "containers.${cn}: services.netbird.clients.${n}"; inherit (c) logLevel; })
-              ct.config.services.netbird.clients)
-            config.containers);
-        off = builtins.filter (c: c.logLevel != "warn") clients;
-      in
-      [{
-        assertion = off == [ ];
-        message = ''
-          ${config.networking.hostName}: NetBird clients that do not log at "warn":
-          ${lib.concatMapStringsSep "\n" (c: "  ${c.where}.logLevel = \"${c.logLevel}\"") off}
-          Every NetBird client this repo runs logs warnings and errors only; at INFO they wrote
-          about half of the boxes' journals (modules/netbird-host.nix, "The level"). Declare
-          `logLevel = "warn";` on the client. To read more from one client while debugging, raise
-          it at runtime (`netbird-<client> debug log level info`); its next restart puts warn back.
-        '';
-      }];
-  }
-  ];
+  };
 }

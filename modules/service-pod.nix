@@ -501,7 +501,7 @@ let
   #
   # Every NetBird client this repo runs logs warnings and errors only: at INFO the sidecars alone
   # wrote about 30 % of msa2's journal text. Why, what warn gives up and how to read more from one
-  # sidecar while debugging: modules/netbird-host.nix, "The level". Declared in each compose file
+  # sidecar while debugging: estate-lib's netbird-level.nix. Declared in each compose file
   # like the stop above, one spelling, and refused below for a seat that declares anything else —
   # the image's own default is INFO, so a seat that declares nothing logs at INFO.
   logsWarn = block:
@@ -815,7 +815,7 @@ in {
 
             Every NetBird client this repo runs logs warnings and errors only; at INFO the sidecars
             alone wrote about 30 % of msa2's journal text (modules/service-pod.nix, "the sidecar's
-            level"; modules/netbird-host.nix, "The level", says how to read more while debugging).
+            level"; estate-lib's netbird-level.nix says how to read more while debugging).
           '';
         }
       ])
