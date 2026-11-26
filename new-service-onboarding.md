@@ -54,7 +54,7 @@ In lane 2 each member is a container in the pod (plus the sidecar); in lane 1 ea
 ### [lane 1] — the container (ADR-0080)
 Molds to copy, in order of nearness: **static site** `app/vault/container.nix`; **application with estate code** `app/claude-usage/container.nix` + `app.nix` (read its header block first).
 - `privateNetwork = true`, `enableTun = true` (`/dev/net/tun` + `CAP_NET_ADMIN` for the inner netbird client), and the netns-scoped `boot.kernel.sysctl."net.ipv4.conf.all.src_valid_mark" = 1` — these mirror the docker sidecar's requirements 1:1.
-- **The inner netbird client logs at `warn`**: `logLevel = "warn";` in its `services.netbird.clients.<name>`, like every NetBird client this repo runs. The host refuses a container whose client logs at any other level; estate-lib's `netbird-level.nix` says why, and how to read more from one client while debugging.
+- **The inner netbird client logs at `warn`**: `logLevel = "warn";` in its `services.netbird.clients.<name>`, like every NetBird client the estate runs. The host refuses a container whose client logs at any other level; estate-lib's `netbird-level.nix` says why, and how to read more from one client while debugging.
 - **`nixpkgs.pkgs = pkgs;`** captured from the outer scope — mandatory from container one (a naive container costs ~700 MB of eval RAM).
 - **Per-container `system.stateVersion`** is mandatory (the nixpkgs data-loss trap). Match the host unless you know why not; never change it after first boot.
 - **resolved inside**, with `networking.useHostResolvConf = lib.mkForce false` — nspawn copies in the host's resolv.conf, which is garbage inside `privateNetwork`, and netbird's DNS integration wants resolved anyway.

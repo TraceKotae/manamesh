@@ -9,8 +9,8 @@
 # (One-off keys are spent at first use and a host's SSH->age key changes on reinstall,
 # so the sops'd key is for the current host, not hands-off disaster recovery.)
 #
-# THE LEVEL ([[reduce-log-noise]]). Every NetBird client this repo runs logs warnings and
-# errors only: this agent, each NixOS container's client and each pod's sidecar
+# THE LEVEL ([[reduce-log-noise]]). Every NetBird client the estate runs logs warnings and
+# errors only — in this repo this agent, each NixOS container's client and each pod's sidecar
 # (modules/service-pod.nix, "the sidecar's level"). The rule, why it holds, what warn gives up
 # and how to read more from one client while debugging live once for the estate, in
 # estate-lib's netbird-level.nix, which this module imports for every flake host: it refuses a
