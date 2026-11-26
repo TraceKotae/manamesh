@@ -79,8 +79,8 @@ services:
       # ⭐ THE BUNDLED PO-TOKEN SERVER STAYS OFF. From v2.7.3 the image runs its own bgutil provider
       #   on 0.0.0.0:4416 unless this is false — the port the `bgutil` sibling below already holds
       #   in this netns, and the image's start script exits the container when either process
-      #   dies. Inert before 2.7.3. Keeping the sibling is the recorded shape (ADR-0042); whether
-      #   to retire it for the bundled one is [[ytqueue-pair-heals]]'s question.
+      #   dies. Inert before 2.7.3. Keeping the sibling is the recorded shape (ADR-0042), chosen
+      #   again over the bundled one on 2026-11-26 ([[ytqueue-bundled-provider]]).
       YTP_BGUTIL_ENABLED: "false"
     volumes:
       - /var/lib/ytqueue/config:/config  # NVMe — SQLite history + presets + the auto-updated yt-dlp binary

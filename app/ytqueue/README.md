@@ -183,8 +183,8 @@ estate's one deliberately self-updating thing.
 **From v2.7.3 the ytptube image carries its own PO-token provider** and starts it on `0.0.0.0:4416` unless
 `YTP_BGUTIL_ENABLED` is false. That is the port the `bgutil` sibling already holds in this netns, and the
 image's start script exits the container when either process dies, so the pod sets it `false` (inert on
-older images). The sibling stays the provider; whether to retire it for the bundled one is
-[[ytqueue-bundled-provider]]'s open question.
+older images). The sibling stays the provider (Daniel, 2026-11-26, [[ytqueue-bundled-provider]]): a fix to the
+provider alone moves without waiting for a YTPTube release, and the pair's pins and check stay with it.
 
 ## Follow-ons (separate PRs)
 - **Stuck-job alarm** — a queue-depth / oldest-running-age check → ntfy (the no-per-job-timeout compensator).
