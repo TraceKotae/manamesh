@@ -7,9 +7,10 @@ snapshots since #54, since #55 the reboots of the boxes the roster has before th
 nas and kopia, each through its safe stop — since #56 the press's own box, msa2, through its
 safe stop, the run carried on after msa2's boot, and the estate turning green; since #57 every
 box is asked before anything stops (EVERY BOX FIRST), and a box that does not come back as it
-was to, or an estate that does not turn green, holds the press (WHERE A RUN HOLDS); and since #59
+was to, or an estate that does not turn green, holds the press (WHERE A RUN HOLDS); since #59
 the boxes after the press's own — nixci, wallbee, forgebee (THE BOXES AFTER THE PRESS'S OWN,
-THE WALL'S OWN BOX) — and `main` opening (MAIN OPENS): the part whole.
+THE WALL'S OWN BOX) — and `main` opening (MAIN OPENS): the part whole; and since #62 a run that
+finds the estate red waits for it, then ends with nothing touched (THE ESTATE FIRST).
 
     press-live --roster FILE                a run (its unit's ExecStart) — or the carry-on of
                                             a run that waits for it (THE CARRY-ON)
@@ -39,8 +40,27 @@ anywhere else would leave them down. A start that finds a run waiting to be carr
 msa2's reboot (feed.py, A RUN THAT CARRIES ON) takes the lock past it, carries that run on or
 writes what became of it, and starts no other (THE CARRY-ON).
 
-EVERY BOX FIRST (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #57: «as recommended»). Before the
-backup box is asked and before anything stops, a run asks every box it will reboot — those after
+THE ESTATE FIRST (Daniel, 2026-11-26, D1–D7 of [[pi-consolidation]] #62 — [[press-refuses-on-red]];
+his *"yes a red should refuse in your scenarios."* of 2026-11-23). Before any box is asked and
+before anything stops — once the staged update's systems are read, which reads no box — a run
+asks whether the estate is green, of estate.py, the one place that knows how: every Gatus row
+but those excused, which are the reboot debt of every box this run reboots, all of them still to,
+and the press's own row (estate.py, WHAT IS EXCUSED; D5: «ok»). A NetBird outage and a full disk
+on msa2 are red rows there (estate.py, WHAT IT STANDS ON; D3: Gatus alone). It asks every
+PRESS_GREEN_POLL_S seconds, as the station `green` does, for up to PRESS_ESTATE_FIRST_S — 30
+minutes, the old press's for the same wait (D4) — saying under the stop's station the rows that
+are red, or that Gatus was not read, and going on the moment the estate is green. Still red, or
+still unread, at the bound, the run ends `not live` with nothing touched, by name — `the estate:
+still red 30 min after the run began to ask: <rows> — nothing was stopped` — and holds nothing,
+pages nothing and leaves its unit clean, as a box or a backup box that is not ready does: nothing
+is broken that the run did. The carry-on after msa2's boot does not ask it (THE CARRY-ON): its
+own station `green` does. Part 2 asks nothing of the kind (D2: «part 3 only»), and the wall's
+third row reads only the press's own state (D6): a tap on a red estate starts a run that waits on
+the band.
+
+EVERY BOX FIRST (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #57: «as recommended»). Once the
+estate is green, before the backup box is asked and before anything stops, a run asks every box
+it will reboot — those after
 the press's own too — what that box's own station asks right before its send (boxes.py, `ready`),
 each up to BEFORE_TRIES times a poll apart: its boot id, the system it boots next — held to the
 staged update where one is, from the run of part 2 that staged it, read here and kept in the
@@ -134,7 +154,8 @@ run waits to be carried on and the box answers from another boot than the one it
 from, it starts this part's own unit again, and does nothing anywhere else. Any start of part 3
 that finds such a run carries it on in its own unit — the same run, record, lock and stop step
 — and starts no other: it reads msa2 back as any box (`back`: a new boot id, the system it was
-to boot, its pool ONLINE where it was before) and walks on to `green`. A box that answers
+to boot, its pool ONLINE where it was before) and walks on to `green` — THE ESTATE FIRST is
+a run's own start's, never a carry-on's. A box that answers
 past its time is `not back in 20 min`, and the run is not carried on; one on another system
 is `booted another system`, named; either holds the press (WHERE A RUN HOLDS). A start in the
 boot the run was sent from does nothing:
@@ -206,7 +227,8 @@ PAGE): part 3's unit is a part's unit. `main` is left as it stands — closed wh
 staged, open after a run by hand, which never closed it — where part 2's hold writes it closed.
 The why of a box before the press's own that is not back says that msa2's services stay dark
 until it is back, and that a hand starts them (THE START-BACK). Nothing before a box's send holds
-— a box not read, not staged or not ready, a send refused — nor the backup box, the stop or the
+— the estate red at the start, a box not read, not staged or not ready, a send refused — nor the
+backup box, the stop or the
 snapshots (Daniel, 2026-11-23, D3 of #54: the row offers part 3 again once mended), nor a run
 stopped, crashed or killed, which fails its unit as before. The lift takes a hold away as it takes
 part 2's (stage.py, THE LIFT): it opens `main`, reads no box and leaves the stage, so part 3 then
@@ -254,11 +276,11 @@ the other parts' runs are.
 HOW A RUN ENDS (`outcome`). `live`: it walked every station and `main` is open — the part's
 product, a staged update marked live, or with nothing staged nothing marked (MAIN OPENS). `not
 live`: it walked every station that is built and ended there, while the part was not built
-whole — or a box or the backup box was not ready, or a station went bad before a box's reboot
-went out — and the unit is clean: a part that declines to go on is no fault of its unit, and the record and
-the wall say why, as for part 2's gated runs. `held`: a box did not come back as it was to once
-its reboot went out, the estate did not turn green, or `main` did not open (WHERE A RUN HOLDS);
-the unit fails,
+whole — or the estate was not green at its start, a box or the backup box was not ready, or a
+station went bad before a box's reboot went out — and the unit is clean: a part that declines to
+go on is no fault of its unit, and the record and the wall say why, as for part 2's gated runs.
+`held`: a box did not come back as it was to once its reboot went out, the estate did not turn
+green, or `main` did not open (WHERE A RUN HOLDS); the unit fails,
 hosts_msa2 pages, and the reporter pages the hold by name. `stopped`, `crashed`: told to stop, or
 met what it has no name for; the unit fails, and hosts_msa2 pages. `died`: it ended without a word —
 written by its unit's stop step, or by the next start. A run that msa2's reboot ended keeps
@@ -284,8 +306,10 @@ failed try. For the press's own box: PRESS_OWN_REBOOT_UNIT, its safe stop's unit
 PRESS_OWN_DOWN_S, how long after the send it may take to go down — that unit's own start bound
 and a minute. For `green`: PRESS_GATUS, the address of every row's newest result, which
 estate.py reads; PRESS_GREEN_BOUND_S and PRESS_GREEN_POLL_S, how long the station waits and how
-often it asks. For the wall's own box: PRESS_WALL_BEAT_S, the beat its station waits before the
-send. One that is missing or malformed is a refusal: exit 2, nothing touched.
+often it asks — and PRESS_ESTATE_FIRST_S, how long a start waits for green (THE ESTATE FIRST),
+which the module sets as a default a drill's runtime drop-in may shorten. For the wall's own box:
+PRESS_WALL_BEAT_S, the beat its station waits before the send. One that is missing or malformed
+is a refusal: exit 2, nothing touched.
 """
 import datetime
 import json
@@ -399,7 +423,7 @@ def handed(environ=None):
     bounds = {}
     for key in ("PRESS_STOP_BOUND_S", "PRESS_START_BOUND_S", "PRESS_BACKUP_BOUND_S",
                 "PRESS_BACKUP_ASK_S", "PRESS_REBOOT_BOUND_S", "PRESS_OWN_DOWN_S",
-                "PRESS_GREEN_BOUND_S"):
+                "PRESS_GREEN_BOUND_S", "PRESS_ESTATE_FIRST_S"):
         if not SECONDS_RE.match(env.get(key, "")):
             raise Refusal("%s is not a whole number of seconds: %r" % (key, env.get(key, "")))
         bounds[key] = int(env[key])
@@ -444,7 +468,8 @@ def handed(environ=None):
             "reboot_s": bounds["PRESS_REBOOT_BOUND_S"], "reboot_poll_s": polls["PRESS_REBOOT_POLL_S"],
             "own_unit": own_unit, "own_down_s": bounds["PRESS_OWN_DOWN_S"],
             "gatus": env["PRESS_GATUS"], "green_s": bounds["PRESS_GREEN_BOUND_S"],
-            "green_poll_s": polls["PRESS_GREEN_POLL_S"], "wall_beat_s": polls["PRESS_WALL_BEAT_S"]}
+            "green_poll_s": polls["PRESS_GREEN_POLL_S"], "wall_beat_s": polls["PRESS_WALL_BEAT_S"],
+            "estate_s": bounds["PRESS_ESTATE_FIRST_S"]}
 
 
 def own_unit():
@@ -1417,43 +1442,82 @@ def reds_words(reds):
     return "%d row%s red — %s" % (len(reds), "" if len(reds) == 1 else "s", shown)
 
 
-def wait_green(rec, conf, moved, still):
-    """The station `green` (the header, THE ESTATE TURNING GREEN): its problems, in the record's
-    words — none once the estate is green. `still` names the boxes part 3 has still to reboot,
-    whose reboot debt is excused."""
-    g = {"began": iso(now()), "ended": None, "took_s": None, "asks": 0, "verdict": None,
-         "reds": [], "why": None, "excused": estate.excused(still), "bound_s": conf["green_s"],
-         "ok": None, "reason": None}
-    rec["green"] = g
-    moved(walk.begin(rec["walk"], GREEN, time.time(), doing="asking whether the estate is green"))
+def asking(still, bound_s):
+    """What the record keeps of one wait for the estate to be green — a start's (THE ESTATE
+    FIRST) or the station `green`'s — before its first ask."""
+    return {"began": iso(now()), "ended": None, "took_s": None, "asks": 0, "verdict": None,
+            "reds": [], "why": None, "excused": estate.excused(still), "bound_s": bound_s,
+            "ok": None, "reason": None}
+
+
+def until_green(conf, still, bound_s, kept, band):
+    """Ask estate.py every PRESS_GREEN_POLL_S seconds, up to `bound_s` from now, whether the
+    estate is green — with the reboot debt of the boxes `still` to reboot excused — each answer
+    kept in `kept`, the record's, and the band's few words handed to `band` whenever they
+    change: (whether it turned green, the seconds it took)."""
     t0 = time.monotonic()
     shown = None
     while True:
         verdict, reds, why = estate.green(conf["gatus"], still)
         took = int(round(time.monotonic() - t0))
-        g.update(asks=g["asks"] + 1, verdict=verdict, reds=reds, why=why)
+        kept.update(asks=kept["asks"] + 1, verdict=verdict, reds=reds, why=why)
         if verdict == estate.GREEN:
-            g.update(ended=iso(now()), took_s=took, ok=True)
-            moved(walk.end(rec["walk"], GREEN, time.time(), did="green in %d s" % took))
-            say("the estate is green, %d s after msa2 was back" % took)
-            return []
+            return True, took
         doing = reds_words(reds) if verdict == estate.RED else "Gatus unread — %s" % clip(why, 80)
         if doing != shown:
-            moved(walk.count(rec["walk"], GREEN, None, doing=doing))
+            band(doing)
             shown = doing
-        left = conf["green_s"] - (time.monotonic() - t0)
+        left = bound_s - (time.monotonic() - t0)
         if left <= 0:
-            break
+            return False, took
         time.sleep(min(conf["green_poll_s"], left))
-    bound = span(conf["green_s"])
-    g.update(ended=iso(now()), took_s=took, ok=False)
-    if verdict == estate.RED:
-        g["reason"] = "still red %s after it began: %s" % (bound, ", ".join(reds))
-        moved(walk.fail(rec["walk"], GREEN, time.time(),
-                        "still red at %s — %s" % (bound, reds_words(reds).split(" — ", 1)[1])))
-    else:
-        g["reason"] = "Gatus was not read %s after it began: %s" % (bound, why)
-        moved(walk.fail(rec["walk"], GREEN, time.time(), "Gatus unread"))
+
+
+def not_green(kept, bound_s, since):
+    """A wait that ended at its bound with the estate not green, in words: (the record's
+    reason, the band's), `since` saying from when it is counted."""
+    bound = span(bound_s)
+    if kept["verdict"] == estate.RED:
+        return ("still red %s after %s: %s" % (bound, since, ", ".join(kept["reds"])),
+                "still red at %s — %s" % (bound, reds_words(kept["reds"]).split(" — ", 1)[1]))
+    return "Gatus was not read %s after %s: %s" % (bound, since, kept["why"]), "Gatus unread"
+
+
+def estate_first(rec, conf, moved, still):
+    """THE ESTATE FIRST (the header), before any box is asked and before anything stops: its
+    problems, in the record's words — none once the estate is green. `still` names every box
+    the run reboots, whose reboot debt is excused."""
+    e = asking(still, conf["estate_s"])
+    rec["estate"] = e
+    moved(walk.begin(rec["walk"], STOP, time.time(), doing="asking whether the estate is green"))
+    ok, took = until_green(conf, still, conf["estate_s"], e,
+                           lambda doing: moved(walk.count(rec["walk"], STOP, None, doing=doing)))
+    e.update(ended=iso(now()), took_s=took, ok=ok)
+    if ok:
+        if e["asks"] > 1:
+            say("the estate is green, %d s after the run began to ask" % took)
+        return []
+    e["reason"], failed = not_green(e, conf["estate_s"], "the run began to ask")
+    moved(walk.fail(rec["walk"], STOP, time.time(), failed))
+    return [e["reason"]]
+
+
+def wait_green(rec, conf, moved, still):
+    """The station `green` (the header, THE ESTATE TURNING GREEN): its problems, in the record's
+    words — none once the estate is green. `still` names the boxes part 3 has still to reboot,
+    whose reboot debt is excused."""
+    g = asking(still, conf["green_s"])
+    rec["green"] = g
+    moved(walk.begin(rec["walk"], GREEN, time.time(), doing="asking whether the estate is green"))
+    ok, took = until_green(conf, still, conf["green_s"], g,
+                           lambda doing: moved(walk.count(rec["walk"], GREEN, None, doing=doing)))
+    g.update(ended=iso(now()), took_s=took, ok=ok)
+    if ok:
+        moved(walk.end(rec["walk"], GREEN, time.time(), did="green in %d s" % took))
+        say("the estate is green, %d s after msa2 was back" % took)
+        return []
+    g["reason"], failed = not_green(g, conf["green_s"], "it began")
+    moved(walk.fail(rec["walk"], GREEN, time.time(), failed))
     return [g["reason"]]
 
 
@@ -1608,6 +1672,8 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, late
         # The last station this run walks: as far as the part is built.
         "built": upto[-1],
         "update": update,
+        # Whether the estate was green, asked before any box is (`estate_first`).
+        "estate": None,
         # Each box the run will reboot, asked before anything stops (`ask_boxes`).
         "ready": None,
         # With an update staged, what each box the run reboots is held to — [commit, system],
@@ -1664,17 +1730,22 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, late
                 rec["want"] = {name: list(pair) for name, pair in want.items()}
             except prepare.Unread as e:
                 unknown = [str(e)]
+        # The estate first, before any box is asked: a run that finds it red waits for it, and
+        # ends here with nothing touched if it is still red at the bound (THE ESTATE FIRST).
+        red = ([] if unknown
+               else estate_first(rec, conf, moved, [box["name"] for box in held_to]))
         # Every box the run will reboot, before anything stops: one that is not ready for its
         # reboot ends the run here (EVERY BOX FIRST).
-        unready, off = (ask_boxes(rec, conf, moved, held_to, want) if held_to and not unknown
-                        else ([], []))
+        unready, off = (ask_boxes(rec, conf, moved, held_to, want)
+                        if held_to and not (unknown or red) else ([], []))
         # The backup box first, where the snapshots are walked: with no answer nothing stops.
-        silent = ask_box(rec, conf, moved) if snapshots and not (unknown or unready) else []
-        stop_why = [] if (unknown or unready or silent) else stop_services(rec, conf, moved, child)
+        silent = ask_box(rec, conf, moved) if snapshots and not (unknown or red or unready) else []
+        stop_why = ([] if (unknown or red or unready or silent)
+                    else stop_services(rec, conf, moved, child))
         snap_why = (take_snapshots(rec, conf, moved, child)
-                    if snapshots and not (unknown or unready or silent or stop_why) else [])
+                    if snapshots and not (unknown or red or unready or silent or stop_why) else [])
         boot_why = []
-        if not (unknown or unready or silent or stop_why or snap_why):
+        if not (unknown or red or unready or silent or stop_why or snap_why):
             for box in rebooting:
                 boot_why = reboot_box(rec, conf, moved, box, want.get(box["name"]))
                 if boot_why:
@@ -1688,6 +1759,10 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, late
             rec["why"] = ["the staged update: %s — nothing was stopped" % line for line in unknown]
             rec["detail"] += (" — the staged update: %s; nothing was stopped, and nothing is "
                               "started again" % " · ".join(unknown))
+        elif red:
+            rec["why"] = ["the estate: %s — nothing was stopped" % line for line in red]
+            rec["detail"] += (" — the estate: %s; nothing was stopped, and nothing is started "
+                              "again" % " · ".join(red))
         elif unready:
             # D4 of #57, Daniel's words: a box off the staged update names what takes the stale
             # stage out — a landing after a lift leaves one so.

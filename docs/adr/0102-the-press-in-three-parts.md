@@ -3162,3 +3162,57 @@ Other than he was told, each said to him in the session's report:
 - **The words**: a line under a station holds 25 characters on the wall's panel, so the beat says `goes
   dark in a moment` and the calm line the sentence; two of #55's words are cut there today, `away —
   waiting for its boot` and `asking it before its reboot`, his to reword.
+
+## Amendment (2026-11-26): part 3 asks whether the estate is green before it touches anything ([[pi-consolidation]] #62)
+
+The amendment of 2026-11-23 (above) took Daniel's *"yes a red should refuse in your scenarios."* and
+left which parts refuse, the bounds and the reads' shape to their build session. Shown #62 with seven
+calls and a recommendation each, he answered *"D1 62 alone."*, *"D2 part 3 only."*, *"D3 as
+recommended"*, *"D4 as recommended."*, *"D5 ok"*, *"D6 ok"* and *"D7 as recommended downtime is not an
+issue."*
+
+- **#62 alone, in two landings** (D1): the change, then the records with the proof.
+- **Part 3 alone refuses** (D2). Part 2 stops and reboots nothing, and while it runs a landing waits,
+  so a wait of its own would hold the fix for the red with it; a red at part 2 is read on the wall
+  before the tap. Put beside it: part 2 refusing at once on the same read. Whether the parts start by
+  themselves is #61's, where this may come back.
+- **Gatus alone, through the one function** (D3). Before any box is asked and before anything stops,
+  a run asks `estate.py` — every row's newest result, the read the station `green` makes — and a
+  NetBird outage and a full disk on msa2 are red rows there: NetBird's management on
+  `mesh_netbird-msa2`, `-nas` and `-kopia`, which ask its API every five minutes on the host every
+  client logs in to; its signal on `mesh_handshake-canary`, which the old press's read never saw; and
+  msa2's root disk on `hosts_msa2`, red at 90 %. What it gives up against the old press's three reads,
+  said with it: an outage younger than one read can pass, a disk at 85 to 89 % passes, and a full
+  disk is waited on where the old press refused at once. A refusal that stands on rows goes blind
+  where a row goes, so a check fails the gate when Gatus's config no longer declares one of them. The
+  task's Done means is worded so: a red row, or a Gatus the run cannot read, refuses by name, each
+  fired once. Put beside it: the old press's disk and NetBird reads carried into `estate.py`.
+- **Thirty minutes, asked every 30 s, then `not live` by name** (D4): the old press's bound for the
+  same wait (ADR-0073's amendment of 2026-11-06). Nothing is down while it waits, and the run goes on
+  the moment the estate is green; at the bound it ends with nothing touched, holds nothing, pages
+  nothing and leaves its unit clean, as a box or a backup box that is not ready does.
+- **What it does not wait on** (D5): the reboot debt of every box the run reboots, which its reboots
+  clear, and part 1's own row, `services_press-prepare`, which says where part 1 stands and nothing of
+  the estate — part 3 takes what part 2 staged, never part 1's newest. Every other red refuses.
+- **The wall's menu is unchanged** (D6): its third row reads the press's own state alone, and a tap on
+  a red estate starts a run whose band names the rows while it waits. The part's own start is the one
+  place that refuses, whoever starts it.
+- **Its proof is two refusals on msa2, nothing staged** (D7): a real red row — the hello pod stopped a
+  few minutes, one ntfy page and its resolve — and a Gatus the run cannot reach — a runtime drop-in
+  that denies the watch-tower's address to part 3's unit alone — each with the wait shortened by a
+  runtime drop-in; the wait is handed as a default for that reason, as the old press's was. A red that
+  clears within the wait is the suite's, and the first real run (#17) reads green for real.
+
+What the build settled, the agent's, each said to him in the session's report:
+
+- **The rows' check is the flake's, not msa2's build** (`checks.press-estate-rows`, which reads
+  `control/watchpi/gatus/config.yaml` by Gatus's own key rule and fires its own red on a copy with
+  each row taken out): in msa2's build, every change to Gatus's config would build a new msa2. It
+  holds `hosts_msa2` beside the four NetBird rows, the row the disk stands on.
+- **Part 1's row is excused at `green` too**: `estate.py` excuses it for every caller, so the
+  question has one answer — a run that crosses part 1's morning would otherwise wait out its 50
+  minutes on a row that says nothing of the estate.
+- **The start's read waits as `green` does**, one loop for both; its record is the run's `estate`,
+  its words under the stop's station, its end `still red at 30 min — <rows>` or `Gatus unread`.
+- **Part 3's unit counts the wait in its time**, and the first ask of every box with it, which its
+  time had not counted since #57.

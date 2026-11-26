@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The suite of press-estate (estate.py, beside this file): whether the estate is green, asked of a
 stand-in Gatus served over HTTP on the loopback, as msa2's host asks the watch-tower's — every
-answer it can give fired once: green, red by the rows' keys, a box's reboot debt excused, and
-every way of having read nothing. It runs where msa2's system is built (hosts/msa2/press.nix).
+answer it can give fired once: green, red by the rows' keys, a box's reboot debt and the press's
+own row excused, and every way of having read nothing. Whether Gatus's config declares the rows
+the read stands on is the flake's check `press-estate-rows` (estate_rows.py), which needs PyYAML. It runs where msa2's system is built (hosts/msa2/press.nix).
 By hand: `python3 hosts/msa2/press/test_estate.py`. Part 3's suite serves its runs from the same
 stand-in (`Gatus`).
 """
@@ -95,7 +96,18 @@ class Suite(unittest.TestCase):
         gatus.answer(rows[:2])
         self.assertEqual(estate.green(gatus.url, still_to_reboot=["nixci", "wallbee", "forgebee"]),
                          (estate.GREEN, [], None))
-        self.assertEqual(estate.excused(["nixci", "wallbee"]), ["reboot_nixci", "reboot_wallbee"])
+        self.assertEqual(estate.excused(["nixci", "wallbee"]),
+                         ["reboot_nixci", "reboot_wallbee", "services_press-prepare"])
+
+    def test_the_presss_own_row_is_never_waited_on_whoever_asks(self):
+        # Part 1's row says where part 1 stands, never that the estate is broken (WHAT IS EXCUSED).
+        gatus = self.gatus([row("services_hub", True), row("services_press-prepare", True, False)])
+        self.assertEqual(estate.green(gatus.url), (estate.GREEN, [], None))
+        self.assertEqual(estate.green(gatus.url, still_to_reboot=["nas"]), (estate.GREEN, [], None))
+        self.assertEqual(estate.excused([]), ["services_press-prepare"])
+        # ...and only it: a row of the same group beside it is waited on.
+        gatus.answer([row("services_press-prepare", False), row("services_press-stage", False)])
+        self.assertEqual(estate.green(gatus.url), (estate.RED, ["services_press-stage"], None))
 
     def test_a_push_row_before_its_first_push_is_no_row(self):
         gatus = self.gatus([row("services_hub", True), row("services_press-prepare")])

@@ -707,12 +707,14 @@ turning green ([[press-carries-on-after-msa2]]), since 2026-11-25 every box aske
 anything stops and a hold where one does not come back as it was to («Where a run of part 3
 holds», below; [[press-holds-at-a-box]]), and since that evening the boxes after msa2 — nixci,
 wallbee, forgebee, the last through its own unit ([[forgebee-in-the-press]]) — and `main`'s
-opening ([[press-boxes-after-msa2]]). No timer starts it; the wall's third row does, on an
+opening ([[press-boxes-after-msa2]]); and since 2026-11-26 it asks whether the estate is green
+before it touches anything, waiting for a red and ending with nothing touched if it stays
+([[press-refuses-on-red]]). No timer starts it; the wall's third row does, on an
 update every box has staged («What part 3's start is refused for», below), and a hand does —
 with `--no-block`, for the run takes down the box the shell is on.
 
 **A run walks every station** (Daniel, 2026-11-23: no knob says where a run stops): it asks
-every box and the backup box, stops msa2's services, takes every snapshot the nightly jobs take
+whether the estate is green, then every box and the backup box, stops msa2's services, takes every snapshot the nightly jobs take
 but the forge's, reboots nas and then kopia, then msa2 through its safe stop — msa2's shutdown
 ends it there, waiting to be carried on — and once msa2 is back, carried on in the same unit,
 it reads msa2 back, waits for the estate to turn green, reboots nixci, wallbee and forgebee in
@@ -730,8 +732,26 @@ is a plain one, not a template like part 2's.
 A run:
 
 1. **is refused at its start, or starts** («What part 3's start is refused for», below);
-2. **asks every box it will reboot, then the backup box, and ends with nothing stopped when one
-   is not ready.** Every box first (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #57): what
+2. **asks whether the estate is green, then every box it will reboot, then the backup box, and
+   ends with nothing stopped when one is not.** The estate first (Daniel, 2026-11-26, D1–D7 of
+   [[pi-consolidation]] #62 — [[press-refuses-on-red]]): every Gatus row's newest result, read by
+   [`estate.py`](estate.py), the one place that knows how, with two kinds excused — the reboot
+   debt of every box the run reboots, which its reboots clear, and part 1's own row,
+   `services_press-prepare`, which says nothing about the estate (D5). A NetBird outage and a full
+   disk on msa2 are red rows there: `mesh_netbird-msa2`, `-nas` and `-kopia` ask NetBird's
+   management every five minutes, `mesh_handshake-canary` its signal, and `hosts_msa2` reds at
+   90 % of msa2's root disk (D3: Gatus alone, where the old press also asked NetBird and the disk
+   itself — an outage younger than one read, or a disk at 85 to 89 %, gets through); the flake's
+   check `press-estate-rows` fails the gate when Gatus's config drops one of those rows. A red,
+   or a Gatus that is not read, is asked again every 30 s, the stop's station saying the rows,
+   for up to **30 minutes** (D4, the old press's bound), and the run goes on the moment it is
+   green; still red at the bound, it ends `not live` with nothing touched, by name — `the estate:
+   still red 30 min after the run began to ask: hosts_nixci — nothing was stopped` — holds
+   nothing, pages nothing and leaves the unit clean. The wait is `PRESS_ESTATE_FIRST_S`, handed as
+   a default that a drill's runtime drop-in shortens. The carry-on after msa2's boot does not ask:
+   its station `green` does. Part 2 asks nothing of the kind (D2), and the wall's row does not read
+   the estate (D6): a tap on a red estate starts a run that waits on the band. Then every box
+   first (Daniel, 2026-11-25, D3 of [[pi-consolidation]] #57): what
    that box's own station asks right before its send — its boot id, the system it boots next,
    held to the staged update where one is, and its pool — up to eight times, 15 s apart. One that
    cannot be read, does not stand on the staged update, or whose pool is not ONLINE ends the run
@@ -971,7 +991,7 @@ estate that does not turn green after msa2, and `main` that does not open **hold
 | `open` | `main not opened: <repo> — <why>`, `main not opened: <box> not booted`: a GitLab still silent at the end of the lift's wait, rules the press did not make, a box not booted, or an entry that could not be written | yes — and the lift reads the boxes there (below) |
 | a box, before its send — after msa2 too | `unread — not rebooted`, `not staged`, `boots another system`, its pool not ONLINE | no: the run ends `not live` |
 | a box's send | `reboot refused` | no: nothing went out |
-| before any reboot | the boxes asked first, the backup box, the stop, the snapshots | no: the third row offers part 3 again once mended (D3 of #54) |
+| before any reboot | the estate asked first (`still red at 30 min — <rows>`, `Gatus unread`), the boxes asked first, the backup box, the stop, the snapshots | no: the third row offers part 3 again once mended (D3 of #54) |
 
 - **The run ends `held` and its unit fails**, so `hosts_msa2` reds — the page that still goes
   when ntfy is what is down, as for part 2's holds — and the reporter pages the hold once, by
@@ -1079,6 +1099,9 @@ and a start by hand is held to it alone:
   press runs whole from the wall ([[press-backup-and-reboot]]) the row says that line.
 - **A box it would reboot with no `reboot` command in the roster** is refused before
   anything is touched, exit 2, as what the module hands over is.
+- **Not for a red estate**: that run starts, waits up to 30 minutes for green and ends `not live`
+  if it stays red («A run», step 2) — the check reads the press's own state alone, and so does the
+  wall's row (Daniel, 2026-11-26, D6 of #62).
 
 ## From the wall
 

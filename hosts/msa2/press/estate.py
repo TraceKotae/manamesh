@@ -2,9 +2,10 @@
 """press-estate — whether the estate is green: the press's one question of the estate as a
 whole (ADR-0102, decision 5: «the estate green on Gatus»). Daniel, 2026-11-14: the press asks it
 in one function every caller goes through, so that the day Gatus is replaced — [[monitoring-stack]]
-— this file alone changes. Part 3 asks it once msa2 is back from its own reboot (live.py, THE
-ESTATE TURNING GREEN); [[press-refuses-on-red]] is to ask it before a run stops anything. It is
-no program of its own, and nothing else in the press knows that Gatus exists.
+— this file alone changes. Part 3 asks it twice: at a start, before any box is asked and before
+anything stops (live.py, THE ESTATE FIRST; [[press-refuses-on-red]]), and once msa2 is back from
+its own reboot (live.py, THE ESTATE TURNING GREEN). It is no program of its own, and nothing else
+in the press knows that Gatus exists.
 
 WHAT IT READS. Every row's newest result on the watch-tower's Gatus, one result a row —
 `/api/v1/endpoints/statuses?page=1&pageSize=1`: Gatus pages a row's results, never its rows —
@@ -19,15 +20,28 @@ THREE ANSWERS (`green`), never two — a probe that could not look reports unrea
     unread   Gatus did not answer within ASK_S, answered with an error, answered what is no
              list of rows, or a list with no row that has a result — the asker has read
              nothing, and is told why
-WHAT IS EXCUSED. The reboot-debt row of a box the asker has still to reboot — `reboot_<box>`,
-which that box's own deploy loop pushes red once a staged reboot is a day old, and which only
-that box's reboot clears (control/watchpi/gatus/config.yaml, the group `reboot`). Part 3 waits
-for green after msa2 and before nixci, wallbee and forgebee reboot, so an update staged over a
-day with a kernel in it would otherwise end every run there (Daniel, 2026-11-24, D2 of
-[[pi-consolidation]] #56: «A as recommended»). A row that is not there is no matter: nixci is
-the one such box with a row today. Its key is Gatus's `<group>_<name>`, and a box's name is
-the roster's — lower case, digits and dashes (prepare.py, NAME_RE), which Gatus keeps as they
-are.
+WHAT IS EXCUSED, for every caller alike. The reboot-debt row of a box the asker has still to
+reboot — `reboot_<box>`, which that box's own deploy loop pushes red once a staged reboot is a day
+old, and which only that box's reboot clears (control/watchpi/gatus/config.yaml, the group
+`reboot`). Part 3 waits for green after msa2 and before nixci, wallbee and forgebee reboot, so an
+update staged over a day with a kernel in it would otherwise end every run there (Daniel,
+2026-11-24, D2 of [[pi-consolidation]] #56: «A as recommended»); at its start every box it
+reboots is still to (D5 of #62, below). A row that is not there is no matter. Its key is Gatus's
+`<group>_<name>`, and a box's name is the roster's — lower case, digits and dashes (prepare.py,
+NAME_RE), which Gatus keeps as they are. And the press's own row, `services_press-prepare`
+(PRESS_ROWS): it says where part 1 stands — its own words, «NOTHING is broken on the estate» —
+and part 3 takes the update part 2 staged, never part 1's newest (Daniel, 2026-11-26, D5 of
+[[pi-consolidation]] #62: «ok»). Every other row is waited on.
+
+WHAT IT STANDS ON (Daniel, 2026-11-26, D3 of #62: «as recommended» — Gatus alone, where the old
+press also asked NetBird and msa2's disk itself). A NetBird outage and a full disk on msa2 are rows
+here like any other: NetBird's management reds `mesh_netbird-msa2`, `-nas` and `-kopia`, which ask
+its API — on the host every client logs in to — every five minutes; a signal that cannot broker a
+new connection reds `mesh_handshake-canary`, which the old press's read never saw (ADR-0072); and
+msa2's root disk at 90 % or more reds `hosts_msa2` (hosts/msa2/health-publisher.nix). An outage
+younger than one of those reads may still be green, and a disk at 85 to 89 %, where the old press
+refused, is. A refusal that stands on rows goes blind where a row goes, so the flake's check
+`press-estate-rows` fails the gate when Gatus's config no longer declares one of STANDS_ON.
 """
 import json
 import urllib.error
@@ -38,6 +52,17 @@ GREEN, RED, UNREAD = "green", "red", "unread"
 ASK_S = 20
 # Gatus's group for a box's reboot debt, and how it keys a row of it (`<group>_<name>`).
 DEBT_GROUP = "reboot"
+# The press's own rows, never waited on (WHAT IS EXCUSED): part 1's.
+PRESS_ROWS = ("services_press-prepare",)
+# The rows a NetBird outage and a full disk on msa2 are red on (WHAT IT STANDS ON), by key, with
+# what each carries — the flake's check `press-estate-rows` holds Gatus's config to declaring them.
+STANDS_ON = {
+    "mesh_netbird-msa2": "NetBird's management, asked of msa2's peer",
+    "mesh_netbird-nas": "NetBird's management, asked of nas's peer",
+    "mesh_netbird-kopia": "NetBird's management, asked of kopia's peer",
+    "mesh_handshake-canary": "NetBird's signal: a new connection brokered",
+    "hosts_msa2": "msa2's root disk, red at 90 %",
+}
 
 
 def clip(text, n=200):
@@ -46,8 +71,9 @@ def clip(text, n=200):
 
 
 def excused(still_to_reboot):
-    """The rows not waited on for these boxes, by key: each box's reboot debt."""
-    return sorted("%s_%s" % (DEBT_GROUP, name) for name in still_to_reboot)
+    """The rows not waited on for these boxes, by key: each box's reboot debt, and the press's
+    own rows."""
+    return sorted(["%s_%s" % (DEBT_GROUP, name) for name in still_to_reboot] + list(PRESS_ROWS))
 
 
 def judge(rows, still_to_reboot=()):

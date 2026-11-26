@@ -3831,6 +3831,25 @@
             touch $out
           '';
 
+        # The rows the press's refusal on a red estate stands on ([[press-refuses-on-red]],
+        # pi-consolidation #62, D3): part 3 waits on every Gatus row before it stops anything, and a
+        # NetBird outage or a full disk on msa2 is a red row there and nothing else — so Gatus's
+        # config must declare each row hosts/msa2/press/estate.py names in STANDS_ON, read by
+        # Gatus's own key rule, and a copy with one taken out is seen to fail. It is a check of the
+        # flake and not of msa2's build, so that a change to Gatus's config builds no new msa2.
+        press-estate-rows =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+              python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+          in pkgs.runCommand "press-estate-rows"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            mkdir check
+            cp ${./hosts/msa2/press/estate.py} check/estate.py
+            cp ${./hosts/msa2/press/estate_rows.py} check/estate_rows.py
+            ${python}/bin/python3 check/estate_rows.py ${./control/watchpi/gatus/config.yaml} > said.txt
+            cat said.txt
+            mv said.txt $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

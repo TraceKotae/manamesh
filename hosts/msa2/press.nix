@@ -374,6 +374,9 @@ let
   rebootBoundS = 20 * 60;
   rebootPollS = 15;
   rebootTurnS = rebootBoundS + 10 * (rebootPollS + stageAskS);
+  # Before anything stops, every box the run reboots is asked those eight times as well (live.py,
+  # EVERY BOX FIRST): at most ten asks with their polls each, which the unit's time counts too.
+  everyBoxS = lib.length roster.boxes * 10 * (rebootPollS + stageAskS);
 
   # PART 3'S OWN REBOOT (press/live.py, THE PRESS'S OWN REBOOT; [[pi-consolidation]] #56): this
   # box goes down through its safe stop, which part 3 starts itself — by the unit's name in
@@ -399,6 +402,14 @@ let
   gatusStatuses = "http://${gatus}:8080/api/v1/endpoints/statuses?page=1&pageSize=1";
   greenBoundS = 50 * 60;
   greenPollS = 30;
+  # PART 3'S START (press/live.py, THE ESTATE FIRST; [[press-refuses-on-red]]): the same question,
+  # asked at the same cadence before any box is asked and before anything stops, waited on for
+  # thirty minutes — the old press's bound for the same wait (ADR-0073's amendment of 2026-11-06;
+  # Daniel, 2026-11-26, D4 of [[pi-consolidation]] #62: «as recommended») — then the run ends
+  # `not live` with nothing touched. Handed as a default, never as a fixed value: a drill shortens
+  # it with a runtime drop-in on the unit (`systemctl edit --runtime`, `Environment=`), as the old
+  # press's ESTATE_WAIT_S was (D7), and nothing here sets another.
+  estateFirstS = 30 * 60;
   ownAt = lib.lists.findFirstIndex (b: b.name == config.networking.hostName) null roster.boxes;
   rebootsBefore = if ownAt == null then 0 else ownAt;
   rebootsAfter = if ownAt == null then 0 else lib.length roster.boxes - ownAt - 1;
@@ -691,6 +702,7 @@ let
         --set PRESS_GATUS ${lib.escapeShellArg gatusStatuses} \
         --set PRESS_GREEN_BOUND_S ${toString greenBoundS} \
         --set PRESS_GREEN_POLL_S ${toString greenPollS} \
+        --set-default PRESS_ESTATE_FIRST_S ${toString estateFirstS} \
         --set PRESS_WALL_BEAT_S ${toString wallBeatS} \
         --prefix PATH : ${lib.makeBinPath [ config.systemd.package ]}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
@@ -1144,11 +1156,12 @@ in
     # ending; the start-back comes last with no `-`, so that a service that did not come back
     # fails the unit and reds hosts_msa2. Its waits are the stop's, the units' own, the
     # snapshots' and the reboots' (`liveStopWaitS`, `backupBoundS`, `rebootTurnS` and `ownTurnS`,
-    # above): the run's start timeout is the backup box's patience and one more asking, the
-    # stop's wait, the snapshots' bound, a turn for each box it reboots before this one, this
-    # box's own turn and a minute for the writes — or, for the run carried on after msa2's boot,
-    # its read of msa2, the green wait, a turn for each box after this one, the wall's beat and
-    # `main`'s opening (`carryOnS`), whichever is longer; its stop timeout
+    # above): the run's start timeout is its wait for the estate to be green and one more ask
+    # (`estateFirstS`), its first ask of every box (`everyBoxS`), the backup box's patience and
+    # one more asking, the stop's wait, the snapshots' bound, a turn for each box it reboots
+    # before this one, this box's own turn and a minute for the writes — or, for the run carried
+    # on after msa2's boot, its read of msa2, the green wait, a turn for each box after this one,
+    # the wall's beat and `main`'s opening (`carryOnS`), whichever is longer; its stop timeout
     # bounds the start-back too — which may first wait for this box to go down (`ownDownS`), for
     # a stop the run left going, then for the snapshot jobs, then for the boxes it sent a reboot,
     # then for the starts.
@@ -1160,8 +1173,9 @@ in
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-live --roster ${rosterFile}";
         StateDirectory = stateName;
-        TimeoutStartSec = "${toString (lib.max (backupAskS + 120 + liveStopWaitS + backupBoundS
-          + rebootsBefore * rebootTurnS + ownTurnS + 60) carryOnS)}s";
+        TimeoutStartSec = "${toString (lib.max (estateFirstS + greenPollS + everyBoxS + backupAskS
+          + 120 + liveStopWaitS + backupBoundS + rebootsBefore * rebootTurnS + ownTurnS + 60)
+          carryOnS)}s";
         TimeoutStopSec = "${toString (ownDownS + liveStopWaitS + backupBoundS
           + rebootBoundS + 2 * (stageAskS + rebootPollS) + liveStartWaitS + 60)}s";
         ExecStopPost = [

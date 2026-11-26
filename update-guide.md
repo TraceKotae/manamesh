@@ -20,8 +20,11 @@ start on msa2 still stops at the gates, with nothing merged, until its first rea
 ([[press-stage]]). Part 3 is built whole since 2026-11-25 — a run stops msa2's services
 through the estate's one stop, takes the snapshots, reboots all six boxes in the press's order,
 each read back on what it staged, and opens `main`, marking a staged update live
-(`hosts/msa2/press/README.md`, «A run of part 3»; [[press-boxes-after-msa2]]); its first real
-run from the wall is [[press-backup-and-reboot]].
+(`hosts/msa2/press/README.md`, «A run of part 3»; [[press-boxes-after-msa2]]) — and since
+2026-11-26 a run that finds the estate red waits up to 30 minutes for green and otherwise ends
+with nothing touched ([[press-refuses-on-red]]), where the old press's point 0, below, read the
+status page, msa2's disk and NetBird; its first real run from the wall is
+[[press-backup-and-reboot]].
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the

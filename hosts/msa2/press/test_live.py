@@ -432,7 +432,8 @@ class Rig:
                         PRESS_BOXES="a b c", PRESS_OWN_BOX="b",
                         PRESS_OWN_REBOOT_UNIT=OWN_UNIT, PRESS_OWN_DOWN_S="3",
                         PRESS_GATUS=self.gatus.url, PRESS_GREEN_BOUND_S="2",
-                        PRESS_GREEN_POLL_S="0.05", PRESS_WALL_BEAT_S="0.05")
+                        PRESS_GREEN_POLL_S="0.05", PRESS_WALL_BEAT_S="0.05",
+                        PRESS_ESTATE_FIRST_S="2")
         self.set_units(self.as_before())
         self.jobs()
         # The repos' GitLab, which `open` opens main on — each `main` open as the roster declares
@@ -1196,6 +1197,105 @@ class Suite(unittest.TestCase):
             self.assertIsNone(feed.read_stands(feed.stands_path(rig.state)).get("hold"))
         return rec
 
+    # -- the estate first (live.py, THE ESTATE FIRST) ------------------------------------
+
+    def assert_nothing_touched(self, rig, rec, failed):
+        """A run that ended at the estate, before any box was asked: nothing started, no box and
+        no backup box asked, every service up as it was, the stop's station red in `failed` —
+        and its stop step finds nothing to start."""
+        self.assertEqual(rec["outcome"], "not live")
+        self.assertEqual([c for c in rig.calls() if c[:1] == ["start"]], [])
+        self.assertEqual([rig.units()[u] for u in UP + KEEP_UP], ["active"] * 5)
+        self.assertEqual((rig.lane_log(), rig.kopia_calls(), rec["ready"], rec["backup"]["box"],
+                          rec["stop"]["began"]), ([], [], None, None, None))
+        acts = rig.walk()
+        self.assertEqual((acts["stop"]["st"], acts["stop"]["failed"], acts["backup"]["st"]),
+                         ("bad", failed, "wait"))
+        self.assertTrue(rec["detail"].endswith("; nothing was stopped, and nothing is started again"),
+                        rec["detail"])
+        self.assertIsNone(feed.read_stands(feed.stands_path(rig.state)).get("hold"))
+        p = rig.back(SERVICE_RESULT="success", EXIT_CODE="exited", EXIT_STATUS="0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("never reached its stop — nothing to start", p.stdout)
+
+    def test_a_start_on_a_red_estate_waits_and_ends_at_its_bound_with_nothing_touched_by_name(self):
+        row = test_estate.row
+        cases = [
+            ("a red row", [[row("services_hub", True), row("hosts_nixci", False)]],
+             "the estate: still red 1 s after the run began to ask: hosts_nixci — nothing was stopped",
+             "still red at 1 s — hosts_nixci"),
+            ("two, NetBird's and msa2's disk among them",
+             [[row("mesh_netbird-nas", False), row("hosts_msa2", True, False), row("services_hub", True)]],
+             "the estate: still red 1 s after the run began to ask: hosts_msa2, mesh_netbird-nas — nothing "
+             "was stopped", "still red at 1 s — hosts_msa2, mesh_netbird-nas"),
+            ("a reboot debt of a box it does not reboot", [[row("reboot_nixci", False)]],
+             "the estate: still red 1 s after the run began to ask: reboot_nixci — nothing was stopped",
+             "still red at 1 s — reboot_nixci"),
+            ("Gatus away", [502],
+             "the estate: Gatus was not read 1 s after the run began to ask: Gatus answered HTTP 502 — "
+             "nothing was stopped", "Gatus unread"),
+        ]
+        for what, answers, why, failed in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                rig.gatus.answer(*answers)
+                p = rig.start(env={"PRESS_ESTATE_FIRST_S": "1"})
+                # A run that declines to go on is no fault of its unit, and pages nothing.
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                rec = rig.record()
+                self.assertEqual(rec["why"], [why])
+                first = rec["estate"]
+                self.assertEqual((first["ok"], first["bound_s"], first["reason"]),
+                                 (False, 1, why[len("the estate: "):-len(" — nothing was stopped")]))
+                self.assertGreater(first["asks"], 1)
+                self.assertEqual(first["excused"], ["reboot_a", "reboot_b", "reboot_c", "services_press-prepare"])
+                self.assertIn(" — the estate: %s; nothing was stopped" % first["reason"], rec["detail"])
+                self.assert_nothing_touched(rig, rec, failed)
+
+    def test_a_red_that_clears_within_the_wait_lets_the_run_go_on_and_the_band_says_it_meanwhile(self):
+        rig = self.rig
+        row = test_estate.row
+        rig.gatus.answer([row("services_hub", True), row("hosts_nixci", False)])
+        proc = rig.spawn(env={"PRESS_ESTATE_FIRST_S": "60"})
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        # The record is written when the band's words change: at the first red.
+        rig.until(lambda: (rig.peek().get("estate") or {}).get("asks", 0) >= 1)
+        self.assertEqual(rig.walk()["stop"]["doing"], "1 row red — hosts_nixci")
+        self.assertEqual(feed.held(rig.state)[0], True)
+        # Meanwhile nothing is asked and nothing is started.
+        self.assertEqual((rig.lane_log(), rig.kopia_calls()), ([], []))
+        self.assertEqual([c for c in rig.calls() if c[:1] == ["start"]], [])
+        rig.gatus.answer([row("services_hub", True), row("hosts_nixci", True)])
+        proc.communicate(timeout=60)
+        rec = rig.record()
+        first = rec["estate"]
+        self.assertEqual((first["ok"], first["verdict"], first["reason"]), (True, "green", None))
+        self.assertGreaterEqual(first["asks"], 2)
+        # Then every box was asked, the backup box, and the stop: the run went on as any run does.
+        self.assertEqual(rig.lane_log()[:3], ["a", "b", "c"])
+        self.assertTrue(rec["backup"]["box"]["answered"])
+        self.assertTrue(rec["stop"]["ok"], rec["stop"])
+
+    def test_the_debt_of_every_box_it_reboots_and_part_1s_row_are_not_waited_on(self):
+        row = test_estate.row
+        self.rig.gatus.answer([row("reboot_a", False), row("reboot_b", False), row("reboot_c", False),
+                               row("services_press-prepare", False), row("services_hub", True)])
+        p = self.rig.start(env={"PRESS_ESTATE_FIRST_S": "60"})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertEqual((rec["estate"]["ok"], rec["estate"]["asks"]), (True, 1))
+        self.assertTrue(rec["stop"]["ok"], rec["stop"])
+
+    def test_an_update_whose_record_cannot_be_read_ends_the_run_before_the_estate_is_asked(self):
+        rig = self.rig
+        rig.gatus.answer(502)
+        rig.stands(staged=dict(STAGED), main="closed")
+        p = rig.start(env={"PRESS_ESTATE_FIRST_S": "60"})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["estate"], rig.gatus.asks), ("not live", None, 0))
+        self.assertTrue(rec["why"][0].startswith("the staged update: "), rec["why"])
+
     def test_every_box_is_asked_before_anything_stops_and_one_unread_ends_the_run_there(self):
         # Daniel, D3 of #57: a box not ready ends the run with nothing stopped, as a backup box
         # that does not answer does — every box asked, not the first alone.
@@ -1635,7 +1735,12 @@ class Suite(unittest.TestCase):
                          (True, None, {"boot_id": "own-2", "booted": SYS_B_NEXT, "pool": "none"}))
         green = rec["green"]
         self.assertEqual((green["ok"], green["verdict"], green["asks"], green["excused"], green["bound_s"]),
-                         (True, "green", 1, ["reboot_c"], 2))
+                         (True, "green", 1, ["reboot_c", "services_press-prepare"], 2))
+        # The start asked once, with every box's debt excused, and the carry-on asked nothing before
+        # its station `green`: two asks of Gatus in the whole run (THE ESTATE FIRST).
+        first = rec["estate"]
+        self.assertEqual((first["ok"], first["asks"], first["excused"], first["bound_s"], rig.gatus.asks),
+                         (True, 1, ["reboot_a", "reboot_b", "reboot_c", "services_press-prepare"], 2, 2))
         acts = rig.walk()
         self.assertEqual([acts[sid]["st"] for sid in ("reboot-b", "green", "reboot-c", "open")],
                          ["done"] * 4)
@@ -2442,7 +2547,9 @@ class Suite(unittest.TestCase):
                  dict(PRESS_OWN_DOWN_S=None), dict(PRESS_GATUS=None),
                  dict(PRESS_GATUS="file:///tmp/statuses.json"), dict(PRESS_GATUS="http://gatus x"),
                  dict(PRESS_GREEN_BOUND_S="0"), dict(PRESS_GREEN_BOUND_S=None),
-                 dict(PRESS_GREEN_POLL_S="0"), dict(PRESS_GREEN_POLL_S=None)]
+                 dict(PRESS_GREEN_POLL_S="0"), dict(PRESS_GREEN_POLL_S=None),
+                 dict(PRESS_ESTATE_FIRST_S="0"), dict(PRESS_ESTATE_FIRST_S="30m"),
+                 dict(PRESS_ESTATE_FIRST_S=None)]
         for env in cases:
             for args in ((), ("--start-back",), ("--after-boot",)):
                 with self.subTest(env=env, args=args):
