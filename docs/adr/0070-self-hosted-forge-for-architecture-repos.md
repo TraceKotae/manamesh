@@ -122,6 +122,15 @@
   x86 system. **§10**: the kopia source is `root@forgebee:/var/lib/gitlab`; forgepi's snapshots stay
   as history. forgepi hosts nothing and retires later; the press lands forgebee from
   [[forgebee-in-the-press]] on (ADR-0101).
+- Amended 2026-11-26 — **§9: what GitHub keeps holding, after the account's audit**
+  ([[github-credential-audit]]; the keep list is Daniel's): the device repos `nixsurfer` and `megbook`
+  and the ledger both write, `fleet-logs`; five deploy keys — each device's read of its own repo,
+  msa2's nixcache read of `nixsurfer`, and each device's write to the ledger; the `manamesh-renovate`
+  App on exactly those two repos, with the two private keys their secrets hold; and the admin
+  stations' `gh` login. `manamesh-pinbot` is deleted, and `meglaptop` stays archived. The archived
+  `manamesh`, `nixci` and `wallpi` were deleted on 2026-08-31 (Daniel: *"deleted on purpose"*), ahead of
+  [[kopia-offsite-second-box]]: the free off-estate copy the Consequences count as lost is gone until
+  that box exists. The read-only token of [[github-read-only-token]] joins the list when it lands.
 
 ## Context
 

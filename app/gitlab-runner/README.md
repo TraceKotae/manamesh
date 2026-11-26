@@ -9,7 +9,7 @@ job per lane, lanes never starve each other; Phase 8 item 2 / ADR-0027, amending
 serialization note; the edgewalk lane since 2026-07-15, the nixci-gate lane since 2026-11-14):
 
 - **untagged lane** (`manamesh-ci`, instance-wide): plain jobs that set their own image —
-  edgewalk's `tasks-lint` and `golden-smoke`, taskmesh's `test`, ci-smoke, the manual
+  edgewalk's `tasks-lint` and `golden-smoke`, taskmesh's `test`, the manual
   `claude:gate` and `lane:build-probe`. Since 2026-10-30 it admits `pull_policy: never` too, for
   edgewalk's `tasks-lint` on `forge-gate:nix` (below). It BUILT the in-house images rootless
   (`moby/buildkit:rootless`) and pushed them to `registry.manamesh.org` until 2026-09-03
