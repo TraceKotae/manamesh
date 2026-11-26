@@ -441,8 +441,8 @@ def history(live, done, today):
 # Daniel, 2026-11-25 ([[board-shows-what-can-start]]'s Briefing): the plan should show "a 'i can
 # start this now' and 'this is blocked by that' rather than being an actual time prediction or
 # 'deadline' tool". So a column is ORDER, never time: a session sits one column after the session
-# before it in its goal and after anything it waits on, so its column counts the sessions in front
-# of it. No dates, no durations.
+# before it in its goal and after anything it waits on, so its column counts the steps in front of
+# it. No dates, no durations.
 #
 # A goal's lane is its running session, then its planned ones in file order — the schedule (the
 # tool's law). Each session is in one state:
@@ -458,13 +458,20 @@ def history(live, done, today):
 # A wait on a goal places the session after that goal's last planned session; a wait on a task,
 # after the last session of each goal that holds it, since its work ends there. A soft `after:`
 # places the session the same way and never makes it wait. What an earlier session of the goal
-# already waits on or is planned after is order, and neither waits nor draws a line again. A wait
-# on work no session holds — a task in no session, a goal with none — cannot be ordered: it adds
-# no column, and still makes the session wait. Nor can a date — a reason, never a place (Daniel's
-# call, 2026-11-26): it adds no column, makes the session wait until its day, and from that day the
-# session is drawn as if the date were never there. A goal's state is its first session's, and the
-# board's arcs group by it, so the two views can never disagree about a goal (Daniel, session 4:
-# one rule for both).
+# already waits on or is planned after is order, and neither waits nor draws a line again.
+#
+# ⭐ NOTHING THAT WAITS SITS IN THE FIRST COLUMN, which the page calls *now* (Daniel, 2026-11-26,
+# [[board-blocked-until]]'s Briefing: "currently tasks blocked by a date are shown in the "now"
+# column. by definition thats incorrect"). A wait the plan cannot place after other work — a date
+# still ahead, work no session holds (a task in no session, a goal with none), a hand-set `status:
+# blocked` — is one step in front of its session, never a column per day; every such wait counts
+# so, not dates alone. The session sits one column after the first at least, and the sessions after
+# it and whatever waits on it move along; no line is drawn to it, since nothing is drawn where its
+# wait stands. From a date's day the date is gone, and the session sits where the rest of its waits
+# put it — in the first column when nothing else stands in front.
+#
+# A goal's state is its first session's, and the board's arcs group by it, so the two views can
+# never disagree about a goal (Daniel, session 4: one rule for both).
 #
 # ⚠ A cycle — what lint refuses — is never ours to hang on: a session met again on its own path
 # places nothing.
@@ -568,6 +575,11 @@ def plan(live, today):
         for a in links_in(x["keys"].get("after", "")):
             if a in live and a not in seen | later and behind(a, True, True):
                 r["after"].append(a)
+        # Nothing that waits sits in the first column (the note above): a wait on work the plan
+        # placed is behind it already, and one it cannot place stands in the first column itself.
+        # The test is the one that names the session's state `waits` below.
+        if (r["on"] or r["until"] or r["blocked"]) and r["col"] == 0:
+            r["col"] = 1
         r["seen"], r["told"], r["later"] = seen | set(r["on"]), told, later | set(r["after"])
         memo[(g, i)] = r
         return r

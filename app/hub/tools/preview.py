@@ -988,10 +988,10 @@ def scenario_boardwaits(fx):
         lanes += [{"goal": "_wait-once", "state": "once", "unblocks": [], "sessions": [
                       {"n": 1, "col": 0, "state": "once", "waits": None, "after": []}]},
                   {"goal": "_wait-goal", "state": "waits", "unblocks": [], "sessions": [
-                      {"n": 1, "col": 0, "state": "waits",
+                      {"n": 1, "col": 1, "state": "waits",
                        "waits": {"on": [blk], "blocked": True, "via": None}, "after": []}]},
                   {"goal": "_wait-dated", "state": "waits", "unblocks": [], "sessions": [
-                      {"n": 1, "col": 0, "state": "waits", "waits": dict(dated), "after": []}]}]
+                      {"n": 1, "col": 1, "state": "waits", "waits": dict(dated), "after": []}]}]
         lanes.sort(key=_plan_order)
     c = b["counts"]
     for k, n in (("tasks", 5), ("ready", 1), ("waiting", 4), ("goals", 3), ("front", 1),
@@ -1065,8 +1065,9 @@ def scenario_boardplan(fx):
     ([[board-plan-view]]). Whatever the queue holds that day, every shape the plan must draw is
     here: a goal another waits on, and so first with its count; a session that can start now, one
     once its precondition holds, one running ahead of an earlier planned one, and the sessions
-    after them; a session mid-lane that waits on work no session holds, and so moves no column; a
-    goal whose first session waits for a date, which moves no column either ([[board-blocked-until]]); a
+    after them; a session mid-lane that waits on work no session holds, in the column its order
+    gives; a goal whose first session waits for a date, one step after now, as nothing that waits is
+    in now ([[board-blocked-until]]); a
     goal whose own row waits on nothing while its first session's task waits on another goal's
     work — quiet-hours-removed's shape, which the arcs must group as waiting too; a wait between
     goals and a soft `after:`; and a goal no session is planned for, named beneath the plan.
@@ -1128,7 +1129,7 @@ def scenario_boardplan(fx):
         lane("_plan-runs", "running", [(2, 0, "running", None, ()),
                                        (1, 1, "queued", None, ("_plan-ft1",))]),
         lane("_plan-waits", "waits", [(1, 3, "waits", wait_ft, ()), (2, 4, "queued", None, ())]),
-        lane("_plan-dated", "waits", [(1, 0, "waits", wait_date, ()), (2, 1, "queued", None, ())]),
+        lane("_plan-dated", "waits", [(1, 1, "waits", wait_date, ()), (2, 2, "queued", None, ())]),
     ]
     p["lanes"].sort(key=_plan_order)
     p["edges"] = [{"from": {"goal": "_plan-first", "n": 1}, "to": {"goal": "_plan-runs", "n": 1},

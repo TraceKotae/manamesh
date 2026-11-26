@@ -38,7 +38,15 @@ class Tree:
             fh.write(text)
 
     def build(self, today=None):
-        return bs.build(self.dir.name, self.tasks, today=today)
+        out = bs.build(self.dir.name, self.tasks, today=today)
+        # Nothing that waits sits in the plan's first column, which the page calls now (Daniel,
+        # 2026-11-26, [[board-blocked-until]]) — held over every tree any test here builds, not
+        # only over the trees built to ask it.
+        bad = [(lane["goal"], s["n"]) for lane in out[0]["plan"]["lanes"]
+               for s in lane["sessions"] if s["state"] == "waits" and s["col"] == 0]
+        if bad:
+            raise AssertionError(f"a session that waits sits in the first column: {bad}")
+        return out
 
     def close(self):
         self.dir.cleanup()
@@ -262,7 +270,9 @@ class WhatCanStart(unittest.TestCase):
 class ThePlan(unittest.TestCase):
     """Every planned session in order, what can start now and what waits on what
     ([[board-plan-view]]). Daniel: "i can start this now" and "this is blocked by that", never a
-    time prediction — so a column counts the sessions in front of a session, and nothing else."""
+    time prediction — so a column counts the steps in front of a session, and nothing else: the
+    sessions, and a wait the plan cannot place after other work, which is one step (Daniel,
+    2026-11-26: nothing that waits sits in the first column, now)."""
 
     def setUp(self):
         self.t = Tree()
@@ -337,7 +347,7 @@ class ThePlan(unittest.TestCase):
         self.add("e1", parent="epic")
         self.goal("epic", (1, "planned", {"tasks": "[[e1]]"}), parent="arc")
         p = self.plan()
-        self.assertEqual(self.at(p, "epic"), [(1, 0, "waits")])
+        self.assertEqual(self.at(p, "epic"), [(1, 1, "waits")])
         self.assertEqual(self.lane(p, "epic")["sessions"][0]["waits"],
                          {"on": ["x"], "until": None, "blocked": False, "via": "arc"})
 
@@ -377,9 +387,10 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(self.at(p, "q"), [(1, 2, "waits")])
         self.assertEqual([e["from"] for e in p["edges"]], [{"goal": "p", "n": 2}])
 
-    def test_a_wait_on_work_no_session_holds_waits_and_moves_no_column(self):
-        """A task in no session, and a goal with no session, cannot be ordered — but the session
-        still waits on them, and says so."""
+    def test_a_wait_on_work_no_session_holds_stands_one_step_in_front(self):
+        """A task in no session, and a goal with no session, cannot be placed after other work —
+        but the session still waits on them, says so, and sits one step after the first column,
+        so the sessions after it move along. No line: nothing is drawn where the wait stands."""
         self.add("loose")
         self.add("intent", type="goal")
         self.add("q1", parent="q", blocked_by="loose")
@@ -387,9 +398,9 @@ class ThePlan(unittest.TestCase):
         self.add("r1", parent="r")
         self.goal("r", (1, "planned", {"tasks": "[[r1]]"}), blocked_by="intent")
         p = self.plan()
-        self.assertEqual(self.at(p, "q"), [(1, 0, "waits"), (2, 1, "queued")])
+        self.assertEqual(self.at(p, "q"), [(1, 1, "waits"), (2, 2, "queued")])
         self.assertEqual(self.lane(p, "q")["sessions"][0]["waits"]["on"], ["loose"])
-        self.assertEqual(self.at(p, "r"), [(1, 0, "waits")])
+        self.assertEqual(self.at(p, "r"), [(1, 1, "waits")])
         self.assertEqual(p["edges"], [])
         self.assertEqual(p["unplanned"], ["intent"])
 
@@ -408,6 +419,22 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(self.at(p, "g"), [(1, 0, "ready"), (2, 1, "waits")])
         self.assertEqual(self.lane(p, "g")["sessions"][1]["waits"],
                          {"on": [], "until": None, "blocked": True, "via": None})
+
+    def test_a_block_by_hand_names_nothing_and_stands_one_step_in_front(self):
+        """A first session whose task, or whose goal, is `status: blocked` with no blocker named
+        has nothing the plan could place it after — and still never sits in the first column."""
+        self.add("t1", parent="g", status="blocked")
+        self.add("t2", parent="g")
+        self.goal("g", (1, "planned", {"tasks": "[[t1]]"}), (2, "planned", {"tasks": "[[t2]]"}))
+        self.add("h1", parent="h")
+        self.goal("h", (1, "planned", {"tasks": "[[h1]]"}), status="blocked")
+        p = self.plan()
+        self.assertEqual(self.at(p, "g"), [(1, 1, "waits"), (2, 2, "queued")])
+        self.assertEqual(self.at(p, "h"), [(1, 1, "waits")])
+        for g in ("g", "h"):
+            self.assertEqual(self.lane(p, g)["sessions"][0]["waits"],
+                             {"on": [], "until": None, "blocked": True, "via": None}, g)
+        self.assertEqual(p["edges"], [])
 
     def test_a_soft_after_sets_the_column_and_never_makes_a_session_wait(self):
         self.add("p1", parent="p")
@@ -436,8 +463,8 @@ class ThePlan(unittest.TestCase):
                   (3, "planned", {"tasks": "[[q2]]", "after": "[[p1]]"}),
                   (4, "planned", {"tasks": "[[q2]]", "after": "[[p1]]"}))
         p = self.plan()
-        self.assertEqual(self.at(p, "q"), [(1, 0, "waits"), (2, 1, "queued"), (3, 2, "queued"),
-                                           (4, 3, "queued")])
+        self.assertEqual(self.at(p, "q"), [(1, 1, "waits"), (2, 2, "queued"), (3, 3, "queued"),
+                                           (4, 4, "queued")])
         self.assertEqual([s["after"] for s in self.lane(p, "q")["sessions"]], [[], [], ["p1"], []])
         self.assertEqual(p["edges"], [{"from": {"goal": "p", "n": 1}, "to": {"goal": "q", "n": 3},
                                        "soft": True}])
@@ -478,14 +505,18 @@ class ThePlan(unittest.TestCase):
         p = self.plan()
         self.assertEqual(sorted(lane["goal"] for lane in p["lanes"]), ["a", "b"])
         self.assertEqual({lane["state"] for lane in p["lanes"]}, {"waits"})
-        self.assertLessEqual(max(s["col"] for lane in p["lanes"] for s in lane["sessions"]), 1)
+        # Both wait, so neither is in the first column, and the one placed through the other sits
+        # one after it — never a column more: the cycle is met once and places nothing.
+        self.assertEqual(sorted(s["col"] for lane in p["lanes"] for s in lane["sessions"]), [1, 2])
 
 
 class WaitsForADate(unittest.TestCase):
     """A task or a goal can wait for a date (Daniel, 2026-11-26): `blocked-until: D` holds it
-    until the UTC day D, and work starts on D itself. A date is a reason, never a place — it adds
-    no column — and from its day the row is drawn as one that can start, nothing dimmed and nothing
-    said of it. The text board draws the date as written either way: it never reads the clock."""
+    until the UTC day D, and work starts on D itself. In the plan a date is one step in front of its
+    session, never a column per day — nothing that waits sits in the first column, now (Daniel, the
+    same evening) — and from its day the row is drawn as one that can start, nothing dimmed and
+    nothing said of it. The text board draws the date as written either way: it never reads the
+    clock."""
 
     BEFORE, ON, AFTER = bs.date(2026, 11, 26), bs.date(2026, 11, 27), bs.date(2026, 11, 28)
 
@@ -556,7 +587,8 @@ class WaitsForADate(unittest.TestCase):
         for day in (self.BEFORE, self.AFTER):
             self.assertIn(want, self.t.build(today=day)[2].text(), day)
 
-    def test_a_date_makes_its_session_wait_and_moves_no_column(self):
+    def test_a_date_on_a_later_session_takes_the_column_its_order_gives(self):
+        """The session before it already stands in front of it: the date adds no second step."""
         self.add("a", parent="g")
         self.add("b", parent="g", blocked_until="2026-11-27")
         self.goal("g", (1, "planned", {"tasks": "[[a]]"}), (2, "planned", {"tasks": "[[b]]"}))
@@ -566,6 +598,31 @@ class WaitsForADate(unittest.TestCase):
         self.assertEqual(self.at(self.on(self.ON), "g"),
                          [(1, 0, "ready", None), (2, 1, "queued", None)])
 
+    def test_a_date_on_a_first_session_stands_one_step_after_now_until_its_day(self):
+        """docker-lane-migration #7 and board-blocked-until #3 on 2026-11-26: a first session that
+        waits for a date alone sat in the first column. It sits one after it, the session after it
+        one further — and from the day, back in the first column, as one that can start."""
+        self.add("a", parent="g", blocked_until="2026-11-27")
+        self.add("b", parent="g")
+        self.goal("g", (1, "planned", {"tasks": "[[a]]"}), (2, "planned", {"tasks": "[[b]]"}))
+        self.assertEqual(self.at(self.on(self.BEFORE), "g"), [
+            (1, 1, "waits", {"on": [], "until": "2026-11-27", "blocked": False, "via": None}),
+            (2, 2, "queued", None)])
+        for day in (self.ON, self.AFTER):
+            self.assertEqual(self.at(self.on(day), "g"),
+                             [(1, 0, "ready", None), (2, 1, "queued", None)], day)
+
+    def test_a_far_date_is_one_step_never_a_column_per_day(self):
+        """Daniel's "1. a": the plan counts steps, not days — a date six days out, and one months
+        out, each stand one column in front of their session, as a date tomorrow does."""
+        self.add("a", parent="g", blocked_until="2026-12-02")
+        self.goal("g", (1, "planned", {"tasks": "[[a]]"}))
+        self.add("b", parent="h", blocked_until="2027-03-01")
+        self.goal("h", (1, "planned", {"tasks": "[[b]]"}))
+        before = self.on(self.BEFORE)
+        self.assertEqual([s[:3] for s in self.at(before, "g")], [(1, 1, "waits")])
+        self.assertEqual([s[:3] for s in self.at(before, "h")], [(1, 1, "waits")])
+
     def test_a_goals_date_holds_its_first_session_and_then_is_gone(self):
         self.add("x", parent="g")
         self.goal("g", (1, "planned", {"tasks": "[[x]]", "precondition": "Daniel's go"}),
@@ -573,9 +630,24 @@ class WaitsForADate(unittest.TestCase):
         before = self.on(self.BEFORE)
         lane = next(lane for lane in before["plan"]["lanes"] if lane["goal"] == "g")
         self.assertEqual(lane["state"], "waits")
-        self.assertEqual(lane["sessions"][0]["waits"]["until"], "2026-11-27")
+        self.assertEqual(self.at(before, "g"), [
+            (1, 1, "waits", {"on": [], "until": "2026-11-27", "blocked": False, "via": None})])
         # from its day the date is gone, and what is left is the precondition, prose
         self.assertEqual(self.at(self.on(self.ON), "g"), [(1, 0, "once", None)])
+
+    def test_what_waits_on_a_dated_session_moves_with_it_and_back(self):
+        self.add("d1", parent="d", blocked_until="2026-11-27")
+        self.goal("d", (1, "planned", {"tasks": "[[d1]]"}))
+        self.add("h1", parent="h", blocked_by="d1")
+        self.goal("h", (1, "planned", {"tasks": "[[h1]]"}))
+        before = self.on(self.BEFORE)
+        self.assertEqual([s[:3] for s in self.at(before, "d")], [(1, 1, "waits")])
+        self.assertEqual([s[:3] for s in self.at(before, "h")], [(1, 2, "waits")])
+        self.assertEqual(before["plan"]["edges"], [
+            {"from": {"goal": "d", "n": 1}, "to": {"goal": "h", "n": 1}, "soft": False}])
+        on = self.on(self.ON)
+        self.assertEqual([s[:3] for s in self.at(on, "d")], [(1, 0, "ready")])
+        self.assertEqual([s[:3] for s in self.at(on, "h")], [(1, 1, "waits")])
 
     def test_a_task_across_sessions_says_its_date_once(self):
         self.add("t", parent="g", blocked_until="2026-11-27")

@@ -2161,7 +2161,8 @@ should show more a "i can start this now" and "this is blocked by that" rather t
 time prediction or "deadline" tool"*). Under the chart the plan view draws every planned session, one
 row per goal that has one and one column per step. A column is **order, never time**: a session sits
 one column after the session before it in its goal and after anything it waits on, so its column
-counts the sessions in front of it — no dates, no durations, no window.
+counts the steps in front of it — no dates, no durations, no window. The first column is **now**, and
+nothing that waits is drawn there (below).
 
 * **The collector places every session; the page draws it.** `plan` on the feed (`board/v4`, and
   since `board/v5` every wait says the day it waits for, `until`): each
@@ -2175,13 +2176,19 @@ counts the sessions in front of it — no dates, no durations, no window.
   work or a date (dashed, `--dim`).
 * **What makes a session wait:** for the first, its goal's own wait as its row says it; for any, a
   task of its own that waits on work its goal's earlier sessions neither hold nor already wait on, or
-  is `status: blocked` or holds a date still ahead that no earlier session already waits for. A date
-  is a reason, never a place (Daniel, 2026-11-26): it moves no column, and from its day the session is
-  drawn as if it had never waited. A wait on a goal places the session after that goal's last planned session;
-  on a task, after the last session of each goal that holds it. A wait on work no session holds — a
-  task in no session, a goal with none — cannot be ordered: it moves no column, and the session still
-  waits and names it. A soft `after:` sets the column and never makes a session wait; a running
-  session is in the first column whatever its goal waits on.
+  is `status: blocked` or holds a date still ahead that no earlier session already waits for. A wait
+  on a goal places the session after that goal's last planned session; on a task, after the last
+  session of each goal that holds it. A soft `after:` sets the column and never makes a session wait;
+  a running session is in the first column whatever its goal waits on.
+* **Nothing that waits is in now** (Daniel, 2026-11-26: *"currently tasks blocked by a date are shown
+  in the "now" column. by definition thats incorrect"*, [[board-blocked-until]]). A wait the plan
+  cannot place after other work — a date still ahead, work no session holds (a task in no session, a
+  goal with none), a hand-set `status: blocked` — is one step in front of its session, never a column
+  per day: the session sits one column after now and names what it waits on, and the sessions after
+  it, and whatever waits on it, move along. No line is drawn to it: nothing is drawn where its wait
+  stands. From a date's day the date is gone and the session sits where the rest of its waits put it,
+  drawn as if it had never waited — in now when nothing else stands in front. Until that evening a
+  date moved no column, so a goal whose next session waited only for a date sat in now.
 * **One rule in both views** (Daniel, session 4 of the goal). A goal's place is its next session's:
   it waits when it, a goal above it, or a task of that session waits on open work, and the board's
   arcs group by the plan's word for it. Until then `quiet-hours-removed`, whose own row waits on
@@ -2200,8 +2207,9 @@ counts the sessions in front of it — no dates, no durations, no window.
   landing, 2026-11-25.
 
 `check.py --scenario board` holds the drawn plan against the payload in every pass — the rows in the
-payload's order with their counts, legend and links, every session in its column and state, each name
-on its own row of bars, the lines, a finger on a goal, the sum, the key and the goals named beneath,
+payload's order with their counts, legend and links, every session in its column and state, nothing
+that waits in now, each name on its own row of bars, the lines, a finger on a goal, the sum, the key
+and the goals named beneath,
 no hue, nothing off the panel — on goals of the check's own (`boardplan`), whatever the queue holds
 that day, and on the old feed (`boardv3`).
 

@@ -1089,6 +1089,22 @@ async function readOrder() {
                       dim: box.querySelectorAll(".dim").length,
                       hot: box.querySelectorAll(".pl-hot *").length };
   }
+  // A finger on the first goal that waits: its next session is never in now, so its readout counts
+  // the steps in front of it — words a finger on a goal in now never brings up.
+  const wl = box.querySelector(".pl-lane.waits");
+  if (wl) {
+    const hit = wl.querySelector(".pl-hit");
+    const r = hit.getBoundingClientRect();
+    hit.dispatchEvent(new PointerEvent("pointermove", { clientX: r.left + r.width / 2,
+                                                        clientY: r.top + r.height / 2, bubbles: true }));
+    await sleep(60);
+    const tip = document.getElementById("hist-tip");
+    o.waitTip = { goal: wl.dataset.goal,
+                  tip: tip.classList.contains("hidden") ? null
+                    : [...tip.children].map((c) => c.textContent.trim()) };
+    hit.dispatchEvent(new PointerEvent("pointerleave"));
+    await sleep(30);
+  }
   const st = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p) : null; };
   o.hue = { ready: st(".pl-bar.s-ready", "fill"), running: st(".pl-bar.s-running", "fill"),
             queued: st(".pl-bar.s-queued", "fill"), queuedOp: st(".pl-bar.s-queued", "fill-opacity"),
@@ -4755,7 +4771,7 @@ def plan_tip(goal, s, own, read_in):
            "queued": "after the session before it" + (f" · once {once}" if once else "")}[s["state"]]
     col = s["col"]
     ahead = ("nothing stands in front of it" if col == 0
-             else f"{col} session{'s stand' if col > 1 else ' stands'} in front of it")
+             else f"{col} step{'s stand' if col > 1 else ' stands'} in front of it")
     return ([f"{goal} · {own.get('kind') or 'session'}", f"#{s['n']} {own.get('title')}", why, ahead]
             + ([", ".join(own["tasks"])] if own.get("tasks") else []))
 
@@ -4826,6 +4842,22 @@ def assert_board_order(m, r, scenario, board):
             "; ".join(bad[:2]) or f"{n_sessions} sessions in {len(lanes)} goals, "
             f"{len(o['lanes'])} drawn; looks {sorted(drawn_states)}")
 
+    # Nothing that waits is drawn in the first column, now (Daniel, 2026-11-26,
+    # [[board-blocked-until]]): a wait the plan cannot place after other work — a date, work no
+    # session holds, a hand-set block — stands one step in front of its session. Read off the drawn
+    # bars, so a collector that puts one back in now reds here on a capture of the live feed too;
+    # the check's own goals carry a first session that waits for a date alone, the shape that sat
+    # there before.
+    waiting = [(g["goal"], b) for g in o["lanes"] for b in g["bars"] if b["state"] == "waits"]
+    in_now = [f"{g}#{b['n']}" for g, b in waiting if colW and round((b["x"] - 4) / colW) == 0]
+    dated_first = [lane["goal"] for lane in lanes if lane["sessions"][0]["state"] == "waits"
+                   and (lane["sessions"][0].get("waits") or {}).get("until")]
+    r.check("nothing that waits is drawn in the now column — a wait stands one step in front of "
+            "its session",
+            (bool(colW) or not lanes) and not in_now and (not mine or bool(dated_first)),
+            f"in now: {', '.join(in_now[:4])}" if in_now else
+            f"{len(waiting)} waiting bars, none in now; dated first sessions {dated_first[:3]}")
+
     # Each name sits on its own row: the names and the bars are two columns that must line up.
     mids = {lab["goal"]: lab["mid"] for lab in o["labs"] if "goal" in lab}
     off = [f"{g['goal']} {mids.get(g['goal'])} vs {g['bars'][0]['mid']}" for g in o["lanes"]
@@ -4863,6 +4895,20 @@ def assert_board_order(m, r, scenario, board):
     elif mine or any(True for _ in p["edges"]):
         r.check("a finger on a goal brightens its own waits", False,
                 "no goal with a wait between goals was found to put a finger on")
+
+    # A finger on the first goal that waits: its next session is never in now, so the readout says
+    # how many steps stand in front of it — the words the finger above, on a goal others wait on and
+    # so usually in now, never reads.
+    first_wait = next((lane for lane in lanes if lane["state"] == "waits"), None)
+    if first_wait or mine:
+        wt = o.get("waitTip") or {}
+        s0 = (first_wait or {"sessions": [{}]})["sessions"][0]
+        want = (plan_tip(first_wait["goal"], s0, own.get((first_wait["goal"], s0["n"]), {}), read_in)
+                if first_wait else None)
+        r.check("a finger on a goal that waits says how many steps stand in front of its session",
+                first_wait is not None and wt.get("goal") == first_wait["goal"]
+                and wt.get("tip") == want and s0["col"] > 0,
+                f"{wt.get('goal')}: tip {wt.get('tip')}, want {want}")
 
     total = sum(len(lane["sessions"]) for lane in lanes)
     cnt = {st: sum(lane["state"] == st for lane in lanes) for st in dict(PL_KEYS)}

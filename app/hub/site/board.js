@@ -750,14 +750,17 @@ function drawHistory(force = false) {
 // can start this now' and 'this is blocked by that' rather than being an actual time prediction or
 // 'deadline' tool"). One row per goal with a planned session, one column per step: a session sits
 // one column after the session before it in its goal and after anything it waits on, so its column
-// counts the sessions in front of it — no dates, no durations, no window. The collector places
-// every session (`plan`, board_stats.py) and the page draws it: it decides no column, no state and
-// no order of its own, and joins each session to its goal's row only for its title.
+// counts the steps in front of it — no dates, no durations, no window. The first column is *now*, and
+// nothing that waits is drawn there: a wait the plan cannot place after other work — a date, work no
+// session holds, a hand-set block — is one step in front of its session (Daniel, 2026-11-26). The
+// collector places every session (`plan`, board_stats.py) and the page draws it: it decides no
+// column, no state and no order of its own, and joins each session to its goal's row only for its
+// title.
 //
 // Five looks, told apart by shape and weight, never by hue: can start now (solid), running (solid,
 // brightest), once its precondition holds (outlined), after the session before it (dark), waits on
-// other work or a date (dashed) — a date is a reason, never a place: it moves no column, and from its
-// day the session is drawn as if it were never there (Daniel, 2026-11-26). Every wait between goals
+// other work or a date (dashed) — and from a date's day the session is drawn as if it had never
+// waited (Daniel, 2026-11-26). Every wait between goals
 // is a faint line; a finger or the pointer on a goal brightens its own and its soft `after:`, and
 // dims every goal it shares none with. The goals
 // others wait on come first with how many, then by name; what waits comes last, dimmed. A goal no
@@ -813,7 +816,7 @@ function planTip(L, s) {
     : s.state === "once" ? `can start once ${once}`
     : PL_WHY[s.state] + (s.state === "queued" && once ? ` · once ${once}` : "");
   const ahead = s.col === 0 ? "nothing stands in front of it"
-    : `${s.col} session${s.col > 1 ? "s stand" : " stands"} in front of it`;
+    : `${s.col} step${s.col > 1 ? "s stand" : " stands"} in front of it`;
   return `<div class="hc-tk">${esc(L.goal)} · ${esc(s.kind || "session")}</div>`
        + `<div class="hc-tv">#${s.n} ${esc(s.title)}</div><div class="hc-tl">${esc(why)}</div>`
        + `<div class="pl-tm">${esc(ahead)}</div>`
@@ -1005,9 +1008,10 @@ function drawPlan(force = false) {
   const keys = PL_KEYS.filter(([st]) => st !== "running" || n("running"));
   note.innerHTML = `<div class="pl-keys">${keys.map(([st, w]) => plKey(st, w)).join("")}</div>`
     + "<p>Columns are <b>order, not time</b>: each session sits one column after the session "
-    + "before it in its goal and after anything it waits on, so its column counts the sessions in "
-    + "front of it — never a date. A precondition written in prose cannot be read, so an outlined "
-    + `bar may still have to wait.${named}</p>`;
+    + "before it in its goal and after anything it waits on, so its column counts the steps in "
+    + "front of it, never days. A date, or a wait on work no session holds, is one step too, so "
+    + "nothing that waits sits in <b>now</b>. A precondition written in prose cannot be read, so an "
+    + `outlined bar may still have to wait.${named}</p>`;
 }
 
 $("board-views").addEventListener("click", (ev) => {
