@@ -370,10 +370,21 @@ let
   # that never comes back is a bound's end, named. A box is asked before its reboot eight times, a
   # poll apart, before it is given up (live.py, BEFORE_TRIES); each ask is the lane's own bound,
   # `stageAskS`. So a box's turn takes at most its bound and ten asks with their polls — the unit's
-  # time below counts it for every box part 3 reboots before this one.
+  # time below counts it for every box part 3 reboots before this one. Handed as a default, never as
+  # a fixed value, as `estateFirstS` below (Daniel, 2026-11-26, at #64's proof: *"Show it at
+  # kopia"*): a drill shortens it with a runtime drop-in on the unit, which lives until this box's
+  # own reboot — so for nas and kopia alone; the run carried on after the boot reads its bounds
+  # afresh — and nothing here sets another.
   rebootBoundS = 20 * 60;
   rebootPollS = 15;
-  rebootTurnS = rebootBoundS + 10 * (rebootPollS + stageAskS);
+  # A BOX'S OWN WAY DOWN (press/live.py; Daniel, 2026-11-26, D1 of [[pi-consolidation]] #64: «A»):
+  # while the reboot unit a box's lane names is at work — nixci waits out a self-update tick and
+  # drains a CI job, up to 45 and 130 minutes (its modules/kernel-reboot.nix); forgebee waits out a
+  # tick and the nightly snapshot, then takes the forge's, inside its unit's 90 minutes (its
+  # modules/kopia-backup.nix) — part 3 waits for it, up to three hours from the send; the 20
+  # minutes above then count from the last ask that found it at work. A box's turn holds both.
+  rebootUnitBoundS = 3 * 60 * 60;
+  rebootTurnS = rebootUnitBoundS + rebootBoundS + 10 * (rebootPollS + stageAskS);
   # Before anything stops, every box the run reboots is asked those eight times as well (live.py,
   # EVERY BOX FIRST): at most ten asks with their polls each, which the unit's time counts too.
   everyBoxS = lib.length roster.boxes * 10 * (rebootPollS + stageAskS);
@@ -695,7 +706,8 @@ let
         --set PRESS_BACKUP_BOUND_S ${toString backupBoundS} \
         --set PRESS_BACKUP_ASK_S ${toString backupAskS} \
         --set PRESS_KOPIA ${config.manamesh.kopiaClient.package}/bin/kopia-mesh \
-        --set PRESS_REBOOT_BOUND_S ${toString rebootBoundS} \
+        --set-default PRESS_REBOOT_BOUND_S ${toString rebootBoundS} \
+        --set PRESS_REBOOT_UNIT_BOUND_S ${toString rebootUnitBoundS} \
         --set PRESS_REBOOT_POLL_S ${toString rebootPollS} \
         --set PRESS_OWN_REBOOT_UNIT ${ownRebootUnit} \
         --set PRESS_OWN_DOWN_S ${toString ownDownS} \

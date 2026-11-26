@@ -20,7 +20,9 @@ the same lines:
     failed       the receipt of an apply that did not go through (nixci, forgebee, wallbee):
                  `<commit> <stage|switch> <tries> <when> <how the unit ended>`
 A state file that is not there prints empty. One that is there and could not be read
-prints `unread`, which matches nothing below.
+prints `unread`, which matches nothing below. Part 3 reads six lines more, on what the box's
+own reboot unit is doing (UNIT_KEYS, below); `ask` does not require them, so that part 2 and
+the hand's `boxes` read a box whose lane is older all the same.
 
 AN ANSWER, OR NONE. `ask` returns what the box said, or raises Unread: the lane did not
 answer in time, ended badly, or answered without one of the lines above. Whoever asked has
@@ -74,6 +76,32 @@ without waiting), which sudo allows there and no plain reboot (checks.safe-stop-
 The lane prints `pool=none` for a box with no pool and for one whose pool `zpool` did not
 list: a box is held to the pool it showed before its reboot, and one that showed none there
 has its pool unasked.
+
+A BOX'S OWN WAY DOWN (`unit`; Daniel, 2026-11-26, D1 and D2 of [[pi-consolidation]] #64). A
+box whose lane names a reboot unit of its own goes down its own way, and that way may rightly
+take long: nixci's waits out a self-update tick and drains a CI job, forgebee's waits out a
+tick or the nightly snapshot and takes the forge's own. The lane says what that unit is doing
+(estate-lib's reboot-lane.nix): `reboot_unit`, its name or `none`; `reboot_unit_state`,
+systemd's word — at work (AT_WORK), `failed`, `inactive` — or the load state of a name systemd
+does not know (`not-found`), or `unread`; `reboot_unit_result`; `reboot_unit_run`, the run's
+invocation id, empty where it has not run in this boot and after a clean end, when systemd
+unloads it; `reboot_unit_said`, the newest line the run's own process wrote; and
+`system_state`, `stopping` on a box going down. A run is this send's when its id differs from
+the one the box showed before its reboot. While the box answers from its boot of before:
+    going down    its system is stopping, whatever its unit says: a safe stop whose own stop
+                  failed still reaches its verb, which is the stop step's (modules/safe-stop.nix)
+    working       its unit is at work: part 3 waits for it, up to its own bound
+    failed        a run newer than the send failed, or ended unclean, and the box is not going
+                  down: named at once, in the unit's own words
+    ended         a run newer than the send ended clean: the box is about to go down
+    not started   no run newer than the send — or one that ended clean and was unloaded at once,
+                  which reads the same, and is a box about to go down
+    none          the box reboots plainly: nothing to read but its boot
+    unread        the lines are not there, or say `unread`
+`ready` refuses a box whose lane says nothing of its unit, one whose unit is at work already
+— a reboot sent then would join that run, and none would be told from it — one whose unit
+systemd would not run, and one already going down. `up` takes a box whose own reboot failed
+and that is not going down for up: it never went down, and will not.
 """
 import subprocess
 
@@ -81,6 +109,17 @@ import subprocess
 FACTS = ("booted", "profile", "boot_id", "staged", "staged_top", "applied", "quarantined", "failed")
 # What the lane prints for a state file that is there and could not be read.
 NOT_READ = "unread"
+# What the lane says of the box's own reboot unit and of its system (A BOX'S OWN WAY DOWN): part
+# 3's own, never required by `ask`.
+UNIT_KEYS = ("reboot_unit", "reboot_unit_state", "reboot_unit_result", "reboot_unit_run",
+             "reboot_unit_said", "system_state")
+NO_UNIT = "none"
+# systemd's ActiveState for a unit at work — its start running, or its stop step — and for one
+# that is not; any other word in the state's line is a load state systemd would not run it in.
+AT_WORK = ("activating", "deactivating", "active", "reloading", "refreshing")
+AT_REST = ("inactive", "failed")
+STOPPING = "stopping"
+GOING_DOWN, WORKING, ENDED, NOT_STARTED, NONE = "going down", "working", "ended", "not started", "none"
 # How long one ask may take. ssh gives up on a box that does not take the connection after
 # ten seconds by itself (the lane's command, hosts/msa2/press.nix); this bounds the rest.
 ASK_S = 25
@@ -345,6 +384,9 @@ def ready(said, update=None, tries=2):
     pool = pool_of(said)
     if not pool or pool == NOT_READ:
         return UNREAD, "unread on the box", "it said nothing of its pool", None
+    why = _unit_unready(said)
+    if why is not None:
+        return why + (None,)
     if update is not None:
         commit, system = update
         how, brief, words = stage(said, commit, system, tries)
@@ -360,6 +402,75 @@ def ready(said, update=None, tries=2):
         return FAILED, "pool %s" % pool, "its pool is %s before its reboot" % pool, None
     return READY, "ready", "it boots %s next, %s" % (
         named(want), "its pool %s" % pool if pool != NO_POOL else "with no pool to read"), want
+
+
+def _words_of(said):
+    """What the box's own reboot unit last wrote, for the end of a sentence: empty where it wrote
+    nothing yet, and said so where the lane could not read it."""
+    text = said.get("reboot_unit_said") if isinstance(said, dict) else None
+    if text == NOT_READ:
+        return " — what it wrote was not read"
+    return ": «%s»" % one_line(text, 160) if text else ""
+
+
+def _unit_unready(said):
+    """Why a box may not be sent its reboot, for what its own reboot unit and its system say (the
+    header, A BOX'S OWN WAY DOWN): (unread | failed, a few words, the sentence), or None."""
+    missing = [key for key in UNIT_KEYS if key not in said]
+    if missing:
+        return UNREAD, "unread on the box", (
+            "its lane says nothing of its own reboot unit (no %s): its estate-lib is older than "
+            "part 3's reading" % ", ".join(missing))
+    system = said["system_state"]
+    if not system or system == NOT_READ:
+        return UNREAD, "unread on the box", "it did not say how its system stands"
+    if system == STOPPING:
+        return FAILED, "going down already", "it is on its way down already"
+    name, state = said["reboot_unit"], said["reboot_unit_state"]
+    if name == NO_UNIT:
+        return None
+    if not state or state == NOT_READ:
+        return UNREAD, "unread on the box", "what its own reboot unit, %s, is doing was not read" % name
+    if state in AT_WORK:
+        return FAILED, "its own reboot at work", (
+            "its own reboot unit, %s, is at work already%s — a reboot sent now would join that run"
+            % (name, _words_of(said)))
+    if state not in AT_REST:
+        return FAILED, "its own reboot %s" % state, (
+            "its own reboot unit, %s, is %s: systemd would not run it" % (name, state))
+    return None
+
+
+def unit(said, before):
+    """What a box's own way down is doing after part 3 sent its reboot, while the box answers from
+    its boot of before (the header, A BOX'S OWN WAY DOWN): (going down | working | failed | ended |
+    not started | none | unread, a few words, the sentence). `before` is what it said before its
+    reboot."""
+    if not isinstance(said, dict) or any(key not in said for key in UNIT_KEYS):
+        return UNREAD, "unread on the box", "its lane says nothing of its own reboot unit"
+    if said["system_state"] == STOPPING:
+        return GOING_DOWN, "going down", "it is on its way down"
+    name, state = said["reboot_unit"], said["reboot_unit_state"]
+    if name == NO_UNIT:
+        return NONE, "not down yet", "it answers from its boot of before"
+    if not state or state == NOT_READ:
+        return UNREAD, "unread on the box", "what its own reboot unit, %s, is doing was not read" % name
+    run, result = said["reboot_unit_run"], said["reboot_unit_result"]
+    newer = bool(run) and run != (before or {}).get("reboot_unit_run")
+    if state in AT_WORK:
+        return WORKING, "its own reboot at work", "its own reboot unit, %s, is at work%s" % (
+            name, _words_of(said))
+    if state not in AT_REST:
+        return FAILED, "its own reboot %s" % state, (
+            "its own reboot unit, %s, is %s: systemd would not run it" % (name, state))
+    if newer and (state == "failed" or result not in ("", "success")):
+        return FAILED, "its own reboot failed", (
+            "its own reboot unit, %s, failed (%s)%s, and the box is not going down"
+            % (name, result or "no result", _words_of(said)))
+    if newer:
+        return ENDED, "going down", "its own reboot unit, %s, ended clean%s" % (name, _words_of(said))
+    return NOT_STARTED, "not down yet", (
+        "its own reboot unit, %s, has no run newer than its reboot's send" % name)
 
 
 def back(said, before, want):
@@ -392,13 +503,18 @@ def up(said, before):
     """Whether msa2's services may start against a box part 3 sent a reboot (the header, PART 3'S
     REBOOT): (True | False, the words). `before` is what it said before its reboot — None where
     that is not known, and then an answer from it at all will do. A box that answers from its
-    boot of before is not up: its reboot may still be under way."""
+    boot of before is not up: its reboot may still be under way — unless its own reboot unit
+    failed and it is not going down (`unit`), when it never went down, and is up."""
     boot_id = said.get("boot_id")
     if not boot_id:
         return False, "it named no boot id"
     if before is None:
         return True, "it answers"
     if boot_id == before.get("boot_id"):
+        how, _, words = unit(said, before)
+        if how == FAILED:
+            # Its own way down failed and it is not going down: it never went down, and will not.
+            return True, "it never went down: %s" % words
         return False, "it answers from its boot of before, and its reboot may be under way"
     if _has_pool(before) and pool_of(said) in (None, "", NO_POOL, NOT_READ):
         return False, "it is back, and its pool is not there"

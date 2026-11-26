@@ -825,11 +825,17 @@ A run:
    to 20 minutes from the send** (Daniel, 2026-11-24, D2 of #55: *"20m is ok"*; the old press's
    numbers), until it answers from a new boot: on the system it was to boot, with its pool
    ONLINE where it was before. Daniel's rule at #52 holds it to those three and nothing more.
-   The station says `asking it before its reboot`, `safe stop and reboot`, `away — waiting for
-   its boot`, and is done with `back in <n> s`; else it is bad by name — `reboot refused`,
-   `never went down`, `not back in 20 min`, `booted another system`, `pool DEGRADED`, `pool not
-   there`, or, before the send, `unread — not rebooted`, `not staged`, `boots another system`
-   (D4 of #55) — and the run ends there, the boxes after it waiting. A box that comes back on
+   **While the box's own reboot unit is at work, part 3 waits for it**, up to three hours from
+   the send, and the 20 minutes then count from the last ask that found it at work; a run of it
+   newer than the send that failed, the box not going down, is named at once, in the unit's own
+   words (Daniel, 2026-11-26, D1 and D2 of #64; «A box's own way down», below). The station
+   says `asking it before its reboot`, `safe stop and reboot`, `its own reboot at work`, `going
+   down`, `away — waiting for its boot`, and is done with `back in <n> s`; else it is bad by
+   name — `reboot refused`, `its own reboot failed`, `its own reboot past 3 h`, `never went
+   down`, `not back in 20 min`, `booted another system`, `pool DEGRADED`, `pool not there`, or,
+   before the send, `unread — not rebooted`, `not staged`, `boots another system`, `its own
+   reboot at work`, `its own reboot not-found`, `going down already` (D4 of #55) — and the run
+   ends there, the boxes after it waiting. A box that comes back on
    another system, or with its pool degraded, is named at once: neither mends by waiting.
    **Once its reboot went out, a bad ending holds the press** — every word above from `never
    went down` on; before the send, and a send refused, the run ends `not live` («Where a run of
@@ -885,12 +891,13 @@ A run:
    nas and kopia (step 5): asked, held to the system the record keeps for it, sent `reboot`
    through its lane and read back from a new boot on that system, up to 20 minutes from the
    send; nothing is started after them, msa2's boot having started its services. What a box
-   does on its way down is its own, and its lane says nothing of it: nixci's press reboot lets
-   a CI job finish first, wallbee's is plain, forgebee's own unit stops the forge and takes its
-   snapshot (#58). So the station says `reboot sent` until the box is away, and a box still on
-   its old boot at the bound — a job that outlasts it, a snapshot that failed — is `never went
-   down` and holds the press (Daniel, 2026-11-25, D1 of #59; the lane saying what the box's own
-   unit is doing is [[press-reads-reboot-unit]]). **wallbee first waits its beat**: it is the
+   does on its way down is its own — nixci's press reboot waits out a tick and lets a CI job
+   finish first, wallbee's is plain, forgebee's own unit waits out a tick and the nightly
+   snapshot, then stops the forge and takes its snapshot (#58) — and its lane says what that
+   unit is doing: the station says `reboot sent`, then `its own reboot at work` while it waits
+   for it, up to three hours, and `going down`; a snapshot that failed, a refusal, is named at
+   once and holds the press («A box's own way down», below; until #64 every box had 20
+   minutes from the send, Daniel's D1 of #59). **wallbee first waits its beat**: it is the
    `wall` box, and its reboot takes the page on the wall the instant it goes out, so its station
    says `goes dark in a moment` and waits thirty seconds (`wallBeatS` in
    [`../press.nix`](../press.nix)), long enough for the page on the wall to draw its calm line —
@@ -929,7 +936,9 @@ boot with its pool there where it had one — up to the reboots' 20 minutes from
 or one asking where they have passed. **msa2's services stay dark while one is not back**
 (Daniel, 2026-11-24, D1 of #55: *"Services on msa2 stay dark if nas is down."*): they would
 start against storage that is not there. A box that still answers from its boot of before at
-the end never went down, and is up. With no record to read, what the run asked of the boxes is
+the end never went down, and is up — unless its own reboot unit is still at work, when it may
+yet go down and is not; one whose own reboot failed, and that is not going down, is up at once
+(«A box's own way down»). With no record to read, what the run asked of the boxes is
 not known, and every box the roster has before msa2 must answer. Then it starts the units,
 reads each back, and writes what it did into the run's record and sentence: `· started again:
 <n> of <n> back in <s> s`. Its order with the reporter's poke is
@@ -977,6 +986,47 @@ the program refuses a run whose process is not in `manamesh-press-live.service`'
 (`PRESS_LIVE_UNIT`, which the module hands it): `press-live` typed at a shell, or a
 `systemd-run` of it, stops nothing. Its suite empties that variable, as a drill by hand may.
 
+### A box's own way down
+
+A box's lane may name a unit its `reboot` starts, which takes the box down its own way: nas's
+and kopia's safe stop, nixci's press reboot — it waits out a self-update tick, up to 45 minutes,
+and lets a CI job finish, up to 130 — and forgebee's, which waits out a tick and the nightly
+snapshot, up to 45 minutes, and takes the forge's snapshot inside its 90. wallbee reboots
+plainly. The lane says what that unit is doing (estate-lib's `reboot-lane.nix`, since
+[[press-reads-reboot-unit]]): `reboot_unit`, its name or `none`; `reboot_unit_state`, systemd's
+word for it — `activating` while it works, `deactivating` while its stop step runs, `failed`,
+`inactive` — or the load state of a name systemd does not know (`not-found`), or `unread`;
+`reboot_unit_result`; `reboot_unit_run`, its run's id — empty where it has not run in this boot,
+and after a clean end, when systemd unloads the unit at once; `reboot_unit_said`, the newest
+line that run's own process wrote, never a child's or its stop step's; and `system_state`,
+`stopping` on a box on its way down. Daniel, 2026-11-26, D1 and D2 of [[pi-consolidation]]
+#64: *"A"*, *"as recommended"*.
+
+- **Before the send**, a box whose lane says nothing of its unit — a lane older than this — or
+  whose unit is at work already, would not run, or whose system is on its way down, is not
+  rebooted, by name — and every box is asked so before anything stops (`ready` in the run's
+  record, below).
+- **After the send**, while the box answers from its boot of before, a run of its unit is the
+  send's when its id differs from the one the box showed before its reboot:
+  - at work: the station says `its own reboot at work` and waits for it — up to **three hours
+    from the send** (`rebootUnitBoundS` in `../press.nix`; nixci's tick and drain are 175
+    minutes) — past which it is `its own reboot past 3 h`, and holds;
+  - failed, or ended unclean, the box not on its way down: **named at once** — `its own reboot
+    failed`, the unit's own line in the reason, so in the record and in the hold's page — and
+    the run holds there. The stop step takes such a box for up: it never went down, and will not;
+  - on its way down, or its run ended clean: `going down`. A safe stop whose own stop fails
+    still reaches its verb (`modules/safe-stop.nix`), so a box on its way down is never a
+    failure, whatever its unit says;
+  - no run newer than the send — not started yet, or ended clean and already unloaded, which
+    reads the same: the box has its 20 minutes.
+  The box's **20 minutes to answer from a new boot** count from the send, or from the last ask
+  that found its unit at work.
+- **The record** keeps, under the box's reboot, `unit`: the lines as last read on its old boot,
+  what part 3 took them for (`seen`), and `worked_s`, how long after the send it last found the
+  unit at work; `before` keeps the unit's name and run as they stood before the send.
+- **The stop step** keeps msa2's services dark while a box whose unit is still at work answers
+  from its old boot at the end of its wait: it may yet go down (D1 of #55).
+
 ### Where a run of part 3 holds
 
 A box that does not come back as it was to, once its reboot went out and was not refused, an
@@ -986,10 +1036,10 @@ estate that does not turn green after msa2, and `main` that does not open **hold
 
 | Where | What the station says | Holds |
 |---|---|---|
-| nas, kopia, msa2 read back after its boot, and nixci, wallbee and forgebee after the green | `not back in 20 min`, `booted another system`, `pool DEGRADED` — any state but ONLINE — `pool not there`, `unread on the box`, `never went down` | yes |
+| nas, kopia, msa2 read back after its boot, and nixci, wallbee and forgebee after the green | `not back in 20 min`, `booted another system`, `pool DEGRADED` — any state but ONLINE — `pool not there`, `unread on the box`, `never went down`, `its own reboot failed`, `its own reboot past 3 h` | yes |
 | `green` | `still red at 50 min — <rows>`, `Gatus unread` | yes |
 | `open` | `main not opened: <repo> — <why>`, `main not opened: <box> not booted`: a GitLab still silent at the end of the lift's wait, rules the press did not make, a box not booted, or an entry that could not be written | yes — and the lift reads the boxes there (below) |
-| a box, before its send — after msa2 too | `unread — not rebooted`, `not staged`, `boots another system`, its pool not ONLINE | no: the run ends `not live` |
+| a box, before its send — after msa2 too | `unread — not rebooted`, `not staged`, `boots another system`, its pool not ONLINE, `its own reboot at work`, `its own reboot not-found`, `going down already` | no: the run ends `not live` |
 | a box's send | `reboot refused` | no: nothing went out |
 | before any reboot | the estate asked first (`still red at 30 min — <rows>`, `Gatus unread`), the boxes asked first, the backup box, the stop, the snapshots | no: the third row offers part 3 again once mended (D3 of #54) |
 
@@ -1043,11 +1093,11 @@ estate that does not turn green after msa2, and `main` that does not open **hold
 |---|---|
 | `built` | the last station the run walked: how far the part was built |
 | `update` | the update it carried — `run`, the run that prepared it; `staged`, when; `by`, the run of part 2 that staged it; `prepared`, when part 1 made it — or `null`, for a run by hand with nothing staged |
-| `ready` | each box the run will reboot, asked before anything stops, by name: `ok`; `brief` and `words`, what its station would say; `said`, what it answered — `boot_id`, `booted`, `profile`, `pool` — `null` where it was not read. `null` until asked |
+| `ready` | each box the run will reboot, asked before anything stops, by name: `ok`; `brief` and `words`, what its station would say; `said`, what it answered — `boot_id`, `booted`, `profile`, `pool`, `reboot_unit`, `reboot_unit_run` — `null` where it was not read. `null` until asked |
 | `stop` | the station: `began`, `ended`, `took_s`; `exit`, the stop client's exit — advisory, as the stop's own header says; `said`, its words; `receipt`, the stop's receipt as the run read it at the end; `keep_up`, each kept-up unit's state by the run's own read; `ok`, and `reason` where it is not |
 | `backup` | the backup box and the station: `box` — `asked`, `answered`, `tries`, `took_s`, `said`, kopia's last words; `began`, `ended`, `took_s`; `spacing_s`, `bound_s`; `left`, the jobs left to their own box's turn; `jobs`, per job its `unit`, `started`, `ended`, `took_s`, `exit` (its start's), `said`, `stamp`, `ok` and `reason`; `after` — `came_back`, the stop's units up again, and `keep_up`, each kept-up unit's state — `null` where unread; `ok`, and `reason` where it is not |
 | `want` | with an update staged, what each box the run reboots is held to — `[commit, system]` by name, from the run of part 2 that staged it, read before anything stops — the boxes after msa2 included; `null` with nothing staged |
-| `reboots` | each box the run began to reboot, by name: `before`, what it said before its reboot — `boot_id`, `booted`, `profile`, `pool`; `want`, the system it was to boot; `beat_s`, the wall's box's beat before its send, `null` for every other; `asked`, when its reboot was sent, written before the send; `exit` and `said`, how the send ended, and `taken` — true, false where refused, `null` where only its boot could tell (ssh's 255); `away`, when it first did not answer — for msa2, `own: true`, when the run saw it going down; `back`, when it answered from its new boot, and `took_s` from the send; `after`, what it said last — `boot_id`, `booted`, `pool`; `ok`, and `reason` where it is not |
+| `reboots` | each box the run began to reboot, by name: `before`, what it said before its reboot — `boot_id`, `booted`, `profile`, `pool`, `reboot_unit`, `reboot_unit_run`; `want`, the system it was to boot; `beat_s`, the wall's box's beat before its send, `null` for every other; `asked`, when its reboot was sent, written before the send; `exit` and `said`, how the send ended, and `taken` — true, false where refused, `null` where only its boot could tell (ssh's 255); `away`, when it first did not answer — for msa2, `own: true`, when the run saw it going down; `unit`, what its own reboot unit's lines said as last read on its old boot, with `seen`, what part 3 took them for, and `worked_s`, how long after the send it last found the unit at work — `null` until then («A box's own way down»); `back`, when it answered from its new boot, and `took_s` from the send; `after`, what it said last — `boot_id`, `booted`, `pool`; `ok`, and `reason` where it is not |
 | `parked` | while the run waits to be carried on after msa2's reboot, what `carry-on.json` says: `run`, `box`, `boot_id` — the boot it sent from — `since`, the send, and `until`, the send and the reboots' 20 minutes; `null` otherwise |
 | `carried` | once a start carried the run on: `at`, `boot_id` — the boot it was carried on in — `since` and `until` as they were parked; `null` otherwise |
 | `green` | the estate turning green: `began`, `ended`, `took_s`; `asks`; `verdict` — `green`, `red`, `unread` — of the last ask, with `reds`, the red rows by key, and `why`, where Gatus was not read; `excused`, the rows not waited on; `bound_s`; `ok`, and `reason` where it is not. `null` until the station has begun |
@@ -2292,14 +2342,12 @@ is handed the same roster and reads none.
   could attach it: `session-3.scope` failed (`resources`). A failed scope keeps `hosts_msa2` red —
   and so `green` — until a hand resets it, so a real run could hold at `green` for it
   ([[boot-login-failed-scope]]).
-- **What a box's own reboot unit is doing.** nixci's press reboot lets a CI job finish
-  before it reboots, up to 130 minutes, and forgebee's waits up to 45 for a tick or the nightly
-  snapshot before it takes its own: the lane says neither, so part 3 gives every box the same
-  20 minutes from the send, and a box still on its old boot then is `never went down` — a hold,
-  and the lift's run from the start — whether its unit is still waiting or has failed (Daniel,
-  2026-11-25, D1 of [[pi-consolidation]] #59). Until the lane says it
-  ([[press-reads-reboot-unit]]), the hand that starts part 3 looks at the forge's running jobs
-  first: the wall draws them.
+- **A box's own reboot unit that hangs.** Part 3 waits while a box's own reboot unit is at
+  work, up to three hours from the send (Daniel, 2026-11-26, D1 of [[pi-consolidation]] #64):
+  one that hangs at work without failing is named only then, `its own reboot past 3 h`, with
+  `main` closed meanwhile. nixci's has no start timeout of its own, so the three hours are
+  what bound it; its waits are 45 and 130 minutes. The hand that starts part 3 can still
+  shorten it: the forge's running jobs are on the wall.
 - **A pool the lane cannot tell from none.** The lane prints `pool=none` for a box with no
   pool and for one whose pool `zpool` did not list: a box is held to the pool it showed before
   its reboot, and one that showed `none` there — nas or kopia with their pool already gone —

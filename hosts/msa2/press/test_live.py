@@ -65,11 +65,28 @@ UPDATE_COMMIT = "c" * 40
 
 
 def said(boot_id, booted=SYS_BOOTED, profile=SYS_NEXT, pool="ONLINE", **more):
-    """A box's answer through its lane, as estate-lib's reboot-lane.nix prints it."""
+    """A box's answer through its lane, as estate-lib's reboot-lane.nix prints it: by default a box
+    that reboots plainly, its system running."""
     lines = {"booted": booted, "profile": profile, "boot_id": boot_id, "staged": "",
-             "staged_top": "", "applied": "a" * 40, "quarantined": "", "failed": "", "pool": pool}
+             "staged_top": "", "applied": "a" * 40, "quarantined": "", "failed": "", "pool": pool,
+             "reboot_unit": "none", "reboot_unit_state": "", "reboot_unit_result": "",
+             "reboot_unit_run": "", "reboot_unit_said": "", "system_state": "running"}
     lines.update(more)
     return "".join("%s=%s\n" % (key, value) for key, value in lines.items())
+
+
+# A box whose lane names a reboot unit of its own (live.py, A BOX'S OWN WAY DOWN): its answer with
+# that unit's state, its run's id and the newest line it wrote.
+UNIT = "box-reboot.service"
+RUN_EARLIER, RUN_SENT = "e" * 32, "f" * 32
+DRAINING = "press-reboot: asking gitlab-runner to finish what it holds and take nothing new"
+SNAPSHOT_FAILED = ("box-reboot: not rebooting: the forge's snapshot failed — the stop step starts "
+                   "the forge again, and this box stays up")
+
+
+def by_unit(boot_id="boot-1", state="inactive", result="success", run="", line="", **more):
+    return said(boot_id, reboot_unit=UNIT, reboot_unit_state=state, reboot_unit_result=result,
+                reboot_unit_run=run, reboot_unit_said=line, **more)
 
 
 BEFORE = said("boot-1")
@@ -429,6 +446,7 @@ class Rig:
                         PRESS_BACKUP_BOUND_S="20", PRESS_BACKUP_ASK_S="1", PRESS_KOPIA=kopia,
                         PRESS_LIVE_ASK_EVERY_S="0.05", PRESS_THROUGH="gates",
                         PRESS_REBOOT_BOUND_S="2", PRESS_REBOOT_POLL_S="0.02",
+                        PRESS_REBOOT_UNIT_BOUND_S="10",
                         PRESS_BOXES="a b c", PRESS_OWN_BOX="b",
                         PRESS_OWN_REBOOT_UNIT=OWN_UNIT, PRESS_OWN_DOWN_S="3",
                         PRESS_GATUS=self.gatus.url, PRESS_GREEN_BOUND_S="2",
@@ -740,7 +758,8 @@ class Suite(unittest.TestCase):
         self.assertEqual((boot["ok"], boot["reason"], boot["exit"], boot["taken"], boot["want"]),
                          (True, None, 0, True, SYS_NEXT))
         self.assertEqual(boot["before"], {"boot_id": "boot-1", "booted": SYS_BOOTED,
-                                          "profile": SYS_NEXT, "pool": "ONLINE"})
+                                          "profile": SYS_NEXT, "pool": "ONLINE",
+                                          "reboot_unit": "none", "reboot_unit_run": ""})
         self.assertEqual(boot["after"], {"boot_id": "boot-2", "booted": SYS_NEXT, "pool": "ONLINE"})
         self.assertTrue(boot["asked"] and boot["back"] and boot["back"] >= boot["asked"], boot)
         # The backup box asked once; the estate's one stop started once, then each job by its own
@@ -1393,6 +1412,26 @@ class Suite(unittest.TestCase):
              True, "boots another system", "it does not stand staged on the update: it staged "),
             ("the update not staged on it", dict(before=[ready, said("boot-1")]), True, "not staged",
              "it does not stand staged on the update: it runs aaaaaaaaaaaa"),
+            # What its own reboot unit and its system say (A BOX'S OWN WAY DOWN).
+            ("a lane that says nothing of its own reboot unit",
+             dict(before=[BEFORE, "".join(line for line in BEFORE.splitlines(True)
+                                          if not line.startswith(("reboot_unit", "system_state")))]),
+             False, "unread on the box", "its lane says nothing of its own reboot unit (no reboot_unit, "
+             "reboot_unit_state, reboot_unit_result, reboot_unit_run, reboot_unit_said, system_state): "
+             "its estate-lib is older than part 3's reading — it was not rebooted"),
+            ("its own reboot unit at work already",
+             dict(before=[by_unit(), by_unit(state="activating", run=RUN_EARLIER, line=DRAINING)]), False,
+             "its own reboot at work", "its own reboot unit, box-reboot.service, is at work already: «%s» "
+             "— a reboot sent now would join that run — it was not rebooted" % DRAINING),
+            ("its own reboot unit a name systemd does not know",
+             dict(before=[by_unit(), by_unit(state="not-found", result="")]), False,
+             "its own reboot not-found", "its own reboot unit, box-reboot.service, is not-found: systemd "
+             "would not run it — it was not rebooted"),
+            ("what its own reboot unit does unread", dict(before=[by_unit(), by_unit(state="unread", result="")]),
+             False, "unread on the box", "what its own reboot unit, box-reboot.service, is doing was not "
+             "read — it was not rebooted"),
+            ("on its way down already", dict(before=[BEFORE, said("boot-1", system_state="stopping")]), False,
+             "going down already", "it is on its way down already — it was not rebooted"),
         ]
         for what, lane, staged, brief, why in cases:
             with self.subTest(what):
@@ -1595,6 +1634,88 @@ class Suite(unittest.TestCase):
                     self.assertEqual(rec["start_back"]["boxes_away"], [])
                 else:
                     self.assertEqual((rig.starts(), rec["start_back"]["boxes_away"]), ([], ["a"]))
+
+    # -- a box's own way down (live.py, A BOX'S OWN WAY DOWN; boxes.py, `unit`) -------------
+
+    def test_a_box_whose_own_reboot_unit_works_is_waited_for_past_the_reboots_bound(self):
+        # Daniel, D1 of #64: «A». Its unit at work for 3 s, past the reboots' 2 s from the send:
+        # waited for, its 2 s counting from the last ask that found it at work, then read back.
+        working = "!sleep 0.5\n" + by_unit(state="activating", run=RUN_SENT, line=DRAINING)
+        self.rig.lane("a", before=by_unit(), after=[working] * 6 + [
+            by_unit(run=RUN_SENT, system_state="stopping"), "!away\n", AFTER])
+        p = self.rig.start(env={"PRESS_REBOOT_UNIT_BOUND_S": "20"})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record()
+        self.assertRegex(rec["why"][0], B_UNREAD)
+        one = rec["reboots"]["a"]
+        self.assertEqual((one["ok"], one["reason"], one["before"]["reboot_unit"],
+                          one["before"]["reboot_unit_run"]), (True, None, UNIT, ""))
+        self.assertGreaterEqual(one["took_s"], 3)
+        self.assertGreaterEqual(one["unit"]["worked_s"], 2)
+        self.assertEqual((one["unit"]["seen"], one["unit"]["reboot_unit_run"]), ("going down", RUN_SENT))
+        self.assertIn("a: back in", p.stdout)
+
+    def test_a_box_whose_own_reboot_unit_fails_is_named_at_once_and_is_up_for_the_services(self):
+        # Daniel, D1-A of #58 read at once: forgebee's failed snapshot leaves the box up, its unit
+        # failed — the station names it in the unit's own words, and the run holds there.
+        failed = by_unit(state="failed", result="exit-code", run=RUN_SENT, line=SNAPSHOT_FAILED)
+        self.rig.lane("a", before=by_unit(), after=[
+            by_unit(state="activating", run=RUN_SENT, line="box-reboot: waiting out a tick"), failed])
+        t0 = time.monotonic()
+        p = self.rig.start(env={"PRESS_REBOOT_BOUND_S": "60"})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertLess(time.monotonic() - t0, 30)
+        rec = self.ended_at_a("its own reboot failed", "its own reboot unit, box-reboot.service, failed "
+                              "(exit-code): «%s», and the box is not going down — it never went down"
+                              % SNAPSHOT_FAILED, held=True)
+        self.assertEqual((rec["reboots"]["a"]["unit"]["seen"], rec["reboots"]["a"]["unit"]["reboot_unit_said"]),
+                         ("failed", SNAPSHOT_FAILED))
+        # Its stop step, given the same 60 s from the send: it never went down, and will not — the
+        # services start without waiting for them.
+        p = self.rig.back(PRESS_REBOOT_BOUND_S="60")
+        self.assertEqual((p.returncode, self.rig.starts()), (0, [["start", "--"] + UP]), p.stdout)
+        back = self.rig.record()["start_back"]
+        self.assertEqual(back["boxes_away"], [])
+        self.assertLess(back["boxes_waited_s"], 30)
+
+    def test_a_run_of_its_own_reboot_unit_from_before_the_send_is_not_this_sends(self):
+        # Its unit failed in an earlier run (history, so it is sent its reboot) and no newer run
+        # comes: never named a failure — the box never went down, by its 2 s.
+        earlier = by_unit(state="failed", result="exit-code", run=RUN_EARLIER, line=SNAPSHOT_FAILED)
+        self.rig.lane("a", before=earlier, after=[earlier])
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.ended_at_a("never went down", "it still answered from its boot of before 2 s after its "
+                        "reboot was sent — its own reboot unit, box-reboot.service, has no run newer "
+                        "than its reboot's send", held=True)
+
+    def test_a_box_going_down_after_its_own_reboot_unit_failed_is_read_back_as_any(self):
+        # A safe stop whose own stop failed still reaches its verb (modules/safe-stop.nix): a box
+        # on its way down is never a failure, whatever its unit says.
+        self.rig.lane("a", before=by_unit(), after=[
+            by_unit(state="failed", result="timeout", run=RUN_SENT, system_state="stopping"),
+            "!away\n", AFTER])
+        p = self.rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        one = self.rig.record()["reboots"]["a"]
+        self.assertEqual((one["ok"], one["unit"]["seen"]), (True, "going down"))
+
+    def test_a_box_whose_own_reboot_unit_still_works_at_its_bound_is_named_and_keeps_the_services_dark(self):
+        self.rig.lane("a", before=by_unit(), after=[by_unit(state="activating", run=RUN_SENT, line=DRAINING)])
+        p = self.rig.start(env={"PRESS_REBOOT_UNIT_BOUND_S": "1"})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.ended_at_a("its own reboot past 1 s", "its own reboot unit, box-reboot.service, is at work: "
+                        "«%s» 1 s after its reboot was sent — it never went down" % DRAINING,
+                        held=True, dark=True)
+        # Its stop step: past the reboots' bound it still answers from its boot of before, its unit
+        # at work — it may yet go down, so msa2's services stay dark (D1 of #55).
+        p = self.rig.back(SERVICE_RESULT="exit-code", EXIT_CODE="exited", EXIT_STATUS="1")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.rig.starts(), [])
+        back = self.rig.record()["start_back"]
+        self.assertEqual(back["boxes_away"], ["a"])
+        self.assertIn("msa2's services stay dark while a: its own reboot unit, box-reboot.service, is "
+                      "at work", back["reason"])
 
     def test_a_run_killed_as_its_reboot_is_sent_has_its_stop_step_wait_while_the_box_is_on_its_old_boot(self):
         # The reboot is taken, and the box still answers from its boot of before for a while —

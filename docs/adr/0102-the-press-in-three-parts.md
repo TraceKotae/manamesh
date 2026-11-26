@@ -3227,3 +3227,58 @@ times and ended `not live`, `Gatus was not read … timed out`. Neither asked a 
 box, stopped anything or failed its unit; the stop's station said each in red. A red that clears
 inside the wait, and the carry-on asking nothing first, are the suite's; #17's run reads green for
 real.
+
+## Amendment (2026-11-26): part 3 reads what a box's own reboot unit is doing — it waits while the unit works, three hours at most, and names its failure at once ([[pi-consolidation]] #64)
+
+The amendment of 2026-11-25 for #59 gave every box after msa2 the same 20 minutes from the send and
+left the lane's line to a task of its own (D1, A). Shown #64 with four calls and a recommendation
+each, Daniel answered *"D0 alone"*, *"D1 A"*, *"D2 as recommended"* and *"D3 ok as recommended, no
+downtime concerns."*, then *"go"*; asked again at the build on D3's mechanism, he chose *"Show it at
+kopia (Recommended)"*.
+
+- **#64 alone, in about six landings** (D0): estate-lib's lane, the pins of nixci, forgebee and
+  wallbee by hand, manamesh's change, then the records with the proof.
+- **While a box's own reboot unit works, part 3 waits for it, up to three hours from the send** (D1,
+  A): as long as the unit's own bounds allow — nixci's 45 minutes for a tick and 130 for a CI job's
+  drain, forgebee's 90-minute unit — under one bound for every box, which part 3's unit times count;
+  past it the station holds by name, `its own reboot past 3 h`. The box's 20 minutes to answer from
+  a new boot then count from the last ask that found the unit at work. `main` stays closed while
+  nixci drains; a hold there would cost a whole second run of part 3. A run of the unit newer than
+  the send that failed, the box not going down, is named at once, in the unit's own words, and holds
+  — decision 7, and his D1-A of #58 read at once rather than at 20 minutes. Put beside it: a
+  45-minute bound, a longer job at nixci's turn holding the press by name.
+- **The wall says part 3's own short words** (D2, A): `its own reboot at work` while the unit works,
+  `going down` once the box is on its way; the unit's own line goes into the record and into a
+  hold's page, never onto the wall. Put beside it: the unit's newest line on the wall, cut to fit.
+- **Its proof is one whole run by hand, nothing staged** (D3, A, and the build's second call):
+  waiting past the reboots' bound is shown at kopia — the bound handed as a default, as #62's start
+  wait, and cut to five minutes by a runtime drop-in on msa2, which lives until msa2's own reboot
+  and so covers nas and kopia, while a runtime drop-in on kopia makes its safe stop wait seven
+  minutes before it starts, which kopia's own reboot clears; nixci's real drain of a CI job is read
+  at its turn, inside the true 20 minutes; forgebee's snapshot is failed on purpose by cutting kopia
+  off, as #58's sad run, so part 3 holds there at once. The cut cannot reach nixci: a runtime
+  drop-in lives in `/run`, which msa2's reboot clears, and the run carried on after that boot reads
+  its bounds afresh; and the gate's jobs take 85 to 140 s on nixci, none outlasting the true 20
+  minutes. Put beside it: real paths only, waiting past the bound the suite's alone.
+
+What the build settled, the agent's, each said to him in the session's report:
+
+- **The lane reads systemd and the journal; the units need not cooperate.** estate-lib's
+  `reboot-lane.nix` prints the unit's state — the load state where systemd has no such unit loaded,
+  since a name it does not know shows a clean `inactive` — its result, its run's invocation id, and
+  the newest line of that run's main process: journald credits each line to the process that wrote
+  it (measured on forgebee), so a child's output and the stop step's lines are left out and a failed
+  run's line is its reason. And the box's `system_state`. nixci's and forgebee's units say one line
+  before each wait, so that the lane has a word for it.
+- **A run is the send's when its id differs from before the send.** A clean end is unloaded by
+  systemd at once (measured in the lane's VM test), so it reads like a unit not yet started; either
+  gives the box its 20 minutes.
+- **A box going down is never a failure**, whatever its unit says: a safe stop whose own stop fails
+  still reaches its verb.
+- **Before the send** a box is refused whose lane says nothing of its unit, whose unit is at work
+  already — a send would join that run — or would not run, or that is going down already; the
+  run's first ask of every box makes each a refusal before anything stops. `ask` does not require
+  the lines, so part 2 reads a box on an older pin as before.
+- **The stop step** takes a box whose own reboot failed, and that is not going down, for up at
+  once; one whose unit still works at the end of its wait may yet go down, and keeps msa2's
+  services dark (his D1 of #55).

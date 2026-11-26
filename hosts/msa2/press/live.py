@@ -127,7 +127,26 @@ sent the reboot before the send, so that the stop step of a run killed under it 
 box. The station is done with `back in <n> s`; else bad by name — `reboot refused`, `never
 went down`, `not back in 20 min`, `booted another system`, `pool DEGRADED` (D4 of #55) — and
 the run ends there, the boxes after it waiting: `not live` where no reboot went out — the box
-not rebooted, or its send refused — and `held` once one did (WHERE A RUN HOLDS).
+not rebooted, or its send refused — and `held` once one did (WHERE A RUN HOLDS). A box whose
+lane names a reboot unit of its own is waited for while that unit works (A BOX'S OWN WAY
+DOWN).
+
+A BOX'S OWN WAY DOWN (Daniel, 2026-11-26, D1 and D2 of [[pi-consolidation]] #64: «A», «as
+recommended»; boxes.py, `unit`). A box's lane may name a unit its `reboot` starts — nas's and
+kopia's safe stop, nixci's drain, forgebee's forge snapshot — and says what that unit is doing:
+at work, failed or ended, its run's id and the newest line it wrote (estate-lib's
+reboot-lane.nix). Before the send, a box whose lane says nothing of it, whose unit is at work
+already or would not run, or that is going down already, is not rebooted (`ready`). After the
+send, while the box answers from its boot of before: while its unit is at work the station
+says `its own reboot at work` and waits, up to PRESS_REBOOT_UNIT_BOUND_S from the send — three
+hours, nixci's tick and drain, 175 minutes, with room — and the box's 20 minutes to answer from
+a new boot then count from the last ask that found it at work; a run newer than the send that
+failed, the box not going down, ends the station at once — `its own reboot failed`, the unit's
+own line in the reason, and so in the record and the hold's page; once the box is going down,
+or its run ended clean, the station says `going down`. A unit still at work at its bound is
+`its own reboot past 3 h`. A safe stop whose own stop fails still reaches its verb, so a box
+going down is never a failure, whatever its unit says. A box that reboots plainly — wallbee —
+says `none`, and is read by its boot alone, as before.
 
 THE PRESS'S OWN REBOOT (`reboot-<own>`, msa2's: walk.py marks it `blind`, for it takes the hub
 and the wall's feed with it). The box the run itself runs on is asked and held as any box
@@ -171,10 +190,9 @@ own, in its order, exactly as the boxes before it (THE REBOOTS): asked, held to 
 record keeps for it, sent `reboot` through its lane, read back from a new boot on that system,
 up to PRESS_REBOOT_BOUND_S from the send. What each does on its way down is its own — nixci's
 lane starts its press reboot, which lets a CI job finish first; wallbee's is a plain reboot;
-forgebee's starts its own unit, which stops the forge and takes its snapshot — and its lane says
-nothing of it, so the station says `reboot sent` until the box is away, and a box still on its
-old boot at the bound is `never went down` (Daniel, 2026-11-25, D1 of #59: «as recommended» —
-the lane saying what the box's own reboot unit does is a task of its own). A record that holds
+forgebee's starts its own unit, which stops the forge and takes its snapshot — and the station
+reads what that unit is doing (A BOX'S OWN WAY DOWN; it said `reboot sent` and gave every box 20
+minutes from the send until #64, Daniel's D1 of #59). A record that holds
 a box to no system of a staged update is not guessed at: the box is not rebooted. Nothing is
 started after any of them: msa2's boot started its services. A bad ending once the reboot went
 out holds the press at that box, as before msa2 (WHERE A RUN HOLDS); before the send, the run
@@ -300,7 +318,9 @@ folder each job writes its stamp into, named by the job; PRESS_BACKUP_BOUND_S, h
 jobs may take; PRESS_BACKUP_ASK_S, how long the backup box is asked; PRESS_KOPIA, the jobs' own
 kopia-mesh. And for the reboots: PRESS_REBOOT_BOUND_S, how long a box may take to come back
 from its send, and PRESS_REBOOT_POLL_S, how often it is asked meanwhile — the old press's 20
-minutes and 15 s (update-press.py, WAVE_MAX_S, WAVE_POLL_S); the roster hands each box its
+minutes and 15 s (update-press.py, WAVE_MAX_S, WAVE_POLL_S), the first set as a default a drill's
+runtime drop-in may shorten, which lives until msa2's own reboot; PRESS_REBOOT_UNIT_BOUND_S, how long
+a box's own reboot unit may work, from the send (A BOX'S OWN WAY DOWN); the roster hands each box its
 `lane` and its `reboot`, and `stage.ask_s`, how long one ask may take, `stage.tries`, part 2's
 failed try. For the press's own box: PRESS_OWN_REBOOT_UNIT, its safe stop's unit, and
 PRESS_OWN_DOWN_S, how long after the send it may take to go down — that unit's own start bound
@@ -346,16 +366,23 @@ STATIONS = (STOP, BACKUP, GREEN, OPEN)
 # the mesh — a box that is up answers its lane's lingering user in a second — two minutes on
 # msa2's 15 s.
 BEFORE_TRIES = 8
-# What a box's answer is kept of, before its reboot and after it, in the record.
-BEFORE_KEYS = ("boot_id", "booted", "profile", "pool")
+# What a box's answer is kept of, before its reboot and after it, in the record: before it, the
+# run of its own reboot unit too, which tells a run newer than the send (A BOX'S OWN WAY DOWN).
+BEFORE_KEYS = ("boot_id", "booted", "profile", "pool", "reboot_unit", "reboot_unit_run")
 # What a box's station says while it waits its beat before the send — the box the wall's kiosk
 # runs on (THE WALL'S OWN BOX), where the page on the wall says the rest in its calm line — and
-# once the reboot of a box after the press's own is sent: what such a box does on its way down
-# is its own (nixci drains its runner, forgebee snapshots the forge), and its lane does not say
-# it. A line under a station holds 25 characters on the wall's panel (app/hub/README.md).
+# once its reboot is sent; then, while its own reboot unit is at work, and once it is on its way
+# down (A BOX'S OWN WAY DOWN; Daniel, 2026-11-26, D2 of [[pi-consolidation]] #64: part 3's own
+# short words on the wall, the unit's own line in the record and in a hold's page). A line under
+# a station holds 25 characters on the wall's panel (app/hub/README.md).
 WALL_BEAT = "goes dark in a moment"
 SENT = "safe stop and reboot"
 SENT_AFTER = "reboot sent"
+UNIT_WORKS = "its own reboot at work"
+UNIT_DOWN = "going down"
+# How a station begins that ends with the box's own reboot unit still at work at its bound: the box
+# may yet go down, so msa2's services stay dark as for a box not back (WHERE A RUN HOLDS).
+UNIT_PAST = "its own reboot past"
 AFTER_KEYS = ("boot_id", "booted", "pool")
 # How a run ends that walked all that is built, or met a bad station — and the part's product.
 NOT_LIVE = "not live"
@@ -422,8 +449,8 @@ def handed(environ=None):
                       % env.get("PRESS_KEEP_UP", ""))
     bounds = {}
     for key in ("PRESS_STOP_BOUND_S", "PRESS_START_BOUND_S", "PRESS_BACKUP_BOUND_S",
-                "PRESS_BACKUP_ASK_S", "PRESS_REBOOT_BOUND_S", "PRESS_OWN_DOWN_S",
-                "PRESS_GREEN_BOUND_S", "PRESS_ESTATE_FIRST_S"):
+                "PRESS_BACKUP_ASK_S", "PRESS_REBOOT_BOUND_S", "PRESS_REBOOT_UNIT_BOUND_S",
+                "PRESS_OWN_DOWN_S", "PRESS_GREEN_BOUND_S", "PRESS_ESTATE_FIRST_S"):
         if not SECONDS_RE.match(env.get(key, "")):
             raise Refusal("%s is not a whole number of seconds: %r" % (key, env.get(key, "")))
         bounds[key] = int(env[key])
@@ -466,6 +493,7 @@ def handed(environ=None):
             "spacing_s": float(env["PRESS_BACKUP_SPACING_S"]),
             "bound_s": bounds["PRESS_BACKUP_BOUND_S"], "ask_s": bounds["PRESS_BACKUP_ASK_S"],
             "reboot_s": bounds["PRESS_REBOOT_BOUND_S"], "reboot_poll_s": polls["PRESS_REBOOT_POLL_S"],
+            "unit_s": bounds["PRESS_REBOOT_UNIT_BOUND_S"],
             "own_unit": own_unit, "own_down_s": bounds["PRESS_OWN_DOWN_S"],
             "gatus": env["PRESS_GATUS"], "green_s": bounds["PRESS_GREEN_BOUND_S"],
             "green_poll_s": polls["PRESS_GREEN_POLL_S"], "wall_beat_s": polls["PRESS_WALL_BEAT_S"],
@@ -587,7 +615,10 @@ def as_far_as(sid):
 
 
 def span(seconds):
-    """A bound in a few words: whole minutes as minutes, the rest in seconds."""
+    """A bound in a few words: whole hours as hours — a box's own reboot unit's three — whole
+    minutes as minutes, the rest in seconds."""
+    if seconds >= 3600 and seconds % 3600 == 0:
+        return "%d h" % (seconds // 3600)
     return ("%d min" % (seconds // 60) if seconds >= 60 and seconds % 60 == 0
             else "%d s" % seconds)
 
@@ -1226,8 +1257,8 @@ def reboot_box(rec, conf, moved, box, update, sent=SENT):
     name = box["name"]
     sid = REBOOT + name
     one = {"asked": None, "exit": None, "said": None, "taken": None, "before": None, "want": None,
-           "beat_s": None, "away": None, "back": None, "took_s": None, "after": None, "ok": None,
-           "reason": None}
+           "beat_s": None, "away": None, "unit": None, "back": None, "took_s": None, "after": None,
+           "ok": None, "reason": None}
     rec["reboots"][name] = one
     moved(walk.begin(rec["walk"], sid, time.time(), doing="asking it before its reboot"))
 
@@ -1274,17 +1305,23 @@ def reboot_box(rec, conf, moved, box, update, sent=SENT):
                    % (code, ": %s" % said_words if said_words else ""))
     moved(rec["walk"])
 
-    # The wait: asked a poll apart until it answers from a new boot, up to the bound from the send.
-    deadline = t0 + conf["reboot_s"]
+    # The wait (A BOX'S OWN WAY DOWN): asked a poll apart until it answers from a new boot. While
+    # its own reboot unit is at work the station waits for it, up to the unit's bound from the send;
+    # a run of it newer than the send that failed, the box not going down, ends the station at once;
+    # otherwise the box has the reboots' bound to answer from a new boot, from the send or from the
+    # last ask that found its unit at work.
     last = ("away", "it was not asked yet")
+    worked, at_work, doing = None, False, sent
     while True:
+        at_work = False
         try:
             heard = boxes.ask(box, conf["lane_ask_s"])
         except boxes.Unread as e:
             heard, last = None, ("away", str(e))
             if one["away"] is None:
                 one["away"] = iso(now())
-                moved(walk.count(rec["walk"], sid, None, doing="away — waiting for its boot"))
+                doing = "away — waiting for its boot"
+                moved(walk.count(rec["walk"], sid, None, doing=doing))
         if heard is not None:
             how, brief, words = boxes.back(heard, one["before"], want)
             last = (brief if how == boxes.WAITING else how, words)
@@ -1297,23 +1334,48 @@ def reboot_box(rec, conf, moved, box, update, sent=SENT):
             if how == boxes.FAILED:
                 one["after"] = kept(heard, AFTER_KEYS)
                 return bad(brief, words)
-            if how != boxes.WAITING or brief != "not down yet":
+            if how == boxes.WAITING and brief == "not down yet":
+                # On its boot of before: what its own way down is doing.
+                kind, ubrief, uwords = boxes.unit(heard, one["before"])
+                one["unit"] = dict(kept(heard, boxes.UNIT_KEYS), seen=kind,
+                                   worked_s=one["unit"]["worked_s"] if one["unit"] else None)
+                one["unit"]["reboot_unit_said"] = boxes.one_line(heard.get("reboot_unit_said") or "")
+                if kind == boxes.FAILED:
+                    return bad(ubrief, "%s — it never went down" % uwords)
+                if kind == boxes.WORKING:
+                    at_work, worked = True, time.monotonic()
+                    one["unit"]["worked_s"] = int(round(worked - t0))
+                if kind != boxes.NONE:
+                    last = ("not down yet", uwords)
+                now_doing = (UNIT_WORKS if kind == boxes.WORKING else UNIT_DOWN
+                             if kind in (boxes.GOING_DOWN, boxes.ENDED) else doing)
+                if now_doing != doing:
+                    doing = now_doing
+                    moved(walk.count(rec["walk"], sid, None, doing=doing))
+            elif how != boxes.WAITING or brief != "not down yet":
                 # From a new boot, and not there yet: what it said is kept as it comes.
                 one["after"] = kept(heard, AFTER_KEYS)
+        deadline = (t0 + conf["unit_s"] if at_work
+                    else max(t0, worked if worked is not None else t0) + conf["reboot_s"])
         if time.monotonic() >= deadline:
             break
         time.sleep(max(0.0, min(conf["reboot_poll_s"], deadline - time.monotonic())))
-    bound = span(conf["reboot_s"])
-    kind, words = last
+    bound, kind, words = span(conf["reboot_s"]), last[0], last[1]
+    if at_work:
+        return bad("%s %s" % (UNIT_PAST, span(conf["unit_s"])), "%s %s after its reboot was sent "
+                   "— it never went down" % (words, span(conf["unit_s"])))
+    since = ("its own reboot unit was last at work" if worked is not None
+             else "its reboot was sent")
     if kind == "away":
         return bad("not back in %s" % bound, "it did not answer from a new boot within %s of its "
-                   "reboot: %s" % (bound, words))
+                   "reboot: %s" % (bound, words) if worked is None else
+                   "it did not answer from a new boot within %s after %s: %s" % (bound, since, words))
     if kind == "not down yet":
-        return bad("never went down", "it still answered from its boot of before %s after its "
-                   "reboot was sent" % bound)
+        return bad("never went down", "it still answered from its boot of before %s after %s%s" % (
+            bound, since, "" if words == "it answers from its boot of before" else " — %s" % words))
     if kind == "pool not there yet":
-        return bad("pool not there", "%s, %s after its reboot was sent" % (words, bound))
-    return bad("unread on the box", "%s, %s after its reboot was sent" % (words, bound))
+        return bad("pool not there", "%s, %s after %s" % (words, bound, since))
+    return bad("unread on the box", "%s, %s after %s" % (words, bound, since))
 
 
 def unpark(state, rec):
@@ -1612,7 +1674,7 @@ def hold_of(rec, before):
             continue
         why = one.get("reason") or "it did not come back as it was to"
         brief = (acts.get(REBOOT + name) or {}).get("failed") or ""
-        if name in before and (brief.startswith("not back") or brief == "pool not there"):
+        if name in before and (brief.startswith(("not back", UNIT_PAST)) or brief == "pool not there"):
             why += " — msa2's services stay dark until it is back, and a hand starts them"
         return name, why
     return None
@@ -2186,7 +2248,9 @@ def wait_for_boxes(asked, conf):
     """Wait while a box the run sent a reboot is not up (the header, THE START-BACK): up to the
     reboots' bound from when each was sent its reboot, or one asking where that has passed.
     (the seconds waited, {box: why it is not up} — {} when every one is). A box that still
-    answers from its boot of before at the end never went down, and is up."""
+    answers from its boot of before at the end never went down, and is up — unless its own
+    reboot unit is still at work, when it may yet go down (A BOX'S OWN WAY DOWN); one whose own
+    reboot failed is up at once (boxes.py, `up`)."""
     t0, wall0 = time.monotonic(), time.time()
     until = {}
     for box, _before, sent in asked:
@@ -2211,7 +2275,11 @@ def wait_for_boxes(asked, conf):
                 last.pop(name, None)
                 continue
             old = bool(before) and heard.get("boot_id") == before.get("boot_id")
-            last[name] = ("old" if old else "not up", words)
+            kind, _, unit_words = boxes.unit(heard, before) if old else (None, None, None)
+            if kind == boxes.WORKING:
+                last[name] = ("working", unit_words)
+            else:
+                last[name] = ("old" if old else "not up", words)
         if not waiting or all(time.monotonic() >= until[name] for name in waiting):
             break
         time.sleep(conf["reboot_poll_s"])
