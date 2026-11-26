@@ -3216,3 +3216,14 @@ What the build settled, the agent's, each said to him in the session's report:
   its words under the stop's station, its end `still red at 30 min — <rows>` or `Gatus unread`.
 - **Part 3's unit counts the wait in its time**, and the first ask of every box with it, which its
   time had not counted since #57.
+
+Proven on 2026-11-26 (the press README, «Proven on msa2 (2026-11-26): part 3 refuses while the
+estate is red»), after !1902 (`3df56d6c`), by two runs by hand, nothing staged, each with the wait
+shortened to 120 s by a runtime drop-in. With the hello pod stopped, a run asked five times and
+ended `not live` — `still red 2 min after the run began to ask: estate_hello, hosts_forgebee` —
+the second row a real red that joined it, forgebee's reconcile having met Cloudflare's API
+answering 503. With the watch-tower's address denied to part 3's unit alone, a run asked three
+times and ended `not live`, `Gatus was not read … timed out`. Neither asked a box or the backup
+box, stopped anything or failed its unit; the stop's station said each in red. A red that clears
+inside the wait, and the carry-on asking nothing first, are the suite's; #17's run reads green for
+real.

@@ -4588,3 +4588,46 @@ record, on each box's own journal and from NixMain.
   GitLab that answers 502 at `open` beyond the lift's wait — each fired in the suites alone. The run's
   ask of every box found all six ready, and nixci's runner idle, so neither its drain nor forgebee's
   wait for a tick was met.
+
+## Proven on msa2 (2026-11-26): part 3 refuses while the estate is red
+
+[[press-refuses-on-red]], [[pi-consolidation]] #62, read on msa2 after !1902 (`3df56d6c`, merged
+16:05:15Z, main's gate green 16:08:08Z, applied on msa2 by 16:17:36Z; nas and kopia took no new
+system): the unit's wrapper hands `PRESS_ESTATE_FIRST_S=${PRESS_ESTATE_FIRST_S-'1800'}`, the
+installed `live.py` asks the estate first, and the unit's start timeout reads `4h 1min` (14460 s,
+from 10630). Two runs by hand, nothing staged, `main` open, all 81 rows green and the estate in
+sync before the first — Daniel's D7 (*"as recommended downtime is not an issue."*). Each was
+started by a guard on msa2 that would have stopped the unit had its record ever said the estate
+was read green (none did), with the wait shortened by a runtime drop-in on the unit — `/run`
+only, read back by `systemctl show` before each run and removed after the second, `DropInPaths`
+empty:
+
+    # /run/systemd/system/manamesh-press-live.service.d/62-drill.conf, then systemctl daemon-reload
+    [Service]
+    Environment=PRESS_ESTATE_FIRST_S=120
+    # the second run alone: the watch-tower, denied to this unit only
+    IPAddressDeny=100.94.182.150
+
+| | Run `20261126T161933Z`: a red row | Run `20261126T162305Z`: Gatus unread |
+|---|---|---|
+| how it was made | the hello pod stopped by hand at 16:18:11Z; `estate_hello` red on Gatus from its 16:19:20Z probe | the watch-tower's address denied to part 3's unit alone; msa2's host read Gatus (HTTP 200) at the same moment |
+| the run | 16:19:33Z – 16:21:33Z, 5 asks over its 120 s, every box's reboot debt and `services_press-prepare` excused | 16:23:05Z – 16:25:06Z, 3 asks, each up to the read's 20 s |
+| its ending | `not live` — `the estate: still red 2 min after the run began to ask: estate_hello, hosts_forgebee — nothing was stopped` | `not live` — `the estate: Gatus was not read 2 min after the run began to ask: Gatus did not answer: timed out — nothing was stopped` |
+| the band | `stop` red, `still red at 2 min — estate_hello, hosts_forgebee`; `backup` and every reboot waiting | `stop` red, `Gatus unread`; the rest waiting |
+| touched | nothing: no box asked (`ready` null), the backup box not asked, no stop (msa2 holds no stop receipt this boot), no reboot | the same |
+| the unit | `inactive`, `success` — no page from the press; its stop step: `never reached its stop — nothing to start` | the same |
+| the wall's feed | part 3, `not live`, at `stop` | the same |
+
+- **A real red joined the drill**: `hosts_forgebee` turned red at 16:20:36Z, `1-failed-units` —
+  forgebee's `manamesh-reconcile` had failed at 16:16:18Z when Cloudflare's API answered the DNS
+  stack's plan with HTTP 503, nothing written — and the first run named it beside hello.
+- **hello was down 4 min 31 s** (16:18:11Z – 16:22:42Z), answering again at 16:22:45Z: two failed
+  probes, then two that went through, so `[I]` by the thresholds one ntfy page and its resolve, and
+  no email, which needs four.
+- **Not seen here**: a red that clears inside the wait, and the carry-on after msa2's boot asking
+  nothing first — both the suite's (`test_live.py`), the first proven for real by part 3's first
+  real run, which reads green before it stops anything ([[press-backup-and-reboot]], #17); the
+  30-minute bound in a run, which the drill shortened; a NetBird outage or a full disk for real,
+  which are red rows to the read (`estate.py`, WHAT IT STANDS ON) that the flake's check
+  `press-estate-rows` holds Gatus's config to declaring; and the wall's glass, the feed it draws
+  being what was read.
