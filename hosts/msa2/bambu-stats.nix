@@ -85,11 +85,6 @@ in
       description = "Read the 3D printers' prints from probepi (hub in-flight lanes, ntfy on a refused code)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      unitConfig = {
-        # The relay hop, closed the ci-stats way: a fresh payload is invisible until hoststats
-        # folds it into /api/host.
-        OnSuccess = lib.optional config.manamesh.hostStats.enable "hoststats.service";
-      };
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "bambu-stats";

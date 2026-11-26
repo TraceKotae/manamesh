@@ -117,7 +117,11 @@
   # connection of its own instead of all of them waiting behind one that can crawl.
   # And strict reverse-path filtering on the host and in every lane-1 container it declares, which
   # NixOS 26.11 would otherwise make loose (ADR-0068's amendment #13, Daniel: "keep strict").
-  imports = [ "${estate-lib}/nix-settings.nix" "${estate-lib}/reverse-path.nix" ];
+  # And a unit that a timer starts every 15 minutes or more often — msa2's hub collectors and
+  # reporters, each box's health publisher — runs without systemd's lines about each run that goes
+  # well, while every line about one that fails stays, and so does what the unit prints itself
+  # ([[reduce-log-noise]], estate-lib's quiet-timers.nix says what stays and where a unit's runs are read).
+  imports = [ "${estate-lib}/nix-settings.nix" "${estate-lib}/reverse-path.nix" "${estate-lib}/quiet-timers.nix" ];
   environment.systemPackages = with pkgs; [ git vim ];
   time.timeZone = "Europe/Berlin";
   system.stateVersion = "25.11";

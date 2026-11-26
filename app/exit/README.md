@@ -32,7 +32,9 @@ One container, one netns, five units beside resolved — all of them declared, n
 - **`exit-tunnel-watch`** (timer, every minute) — **fails** when `mlv0` has had no handshake in
   180 s. msa2's health publisher counts failed units inside containers, so a dead tunnel reds
   `hosts_msa2` with `exit-inner-1-failed` — the signal the pod never had (its image's HEALTHCHECK
-  answered to nobody).
+  answered to nobody). systemd writes nothing about a run of it that goes well (estate-lib's
+  `quiet-timers.nix`), so the container's journal holds the watchdog's own verdicts and, when one
+  fails, systemd's lines about the failure.
 
 `egress.nix` holds the five as ONE module — imported by `container.nix` and by
 `tests/exit-egress.nix`, which proves them on real WireGuard links in three VMs (`tests/README.md`).

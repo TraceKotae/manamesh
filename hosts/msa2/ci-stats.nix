@@ -128,13 +128,6 @@ in
       description = "Refresh the CI snapshot (hub workload/delivery cards)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      unitConfig = {
-        # Close the relay hop ([[hub-ci-poke]]): a fresh snapshot is invisible until
-        # hoststats folds it into /api/host, and the v4 fast lane made that a ~1.1s tick —
-        # cheap enough to chain on every success, poked or timered. A demand-gate skip also
-        # counts as success and chains a tick that then skips on the same gate: harmless.
-        OnSuccess = lib.optional config.manamesh.hostStats.enable "hoststats.service";
-      };
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "ci-stats";
@@ -152,8 +145,9 @@ in
 
     # The poke lane ([[hub-ci-poke]], the modules/deploy-poke.nix shape): pipeline/job
     # webhooks on both GitLab instances publish to a mesh-only topic; this subscription
-    # turns each arrival into an immediate refresh, and ci-stats' OnSuccess= closes the
-    # relay hop. The 60s timer below stays as the fallback lane. NO quiet-hours guard,
+    # turns each arrival into an immediate refresh, which hoststats folds into /api/host at
+    # its next tick — about every 5 s while the hub is open (hosts/msa2/hoststats.nix says why
+    # nothing chains it). The 60s timer below stays as the fallback lane. NO quiet-hours guard,
     # deliberately (contrast deploy-poke): ci-stats' ExecCondition demand gate already
     # makes a nobody-watching poke a clean skip, and a refresh is five conditional reads,
     # not a rebuild — there is no backup window to protect. Death is visible the

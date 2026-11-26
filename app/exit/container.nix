@@ -59,7 +59,7 @@
 #   systemd-run -M exit --collect -qP /run/current-system/sw/bin/nft list table inet exit  # drop counter
 #   systemd-run -M exit --collect -qP /run/current-system/sw/bin/ip rule        # the steering rules
 # Swap the Mullvad server: edit the three peer values below, merge — the tunnel unit restarts.
-{ config, lib, pkgs, sops-nix, ... }:
+{ config, lib, pkgs, sops-nix, estate-lib, ... }:
 {
   containers.exit = {
     autoStart = true;
@@ -79,7 +79,9 @@
     timeoutStartSec = "3min";
 
     config = { config, lib, ... }: {
-      imports = [ sops-nix.nixosModules.sops ./egress.nix ];
+      # quiet-timers.nix: exit-tunnel-watch runs every minute, and systemd writes nothing about a run
+      # of it that goes well — its own verdict line stays ([[reduce-log-noise]]).
+      imports = [ sops-nix.nixosModules.sops ./egress.nix "${estate-lib}/quiet-timers.nix" ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.

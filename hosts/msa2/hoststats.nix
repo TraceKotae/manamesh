@@ -33,6 +33,12 @@ let
   # on a host with no press, which the collector reports as no entry at all.
   pressFeed = lib.optionalString config.manamesh.press.enable config.manamesh.press.feedFile;
 
+  # The units that start hoststats when they end — none, by the assertion below.
+  chainers = lib.attrNames (lib.filterAttrs
+    (_: s: lib.elem "hoststats.service" (s.onSuccess ++ s.onFailure
+      ++ lib.toList (s.unitConfig.OnSuccess or [ ]) ++ lib.toList (s.unitConfig.OnFailure or [ ])))
+    config.systemd.services);
+
   # No checkPhase here on purpose: this suite is gated by `checks.hub-collector-tests`
   # in flake.nix, with five other collectors', and running it a second time on every
   # msa2 build buys nothing. (Claimed ungated on 2026-08-28 after grepping only `ci/`
@@ -55,6 +61,17 @@ in
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ hoststats ];
+
+    # Its timer is its only trigger. Until 2026-11-26 ci-stats, bambu-stats and statuspage-stats
+    # also started it with OnSuccess=, so their fresh payload reached /api/host at once; systemd
+    # then warned on every run — it cannot tell which of several sources to hand the unit — and a
+    # burst of starts tripped its start limit, which paged ([[hoststats-start-limit-pages]]). Its
+    # next tick, about every 5 s while the hub is open, folds a fresh payload in.
+    assertions = [{
+      assertion = chainers == [ ];
+      message = "hoststats.service is started by its timer alone (hosts/msa2/hoststats.nix), but the "
+        + "OnSuccess= or OnFailure= of ${lib.concatStringsSep ", " chainers} starts it too.";
+    }];
 
     systemd.services.hoststats = {
       description = "Refresh the msa2 vitals/job-board snapshot (hub dashboard card)";

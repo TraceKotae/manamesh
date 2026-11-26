@@ -62,11 +62,6 @@ in
       description = "Read vendor status pages while Gatus is red (hub in-flight lanes)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      unitConfig = {
-        # The relay hop, closed the ci-stats way: a fresh payload is invisible until
-        # hoststats folds it into /api/host.
-        OnSuccess = lib.optional config.manamesh.hostStats.enable "hoststats.service";
-      };
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "statuspage-stats";
