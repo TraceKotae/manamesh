@@ -3282,3 +3282,15 @@ What the build settled, the agent's, each said to him in the session's report:
 - **The stop step** takes a box whose own reboot failed, and that is not going down, for up at
   once; one whose unit still works at the end of its wait may yet go down, and keeps msa2's
   services dark (his D1 of #55).
+
+Proven on 2026-11-26 (the press README, «Proven on msa2 (2026-11-26): a box's own way down»),
+after !1906 (`cc5344f0`), by one whole run by hand, nothing staged, with the reboots' bound cut to
+five minutes on msa2 and kopia's safe stop made to wait seven by runtime drop-ins, kopia's start
+timeout raised with it for that run, and forgebee's unit kept from kopia's server. kopia's own
+unit was read at work for 409 s after its send, past the five minutes, and the box was back in
+486 s; nixci's was read at work draining four real gate jobs of a draft merge request, in its own
+words, and the box was back in 93 s; forgebee's failed in its snapshots and was named one ask
+after its stop step ended, in the unit's own line, the run held there — not twenty minutes after
+the send. The hold lifted, every row green and the estate in sync by 20:15Z. The three hours'
+bound in a run, a box going down after its unit failed and the stop step keeping msa2's services
+dark while a unit still works are the suite's.

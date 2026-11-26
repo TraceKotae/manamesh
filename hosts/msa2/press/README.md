@@ -4679,3 +4679,58 @@ empty:
   which are red rows to the read (`estate.py`, WHAT IT STANDS ON) that the flake's check
   `press-estate-rows` holds Gatus's config to declaring; and the wall's glass, the feed it draws
   being what was read.
+
+## Proven on msa2 (2026-11-26): a box's own way down
+
+[[press-reads-reboot-unit]], [[pi-consolidation]] #64, read on msa2 after !1906 (`cc5344f0`, merged
+19:07:54Z, main's gate green 19:10:02Z, applied on nas by 19:12:33Z, kopia by 19:13:46Z and msa2 by
+19:19:46Z): nas's and kopia's lanes say `reboot_unit=manamesh-safe-reboot.service`, msa2's `none`,
+each `system_state=running`; the unit's wrapper hands `PRESS_REBOOT_BOUND_S=${PRESS_REBOOT_BOUND_S-'1200'}`.
+nixci's, forgebee's and wallbee's lanes, read from msa2 after their own landings, said the same of
+theirs (estate-lib !31; nixci !95, forgebee !34, wallbee !44). One whole run by hand, nothing
+staged, `main` open, the estate green by `estate.py` and in sync before it — Daniel's D3 of #64 and
+his *"Show it at kopia (Recommended)"* — with three runtime drop-ins, each read back by `systemctl
+show` before the run:
+
+    # msa2, manamesh-press-live: the reboots' bound for the boxes before msa2 (gone with its reboot)
+    Environment=PRESS_REBOOT_BOUND_S=300
+    # kopia, manamesh-safe-reboot: its safe stop waits 7 min first (gone with its reboot) — its own
+    # start timeout, 2 min, would have killed the wait, so it was raised for this run alone
+    TimeoutStartSec=600
+    ExecStartPre=/run/current-system/sw/bin/sleep 420
+    # forgebee, forgebee-press-reboot: kopia reaches no server, as #58's sad run (removed by hand)
+    IPAddressDeny=any
+
+and a real gate job on nixci at its turn: a draft merge request on an empty commit (!1908, the
+update guide's rehearsal shape, closed and its branch deleted after), whose pipeline a watcher on
+NixMain started the moment `estate.py` read the estate green — 20:05:20Z, pipeline 5633.
+
+Run `20261126T192810Z`, 19:28:10Z – 20:10:52Z, `held` at forgebee:
+
+| box | sent | what its station said | its own unit, as part 3 last read it on its old boot | back |
+|---|---|---|---|---|
+| nas | — | `safe stop and reboot`, `away — waiting for its boot` | — | 71 s |
+| kopia | 19:34:52Z | `its own reboot at work` from 19:34:58Z, then `away — waiting for its boot` at 19:41:58Z | `activating`, last at work 409 s after the send — past the 5 minutes; no line, the wait being a step before its main process | 486 s |
+| msa2 | — | its own reboot, the hub blind 19:43:08–19:44:09Z | — | 74 s |
+| nixci | 20:05:46Z | `its own reboot at work` from 20:05:54Z, `away` at 20:06:48Z | `activating`, last at work 46 s after the send: `press-reboot: asking gitlab-runner to finish what it holds and take nothing new` — four gate jobs ran on it from 20:05:30Z, and pipeline 5633 went green | 93 s |
+| wallbee | — | `goes dark in a moment` at 20:07:36Z | `none` | 46 s |
+| forgebee | 20:08:35Z | `its own reboot at work`, then `its own reboot failed` | `failed` (`exit-code`), last at work 122 s after the send: `forgebee-press-reboot: not rebooting: the forge's snapshot failed — the stop step starts the forge again, and this box stays up` | never went down |
+
+- **`green` waited 20 minutes** (19:45:36Z – about 20:05:50Z) for two rows the press's own absence
+  turned red: `hosts_forgebee`, forgebee's 19:30 tick having failed while msa2's GitLab was away,
+  and `hosts_nixci`, whose 19:44 tick failed at 19:46:17Z — `gitlab.manamesh.org does not answer` —
+  with msa2 back but its GitLab not yet ([[press-note-from-the-stop]]).
+- **forgebee's failure was named within one ask**: its journal says the three snapshots failed
+  from 20:08:35Z, `not rebooting` at 20:10:12Z, then the stop step started the forge again; part 3
+  last found the unit at work at 20:10:37Z, its stop step still running, and held at the next ask,
+  20:10:52Z, the unit's own line the hold's why — where until #64 it would have waited for 20
+  minutes from the send, to 20:28:35Z, and said `never went down`.
+- **After**: forgebee's drop-in removed and its unit reset at 20:11Z, no failed unit, the forge's
+  pod active; the forge dark from its pod's stop at 20:09:18Z to its sign-in page answering by
+  20:13:12Z; the lift waited for the forge's GitLab and found `main` open on all four repos, the
+  hold gone; every row green at 20:15:00Z and the estate in sync. msa2's and kopia's drop-ins had
+  gone with their reboots, kopia's safe stop back to its 2 minutes.
+- **Not seen here**: the three hours' bound in a run, a box going down after its unit failed, and
+  the stop step keeping msa2's services dark while a box's unit still works — each the suite's
+  (`test_live.py`); nixci waiting out a self-update tick, whose line is its own; the hold's page
+  on a phone, which the reporter sends as for any hold.
