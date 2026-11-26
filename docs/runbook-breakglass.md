@@ -18,7 +18,8 @@ made, the day a copy is tested, the day it is needed (ADR-0009).
   is how the June 2026 key was lost: a hand-typed format check put it on a command line,
   and the shell history kept it on a plain disk for three months.
 - When a key is replaced, the old copies are destroyed last — after every repo lists the
-  new key, and after a copy of the new key has opened a real file.
+  new key, after a copy of the new key has opened a real file, and after a search has
+  found nothing else the old key protects ("Destroying the old copies" below).
 
 ## The stick
 
@@ -49,7 +50,8 @@ German; for another keyboard, `sudo loadkeys us`. `breakglass` is the script.
 5. On a station, put the public half into `.sops.yaml` as `&breakglass` and re-key —
    "When a recipient leaves" in [`runbook-sops.md`](runbook-sops.md) — here and in
    every box repo.
-6. Run the drill below on a re-keyed file. Only then are the old copies destroyed.
+6. Run the drill below on a re-keyed file. Only then are the old copies destroyed —
+   "Destroying the old copies" below.
 
 ## Testing a copy — the drill
 
@@ -65,6 +67,28 @@ Write that image to the stick, boot it, and run
 `FAILED` with the reason; when the file does not list the key that was typed, it prints
 the keys the file does list. The file aboard is ciphertext, so it travels the way the
 repo does.
+
+## Destroying the old copies
+
+The last step of a replacement, once the other conditions in the rules hold. First walked
+on 2026-11-26, for the key lost in June 2026
+(`breakglass-key-rotation`'s Log).
+
+1. **Ask what else the old key opens.** A sops file names its recipients, so search every
+   object of every repo — unreachable objects and merge-request refs too — for the old
+   public half. A hit in a sops file is history, which the YubiKeys open as well; a hit
+   anywhere else is a lead. A plain age file names no recipient, and the old key stays
+   off every machine, so read each age file's stanzas against the recipients it is known
+   to have: an `X25519` stanza names nobody, while a YubiKey's (`piv-p256`) and an SSH
+   key's carry a tag. A stanza that no known recipient accounts for is a lead. Look in
+   every repo, on both stations and on every host, and leave other people's files alone.
+   A lead goes to Daniel before anything is destroyed.
+2. **Tell the copies apart.** A key is named by its public half, which is on the paper
+   (step 2 of making a key). A copy that does not carry it is named by `breakglass drill`,
+   which prints the public half of whatever key is typed.
+3. **Destroy every copy.** Paper burns. Stamped metal survives a fire: grind or file off
+   every character, then cut or bend the plate. Never photograph a copy — a photo is
+   another copy.
 
 ## Using it — both YubiKeys are gone
 
