@@ -14,6 +14,16 @@ between estate boxes, amendment #1 of 2026-10-15; the management LAN's close, #3
 models, firmware and the stats msa2 reads from the gear are
 [`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md).
 
+## The internet line
+
+DSL, through a DrayTek modem in modem mode, on the wall opposite the estate's and on no battery: the
+router itself dials PPPoE on VLAN 7 and holds the public IPv4, and its WAN port is `eth0` (Daniel,
+2026-11-07 and 2026-11-26; which of the router's interfaces holds what:
+[`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md), «The WAN interface»). What the
+line carries is what msa2's speed test measures each morning (`hosts/msa2/speedtest.nix`). The
+fibre's termination point, a METZ CONNECT box, is already in the estate's room; the move onto
+NetCom BW's fibre is [[fibre-line]].
+
 ## Networks
 
 A network's number says how a device attaches, and so which rules hold it: **1x** behind the
