@@ -106,8 +106,8 @@ and its run, which no longer exists.
   for security (ADR-0085 §3; the tts entry below).
 - **The imagegen engine's image**, with ComfyUI's source and its wheel tree (ADR-0088 §3;
   the imagegen entry below).
-- **The Kestra engine**, held on 1.x until its 2.0 migration ([[kestra-2-migration]];
-  ADR-0065's 2026-09-13 amendment; the kestra entry below).
+- **The Kestra engine**, held on 1.x until Kestra retires ([[kestra-retire]]; ADR-0065's
+  2026-09-13 amendment; the kestra entry below).
 - **Quartz**, which builds the published sites (`app/quartz/image.nix`), pinned to one commit
   since 2026-11-21: three heads of its branch in thirteen days each stopped a press at its gate
   (Daniel, 2026-11-21: *"lets pin quartz -> in its own session and making sure it gets added to
@@ -250,8 +250,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   [[press-release-lines]]). No `trackedTag` = never
   touched — minecraft, the Higgs engine image and the imagegen engine image, each by decision
   (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below; ADR-0088 §3 — the imagegen
-  entry below), and, held until its 2.0
-  migration since 2026-09-13, the Kestra engine ([[kestra-2-migration]] — the kestra entry below),
+  entry below), and, held since 2026-09-13 until Kestra
+  retires, the Kestra engine ([[kestra-retire]] — the kestra entry below),
   and since 2026-11-21 Craig's image (ADR-0075's amendment of that day — the craig entry below).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
@@ -763,7 +763,7 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
 (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
 Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
-today that is minecraft, the Higgs engine image, the imagegen engine image and Craig's image (each by decision), and the Kestra engine held until [[kestra-2-migration]]. Discovery in the gitlab sense is needed only
+today that is minecraft, the Higgs engine image, the imagegen engine image and Craig's image (each by decision), and the Kestra engine held until Kestra retires ([[kestra-retire]]). Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
 re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
@@ -866,7 +866,7 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       image's own OCI label (the kokoro precedent; the `latest@sha256:` pin of 2026-06-12
       carried no version at all). Still behind: upstream **v0.6.0** (2026-08-19), now
       readable as such. Coverage unchanged until [[press-recipe-versions]].
-- [ ] **kestra** — **HELD on v1.3.37, moved by hand, since 2026-09-13** until [[kestra-2-migration]] (Daniel's call; ADR-0065's 2026-09-13 amendment): the first press after Kestra 2.0 shipped proposed v2.0.1, and 2.0's CLI has no `flow validate` — the gate job validated no flow — while the flow sync's `flow namespace update` would have failed non-fatally; nothing moves this box until the migration restores the contract lines. Before the hold, **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` with the gate job's copy in `lockstep` and the exec heartbeat as `landingBar`, majors too. History: **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
+- [ ] **kestra** — **HELD on v1.3.37, moved by hand, since 2026-09-13** until Kestra retires ([[kestra-retire]]; Daniel's call; ADR-0065's 2026-09-13 amendment): the first press after Kestra 2.0 shipped proposed v2.0.1, and 2.0's CLI has no `flow validate` — the gate job validated no flow — while the flow sync's `flow namespace update` would have failed non-fatally; nothing moves this box before Kestra leaves the estate, which replaced its 2.0 migration on 2026-11-26 ([[kestra-2-migration]]). Before the hold, **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` with the gate job's copy in `lockstep` and the exec heartbeat as `landingBar`, majors too. History: **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
       `app/kestra/image.nix`, tag `v1.3.33-293f7f788509`. The three homes are now **one
       source + one copy** — compose and the flows-sync CLI read the recipe; the gate job's
       registry ref is lint-enforced against it — so a bump is two files in one MR instead of
