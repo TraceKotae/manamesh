@@ -3304,7 +3304,8 @@ rebooted by hand; he taps both rows; *"D3 ok"* — the roster's `through` goes b
 the part's real runs, so that no tap stages a morning's update with moves before the first run takes
 what moved during the wait; and *"D4 we keep the schedule - we have 3d left before 26.11 and we will
 use that time to close the goal fully."* — the first update with moves stays the first run's, and
-[[press-landing-bar-unread]] gets a session of its own ahead of it, the agent's reading of his answer.
+[[press-landing-bar-unread]] gets a session of its own ahead of it, the agent's reading of his answer,
+which he confirmed after the run: *"ok"*.
 
 - **Decision 10's steps stand as written**, two of them now taken: part 1 alone by day, since
   2026-11-15; the empty landing through parts 2 and 3, this day. Everything that moved during the

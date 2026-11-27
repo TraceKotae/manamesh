@@ -4785,6 +4785,7 @@ at the wall. Every number below was read in the runs' records, on the boxes and 
 - **A box's own unit at work with an update staged**, for the first time: part 3 found forgebee's
   at work 78 s after the send and waited, then read the box back on what it staged. nixci's went
   down 26 s after its send with no job to drain, so a drain at its turn stays #64's alone.
-- **Not seen**: the wall's glass, which Daniel did not report — its last frame in wallbee's beat
+- **Not seen**: the wall's glass, which nobody watched then (Daniel: *"i did not look in that
+  timeframe"*) — its last frame in wallbee's beat
   and `unreachable · expected` on his stations; the feed carried the beat, wallbee's station on
   from 11:34:47Z and its send at 11:35:15Z.
