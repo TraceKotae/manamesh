@@ -71,8 +71,12 @@
   # stop after, where msa2's system is built. The wall's menu follows this line too: its
   # second row starts part 2 only where it says `stage`, and says the roster stops the part
   # otherwise (Daniel, 2026-11-21; press/feed.py, PART 2'S ANSWER) — a hand's start is not
-  # held to that. Until part 3 is built it says `gates` between the part's real runs.
-  through = "stage";
+  # held to that. Between the part's real runs it says `gates`, until the first run takes what
+  # moved during the wait (ADR-0102, decision 10's third step; [[press-after-the-pis]]): the
+  # press ran whole from the wall on 2026-11-27, on an update that moves nothing, and the line
+  # keeps a tap from staging a morning's update with moves before then (Daniel, D3 of
+  # [[pi-consolidation]] #17).
+  through = "gates";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the

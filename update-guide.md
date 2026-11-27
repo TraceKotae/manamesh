@@ -1,14 +1,14 @@
 # Applying Updates
 
-**Where the press stands (2026-11-21).** The estate updates by **the press**, and the press
+**Where the press stands (2026-11-27).** The estate updates by **the press**, and the press
 is being built again in three parts
 ([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
 [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what is built and how to
 run and read it). **The old press can no longer run:** its two units,
 `manamesh-update` and `manamesh-update-resume`, and its command left msa2 on 2026-11-15
 ([[pi-consolidation]] #35), and the wall's update chip opens the rebuilt press's menu
-instead of starting it. So nothing moves the estate's inputs until parts 2 and 3 of the
-rebuilt press have run — Daniel's rule for the meantime is two paragraphs down. What runs
+instead of starting it. So nothing moves the estate's inputs until the rebuilt press's
+first run carries them — Daniel's rule for the meantime is two paragraphs down. What runs
 today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu. It runs
 daily while the press is built, and on Mondays and Fridays after — the cadence of the whole
 press (Daniel, 2026-11-23; ADR-0102's amendment of that day). It
@@ -16,15 +16,18 @@ decides what an update would move in every repo — its lock, and since 2026-11-
 — builds every box's system from that on msa2, and changes no repo and no box: its commits
 stay on msa2. Part 2 is built since 2026-11-21 — it takes a prepared update to the four
 repos' gates, merges it, closes `main` and reads from every box that it staged — and a
-start on msa2 still stops at the gates, with nothing merged, until its first real run
-([[press-stage]]). Part 3 is built whole since 2026-11-25 — a run stops msa2's services
+start on msa2 stops at the gates, with nothing merged, but in the part's real runs, when a
+hand moves the roster's `through` to `stage` ([[press-stage]]). Part 3 is built whole since 2026-11-25 — a run stops msa2's services
 through the estate's one stop, takes the snapshots, reboots all six boxes in the press's order,
 each read back on what it staged, and opens `main`, marking a staged update live
 (`hosts/msa2/press/README.md`, «A run of part 3»; [[press-boxes-after-msa2]]) — and since
 2026-11-26 a run that finds the estate red waits up to 30 minutes for green and otherwise ends
 with nothing touched ([[press-refuses-on-red]]), where the old press's point 0, below, read the
-status page, msa2's disk and NetBird; its first real run from the wall is
-[[press-backup-and-reboot]].
+status page, msa2's disk and NetBird. **The press ran whole from the wall on 2026-11-27**
+([[press-backup-and-reboot]]) — on an update that moves nothing, ADR-0102's decision 10's
+second step — so the estate's inputs, unmoved since the old press's last run on 2026-11-09,
+move with the first run's next step: everything that moved during the wait, GitLab held, then
+GitLab's hop ([[press-after-the-pis]]).
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the

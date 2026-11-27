@@ -3294,3 +3294,29 @@ after its stop step ended, in the unit's own line, the run held there — not tw
 the send. The hold lifted, every row green and the estate in sync by 20:15Z. The three hours'
 bound in a run, a box going down after its unit failed and the stop step keeping msa2's services
 dark while a unit still works are the suite's.
+
+## Amendment (2026-11-27): the press runs whole from the wall — decision 10's second step, an empty landing through parts 2 and 3 ([[pi-consolidation]] #17)
+
+Part 3's first real run was taken from the wall on Daniel's five calls (the goal's Briefing, in his
+words): #17 alone; *"D1 A"* — the ladder carries an update that moves nothing, decision 10's second
+step, an empty landing through parts 2 and 3, where #16's and #50's went through part 2 and were
+rebooted by hand; he taps both rows; *"D3 ok"* — the roster's `through` goes back to `gates` between
+the part's real runs, so that no tap stages a morning's update with moves before the first run takes
+what moved during the wait; and *"D4 we keep the schedule - we have 3d left before 26.11 and we will
+use that time to close the goal fully."* — the first update with moves stays the first run's, and
+[[press-landing-bar-unread]] gets a session of its own ahead of it, the agent's reading of his answer.
+
+- **Decision 10's steps stand as written**, two of them now taken: part 1 alone by day, since
+  2026-11-15; the empty landing through parts 2 and 3, this day. Everything that moved during the
+  wait, GitLab held, and then GitLab's hop are the first run's ([[press-after-the-pis]]). No decision
+  changes.
+- **What the run showed that no run had**: the wall's third row starting part 3 on the update every
+  box had staged; each box held to that update before anything stopped and read back on the system
+  part 2 staged — `want` against `booted`, all six; the run itself marking the update live, `by part
+  3, run 20261127T105233Z`, where #16's and #50's updates were marked by a hand's lift; and the four
+  `main`s opened to the rules the roster declares. 48 min 47 s in all (the press's README, «Proven on
+  msa2 (2026-11-27): part 3's first real run, from the wall»).
+- **Measured, the agent's**: a run started just before the boxes' half-hour ticks waits for green as
+  long as the ticks that failed while msa2's GitLab was away take to come round again — 32 minutes
+  that day, forgebee's 11:00 tick the last ([[press-note-from-the-stop]]). Started just after a half
+  hour, #59's run turned green in 392 s.

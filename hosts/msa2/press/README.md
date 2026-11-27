@@ -21,11 +21,13 @@ after it — the merge, which makes each commit its repo's `main` and closes `ma
 read of every box, which ends the run `staged` once each of the six has staged the system
 msa2 built — are built and proven on two drill projects, and stay behind one line of the
 roster, which the wall's second row follows: it starts the part, on the update it shows,
-only where that line lets a run walk the part whole. And it holds part 3 as far as the estate
-turning green: a run, started by hand, that stops msa2's services through the estate's one
-stop, takes the snapshots, reboots nas, kopia and then msa2 itself through their safe stop,
-carries itself on after msa2's boot and waits for the estate to turn green — its unit's stop
-step starting the services again where a run ends before msa2's reboot.
+only where that line lets a run walk the part whole. And it holds part 3, built
+whole: a run, started from the wall's third row or by hand, that stops msa2's services through
+the estate's one stop, takes the snapshots, reboots every box in the roster's order — msa2
+itself through its safe stop, the run carrying itself on after msa2's boot — each read back on
+what it staged, and opens `main`, marking a staged update live. The press ran whole from the
+wall for the first time on 2026-11-27, on an update that moves nothing («Proven on msa2
+(2026-11-27): part 3's first real run, from the wall»).
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
 not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
@@ -39,8 +41,8 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs msa2's says `gates` and the row says so, until the press runs whole from the wall ([[press-backup-and-reboot]]). Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
-| 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built whole since 2026-11-25: a run stops msa2's services through the estate's one stop, takes the snapshots, reboots nas and then kopia through their safe stop, each read back on a new boot, its system and its pool, then msa2 itself through its safe stop — msa2's shutdown ends the run, and once msa2 is back a trigger at its boot starts the unit again, which carries the same run on, reads msa2 back, waits for every Gatus row to turn green, reboots nixci, wallbee — after a beat that lets the wall say it goes dark — and forgebee, each read back as the others, and opens `main` by the lift's own work, which marks a staged update live ([[press-boxes-after-msa2]]). Since 2026-11-25 a run asks every box before anything stops, and a box that does not come back as it was to, or an estate that does not turn green, holds the press by name until a hand lifts it; part 3 then walks again from its start on the same update ([[press-holds-at-a-box]]). Its unit's stop step starts the services again where a run ended before msa2's reboot, once no snapshot runs and every box it sent a reboot is back; after msa2's reboot its boot has started them ([[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[forgebee-in-the-press]]; «A run of part 3», below). The wall's third row starts it on an update every box has staged, and says why not otherwise; [[press-backup-and-reboot]] is its first real run (ADR-0102's amendment of 2026-11-22). |
+| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs msa2's says `gates` and the row says so, until the first run takes what moved during the wait (Daniel, D3 of [[pi-consolidation]] #17). Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
+| 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built whole since 2026-11-25: a run stops msa2's services through the estate's one stop, takes the snapshots, reboots nas and then kopia through their safe stop, each read back on a new boot, its system and its pool, then msa2 itself through its safe stop — msa2's shutdown ends the run, and once msa2 is back a trigger at its boot starts the unit again, which carries the same run on, reads msa2 back, waits for every Gatus row to turn green, reboots nixci, wallbee — after a beat that lets the wall say it goes dark — and forgebee, each read back as the others, and opens `main` by the lift's own work, which marks a staged update live ([[press-boxes-after-msa2]]). Since 2026-11-25 a run asks every box before anything stops, and a box that does not come back as it was to, or an estate that does not turn green, holds the press by name until a hand lifts it; part 3 then walks again from its start on the same update ([[press-holds-at-a-box]]). Its unit's stop step starts the services again where a run ended before msa2's reboot, once no snapshot runs and every box it sent a reboot is back; after msa2's reboot its boot has started them ([[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[forgebee-in-the-press]]; «A run of part 3», below). The wall's third row starts it on an update every box has staged, and says why not otherwise; its first real run went through from the wall on 2026-11-27, on an update that moves nothing — every box booted what it staged, the run marked the update live and opened `main` («Proven on msa2 (2026-11-27): part 3's first real run, from the wall»; [[press-backup-and-reboot]]). |
 
 ## A run of part 1
 
@@ -136,7 +138,8 @@ after, where msa2's system is built. **The wall follows this line** (Daniel, 202
 its second row starts part 2 only where the line says `stage`, the part whole, and says
 `the roster stops part 2 at its gates, so the wall does not start it` otherwise — a run
 that stops halfway is a hand's, never a tap's. Between the part's real runs the line says
-`gates`, until the press runs whole from the wall ([[press-backup-and-reboot]]). Every program of the press is handed the line's word by the
+`gates`, until the first run takes what moved during the wait (Daniel, D3 of [[pi-consolidation]]
+#17: the press ran whole from the wall on 2026-11-27). Every program of the press is handed the line's word by the
 module, as `PRESS_THROUGH`. What the unit on msa2 is held to, read on the box:
 
     jq -r .through "$(systemctl show manamesh-press-prepare -p ExecStart --value \
@@ -1145,8 +1148,9 @@ and a start by hand is held to it alone:
 - **The wall is held to one thing more** (`live_answer`; Daniel's D4 of #53): `no update is
   staged — part 2 stages one`. Until the part was built whole it said how far it was built and
   took no tap; since #59 it starts the part on an update every box has staged. Nothing is staged
-  until a hand moves the roster's `through` to `stage` for a real run of part 2, so until the
-  press runs whole from the wall ([[press-backup-and-reboot]]) the row says that line.
+  until a hand moves the roster's `through` to `stage` for a real run of part 2, so between the
+  real runs the row says that line — until the first run takes what moved during the wait (Daniel,
+  D3 of [[pi-consolidation]] #17).
 - **A box it would reboot with no `reboot` command in the roster** is refused before
   anything is touched, exit 2, as what the module hands over is.
 - **Not for a red estate**: that run starts, waits up to 30 minutes for green and ends `not live`
@@ -4734,3 +4738,53 @@ Run `20261126T192810Z`, 19:28:10Z – 20:10:52Z, `held` at forgebee:
   the stop step keeping msa2's services dark while a box's unit still works — each the suite's
   (`test_live.py`); nixci waiting out a self-update tick, whose line is its own; the hold's page
   on a phone, which the reporter sends as for any hold.
+
+## Proven on msa2 (2026-11-27): part 3's first real run, from the wall
+
+[[press-backup-and-reboot]], [[pi-consolidation]] #17 (ADR-0102's amendment of that day): decision
+10's second step, an empty landing through parts 2 and 3, each part started by Daniel's two taps
+at the wall. Every number below was read in the runs' records, on the boxes and on Gatus.
+
+- **The update that moves nothing.** The roster's `update` hold (!1925, `3afae06c`, applied on
+  msa2 by 07:48:54Z); part 1 by hand under it, run `20261127T074905Z`, prepared in 67 s — four
+  empty commits with the marker, and for nas and kopia the systems they ran. !1926 (`49c6f20d`,
+  applied 08:20:55Z) took the hold out and set `through` to `stage`, and the reporter by hand wrote
+  the entry: the wall's second row named that run.
+- **Part 2**, run `20261127T091508Z`, his taps at 09:15:08Z: `staged` at 09:29:44Z, 14 min 36 s —
+  the gates done by 09:18:03Z, `main` closed on the four repos by 09:18:13Z, msa2 staged at
+  09:20:46Z, wallbee by 09:21:18Z, nas by 09:22:19Z, kopia by 09:23:50Z, nixci at its 09:29 tick,
+  forgebee last. manamesh's commit was made again on a `main` the second landing had moved
+  (`0acac4a1`); the box repos' were part 1's own.
+- **Part 3**, run `20261127T105233Z`, his taps at 10:52:33Z: `live` at 11:41:20Z, 48 min 47 s.
+
+| Station | What it did |
+|---|---|
+| the estate, every box, the backup box | green; all six `ready`, each held to the staged update; kopia answered at the first try |
+| the stop | 29 of 29 in 22.9 s, 4 already down — factorio, the two Foundry worlds, minecraft — none forced |
+| the snapshots | 16 of 16 in 314 s, the longest 87 s; the forge's left to its own box |
+| nas, kopia | sent 10:58:14Z and 10:59:15Z, `back in 61 s` and `back in 76 s` |
+| msa2 | sent 11:00:30Z, carried on in its new boot at 11:01:58Z, `back in 88 s`; the hub's feed unread 70 s from NixMain |
+| green | 1,926 s, 65 asks — held by `hosts_nixci` (red from 11:04:32Z) and `hosts_forgebee` (11:06:36Z to 11:28:23Z), each a tick of 10:59 or 11:00 that failed while msa2's GitLab was away, until forgebee's 11:30 tick turned its row green |
+| nixci | sent 11:34:04Z, `back in 40 s` |
+| wallbee | its 30 s beat, sent 11:35:15Z, `back in 55 s` |
+| forgebee | sent 11:36:11Z: its own unit took the applier's states, stopped the forge at 11:36:14Z, took `/var/lib/gitlab` in 1 min 1 s and the forge's mesh identity, and rebooted at 11:37:33Z; `back in 126 s` |
+| open | 11:38:17Z to 11:41:20Z, 183 s, the forge's GitLab answering last: every box `booted`, the update marked live at 11:38:18Z `by part 3, run 20261127T105233Z`, and the four `main`s opened to the rules the roster declares |
+
+- **Every box booted the system part 2 staged** — `want` against `booted`, all six — and
+  `manamesh-press boxes` read after: nas, kopia and msa2 on `0acac4a1`, nixci on `9502fef`, wallbee
+  and forgebee on the systems they staged for `5a7dbb7` and `42639b5`. Its stop step started
+  nothing: msa2's boot had started the services.
+- **The forge was dark about five minutes**, its pod stopped at 11:36:14Z and Gatus's probe green
+  again at 11:42:10Z: GitLab's snapshot took 1 min 1 s, where #59's took 8 min 51 s, and
+  `services_forge` failed twice and paged nobody.
+- **After it.** wallbee's tick at its boot gave up at 11:39:56Z on the forge's 502 — `no press has
+  said it is away` ([[press-note-from-the-stop]]) — and was started again by hand at 11:43:23Z,
+  once the forge served, and went through; wallbee's `gatus-config`, which gave up in #59's run,
+  went through at 11:41:05Z. `hosts_nixci` was red at its 11:40:55Z push, `forge-verify-http-502`,
+  the forge not yet serving, and green again at its 11:46:40Z push: all 81 rows green at 11:48:24Z.
+- **A box's own unit at work with an update staged**, for the first time: part 3 found forgebee's
+  at work 78 s after the send and waited, then read the box back on what it staged. nixci's went
+  down 26 s after its send with no job to drain, so a drain at its turn stays #64's alone.
+- **Not seen**: the wall's glass, which Daniel did not report — its last frame in wallbee's beat
+  and `unreachable · expected` on his stations; the feed carried the beat, wallbee's station on
+  from 11:34:47Z and its send at 11:35:15Z.

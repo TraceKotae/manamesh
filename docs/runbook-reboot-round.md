@@ -4,8 +4,9 @@
 > landing** ran this round itself: stage-only marker → backups → reboot waves nas → kopia →
 > msa2 (`update-press.py` points 5.x). The old press's units are gone since 2026-11-15, and
 > part 3 of the rebuilt press runs the round again for all six boxes since 2026-11-25
-> (`hosts/msa2/press/README.md`, «A run of part 3»; ADR-0102). Until its first real run
-> ([[press-backup-and-reboot]]), and whenever it cannot run, this runbook is the hand's way
+> (`hosts/msa2/press/README.md`, «A run of part 3»; ADR-0102), from the wall since its first
+> real run on 2026-11-27 ([[press-backup-and-reboot]]). Whenever it cannot run, this runbook is
+> the hand's way
 > a staged generation is activated. What each of the six boxes booted, staged and runs is
 > one command on msa2, `manamesh-press boxes` (`hosts/msa2/press/README.md`, «What every
 > box says»): a box that says `staged … a reboot takes it live` waits for this round, and
