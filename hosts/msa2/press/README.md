@@ -7,14 +7,15 @@ boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-p
 and this folder is its home. So far it holds part 1: a run, on its schedule or started
 by hand, that decides what an update moves — every flake input once, and every pin by the
 old press's rules — and writes it into each repo as a commit of its own, on msa2 only,
-builds all six boxes' systems from those commits, reads what each of the other five would
-build and fetch itself, fetches what msa2 lacked of that, and keeps a record of it all — a
+builds all seven boxes' systems from those commits — probepi's, a Pi 3's, under emulation
+— reads what each of the other five x86 boxes would build and fetch itself (probepi builds
+nothing and takes msa2's whole, `ready-built`), fetches what msa2 lacked of that, and keeps a record of it all — a
 Gatus row that says when a run left no prepared update, the press's entry on the hub's
 feed, which says where the press stands, whether each part would start and which station a
 run is at, and the wall's menu, which draws that entry and starts a run. And it holds the
 four stations of part 2: a run, started by hand, that takes a prepared update, puts its
-moves onto each repo's `main` as it stands that hour and builds the six systems once more
-— then pushes each repo's commit, opens a merge request in each of the four repos and
+moves onto each repo's `main` as it stands that hour and builds the seven systems once more
+— then pushes each repo's commit, opens a merge request in each of the five repos and
 waits for their gates. There a run on msa2 stops, with nothing merged, but in the part's
 real runs. The two stations
 after it — the merge, which makes each commit its repo's `main` and closes `main`, and the
@@ -68,7 +69,9 @@ watcher that asks `systemctl is-active --quiet` takes a running run for one that
    each repo's files («What moves: the pins»). Both go into one commit per repo on top of
    that `main`, kept on msa2 and pushed nowhere;
 4. **builds each box's system** at exactly that commit, one `nix build` per box, in the
-   press's order: nas, kopia, msa2, nixci, wallbee, forgebee;
+   press's order: nas, kopia, msa2, nixci, probepi, wallbee, forgebee — probepi's aarch64
+   system under msa2's emulation, as its cache builder builds it, and the very system probepi
+   takes ([[probepi-in-the-press]]);
 5. **reads each box's own view** — what that box would build and fetch itself — fetches
    what msa2's store lacked of it and keeps the list from the weekly cleanup
    («Each box's own view», below);
@@ -435,9 +438,10 @@ system and sets it for its next boot. The press starts none of that; on a roster
 amendment of 2026-11-21).
 
 - **Every box is asked through the press's lane, and only so** ([`boxes.py`](boxes.py)).
-  The five boxes msa2 reaches answer over ssh, as the lane's one user, whose key can say
-  `status` and `reboot` and nothing else (estate-lib's `reboot-lane.nix`, on all five).
-  msa2 asks itself with that same status script, with no login. So all six answer in one
+  The six boxes msa2 reaches answer over ssh, as the lane's one user, whose key can say
+  `status` and `reboot` and nothing else (estate-lib's `reboot-lane.nix`, on all six —
+  probepi's since 2026-11-28, [[probepi-in-the-press]]). msa2 asks itself with that same
+  status script, with no login. So all seven answer in one
   format, every thirty seconds, and the program names no box, no address and no key: the
   roster hands each box its command («The roster»).
 - **A box is held to two things the run's record names**: its repo's commit — `main`'s tip
@@ -720,8 +724,12 @@ with `--no-block`, for the run takes down the box the shell is on.
 whether the estate is green, then every box and the backup box, stops msa2's services, takes every snapshot the nightly jobs take
 but the forge's, reboots nas and then kopia, then msa2 through its safe stop — msa2's shutdown
 ends it there, waiting to be carried on — and once msa2 is back, carried on in the same unit,
-it reads msa2 back, waits for the estate to turn green, reboots nixci, wallbee and forgebee in
-turn, opens `main` and ends `live`. `feed.py` holds how far the part is built (`LIVE_BUILT`,
+it reads msa2 back, waits for the estate to turn green, reboots nixci, probepi, wallbee and
+forgebee in turn, opens `main` and ends `live`. probepi's `reboot` starts its own unit, which
+boots the system its profile names: the staged trial once, through U-Boot's one-shot flag, or
+the committed generation plainly when nothing is staged (probepi `modules/press-lane.nix`); a
+trial that falls back comes back on its committed system and is read as `booted another
+system`. `feed.py` holds how far the part is built (`LIVE_BUILT`,
 None — whole — since #59), and the program refuses a start that would walk a station it has no
 code for, or reboot a box the roster hands no `reboot` command for.
 
@@ -1039,7 +1047,7 @@ estate that does not turn green after msa2, and `main` that does not open **hold
 
 | Where | What the station says | Holds |
 |---|---|---|
-| nas, kopia, msa2 read back after its boot, and nixci, wallbee and forgebee after the green | `not back in 20 min`, `booted another system`, `pool DEGRADED` — any state but ONLINE — `pool not there`, `unread on the box`, `never went down`, `its own reboot failed`, `its own reboot past 3 h` | yes |
+| nas, kopia, msa2 read back after its boot, and nixci, probepi, wallbee and forgebee after the green | `not back in 20 min`, `booted another system`, `pool DEGRADED` — any state but ONLINE — `pool not there`, `unread on the box`, `never went down`, `its own reboot failed`, `its own reboot past 3 h` | yes |
 | `green` | `still red at 50 min — <rows>`, `Gatus unread` | yes |
 | `open` | `main not opened: <repo> — <why>`, `main not opened: <box> not booted`: a GitLab still silent at the end of the lift's wait, rules the press did not make, a box not booted, or an entry that could not be written | yes — and the lift reads the boxes there (below) |
 | a box, before its send — after msa2 too | `unread — not rebooted`, `not staged`, `boots another system`, its pool not ONLINE, `its own reboot at work`, `its own reboot not-found`, `going down already` | no: the run ends `not live` |
@@ -1995,6 +2003,12 @@ compile, `sops-install-secrets`, was among the 101 the dry run had hidden.
 **msa2 has no view.** It is the store: it takes nothing from itself, and what its own
 system needed it fetched when it built that system here. Its entry says `own store`.
 
+**Nor has probepi** (since 2026-11-28, [[probepi-in-the-press]]). A Pi 3 builds nothing: it
+takes the system msa2 built for its commit whole, which harmonia serves under msa2's key
+(ADR-0078; estate-lib's self-update, THE SYSTEM, READY-BUILT) — so what it needs is the very
+system the run built and keeps. Its entry says `ready-built`, and the views' station counts the
+boxes that build their own.
+
 **What a view says**, per box, under `.boxes.<box>.view`:
 
 | Field | What it is |
@@ -2023,6 +2037,7 @@ of it already and builds only the glue that changed.
 | `unkept` | the list could not be kept from the cleanup | `not prepared` |
 | `unread` | the view could not be read; `reason` holds Nix's own words | `not prepared` |
 | `own store` | the box is msa2 | — |
+| `ready-built` | the box takes msa2's build whole (`prebuilt` in the roster): probepi, which builds nothing and takes the system this run built here, under msa2's key — ADR-0078 | — |
 | `skipped` | the box's system was not built, so there is nothing to read | `not prepared` already |
 
 That a view which is not whole makes the run `not prepared` is Daniel's call of
@@ -2108,6 +2123,7 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 | `manamesh/nixci` (msa2's GitLab) | `msa2-nixcache-pull`, the pair the cache builder read it with until nixci left its targets on 2026-11-15 | `secrets/hosts/msa2-nixcache-nixci.yaml` |
 | `manamesh/forgebee` (msa2's GitLab) | `msa2-press-read`, deploy token 8 | `secrets/hosts/msa2-press-forgebee.yaml` |
 | `architecture/wallbee` (the forge) | `msa2-press-read`, deploy token 18 | `secrets/hosts/msa2-press-wallbee.yaml` |
+| `architecture/probepi` (the forge) | `msa2-nixcache-pull`, the cache builder's pair | `secrets/hosts/msa2-nixcache-probepi.yaml` |
 
 **The tokens that merge** are a second set, which the roster names beside the first
 (`merge_token`): part 2 pushes its branch and opens its merge request with them, reads its
@@ -2121,6 +2137,7 @@ is handed the same roster and reads none.
 | `manamesh/nixci` (msa2's GitLab) | `update-press`, token 46, the old press's | `secrets/hosts/msa2-gitlab-update.yaml` |
 | `architecture/wallbee` (the forge) | `update-press`, token 41, minted 2026-11-17 | `secrets/hosts/msa2-press-merge-wallbee.yaml` |
 | `manamesh/forgebee` (msa2's GitLab) | `update-press`, token 59, minted 2026-11-17 | `secrets/hosts/msa2-press-merge-forgebee.yaml` |
+| `architecture/probepi` (the forge) | `update-press`, token 48, minted 2026-11-27 | `secrets/hosts/msa2-press-merge-probepi.yaml` |
 
 - **Each can merge into the `main` its boxes apply by themselves,** so each is a file msa2
   alone opens unattended ([`.sops.yaml`](../../../.sops.yaml)).

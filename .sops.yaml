@@ -362,8 +362,9 @@ creation_rules:
   # unproven: that the YubiKeys open these two files. A token is minted again in a minute, so
   # nothing is recovered from here. msa2 decrypts unattended. ⚠ These names MUST stay matched
   # here, above the catch-all, which would hand them to the watch-tower's box: each can merge
-  # into the `main` its box applies by itself.
-  - path_regex: secrets/hosts/msa2-press-merge-(forgebee|wallbee)\.yaml$
+  # into the `main` its box applies by itself. probepi's repo's twin joined on 2026-11-27, when
+  # probepi joined the press ([[probepi-in-the-press]]), minted and encrypted the same way.
+  - path_regex: secrets/hosts/msa2-press-merge-(forgebee|wallbee|probepi)\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The two admin stations' credential-store recovery keys ([[nixmain-touch-store]],

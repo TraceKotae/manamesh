@@ -337,7 +337,7 @@ let
   # THE LANE ONTO A BOX (the header): the command that asks it for its status. The address
   # is the one this box pins the other's host key for (`programs.ssh.knownHosts.<box>-mesh`
   # — hosts/msa2/backups.nix for nas, forgebee and wallbee, update-press.nix for kopia and
-  # nixci), so no address is typed here and none is dialled without a pinned key; an
+  # nixci, below for probepi), so no address is typed here and none is dialled without a pinned key; an
   # assertion below refuses a box with no such pin. Only the lane's key is offered, to a
   # host whose key must match, with no question asked of anyone.
   laneKey = config.sops.secrets.reboot_trigger_key.path;
@@ -526,6 +526,8 @@ let
         attr = b.attr or "nixosConfigurations.${b.name}.config.system.build.toplevel";
         # The box whose store this is takes nothing from it, so it has no view to read.
         own_store = b.name == config.networking.hostName;
+        # A box that takes msa2's build whole has none either (press/roster.nix, `prebuilt`).
+        prebuilt = b.prebuilt or false;
         # The command that asks it what it booted, staged and applied (`laneOf`), and the one
         # that sends it its reboot — none for this box (`rebootOf`).
         lane = laneOf b.name;
@@ -991,7 +993,7 @@ in
           as `programs.ssh.knownHosts.<box>-mesh` with exactly one address. The press asks
           each box through its lane at that address, and dials none whose key it cannot
           check: pin the box's key (hosts/msa2/backups.nix has nas's, forgebee's and
-          wallbee's; update-press.nix kopia's and nixci's).
+          wallbee's; update-press.nix kopia's and nixci's; this file probepi's).
         '';
       }
       {
@@ -1063,6 +1065,18 @@ in
     # roster's second name for a repo's token ([[press-opens-and-gates]]).
     sops.secrets.press_merge_token_wallbee.sopsFile = ../../secrets/hosts/msa2-press-merge-wallbee.yaml;
     sops.secrets.press_merge_token_forgebee.sopsFile = ../../secrets/hosts/msa2-press-merge-forgebee.yaml;
+    # probepi's repo, when probepi joined the press ([[probepi-in-the-press]]): the same token, minted
+    # 2026-11-27 over the API from NixMain into a file of its own, no YubiKey touch. Its repo is read
+    # with the pair the cache builder reads it with, `msa2-nixcache-pull` (nixcache.nix declares it).
+    sops.secrets.press_merge_token_probepi.sopsFile = ../../secrets/hosts/msa2-press-merge-probepi.yaml;
+
+    # probepi's host key — its sops age identity too (probepi repo .sops.yaml `host_probepi`, which this
+    # key converts to by ssh-to-age, read on the box 2026-11-27) — pinned for the press's lane alone, at
+    # the address every estate box pins it at (control/estate-off/order.json, bambu-stats.nix).
+    programs.ssh.knownHosts.probepi-mesh = {
+      hostNames = [ "100.94.130.54" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGDiKG0QFscE0TnvAKDUkdDLQQdZZqSjrYyFv1tt483W";
+    };
 
     # A dependency of the build and no part of the built system (update-press.nix's rule
     # for its self-test): the roster this box renders loads.

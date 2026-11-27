@@ -725,7 +725,7 @@ class Rig:
                              "merge_token_file": os.path.join(self.tmp, "token"),
                              "open": dict(OPEN[name]), "gated_main": name == "one"}
                       for name in ("one", "two")},
-            "boxes": [{"name": box, "repo": repo, "own_store": True,
+            "boxes": [{"name": box, "repo": repo, "own_store": True, "prebuilt": False,
                        "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box,
                        "lane": [sys.executable, self.lane, self.lanes, box],
                        "reboot": [sys.executable, self.lane, self.lanes, box, "reboot"],
@@ -1028,7 +1028,7 @@ class Suite(unittest.TestCase):
         rig.tips["three"] = rig.remote("three", lock="not json")
         roster = rig.default()
         roster["repos"]["three"] = dict(roster["repos"]["one"], url=rig.url("three"))
-        roster["boxes"].append({"name": "d", "repo": "three", "own_store": True,
+        roster["boxes"].append({"name": "d", "repo": "three", "own_store": True, "prebuilt": False,
                                 "attr": "nixosConfigurations.d.config.system.build.toplevel",
                                 "lane": [sys.executable, rig.lane, rig.lanes, "d"],
                                 "reboot": None, "away": None, "wall": False, "watch": False})
@@ -1343,6 +1343,28 @@ class Suite(unittest.TestCase):
                          ["a: its view is unkept", "b: its view is unkept"])
         needs = os.path.join(rig.state, "runs", rec["id"], "needs")
         self.assertFalse(any(name.endswith(".list") for name in os.listdir(needs)))
+
+    def test_a_box_that_takes_msa2s_build_whole_has_no_view_and_counts_none(self):
+        # probepi (ADR-0078): its system is built here like any other, and what it needs is
+        # that very system, which harmonia serves it under msa2's key — so no view is asked for
+        # it, none is kept, and the views' station counts the boxes that build their own.
+        rig = self.rig
+        boxes = rig.taking("a", "b")
+        boxes[1]["prebuilt"] = True
+        p = rig.start(rig.roster(boxes=boxes))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        self.assertEqual(rec["boxes"]["b"]["state"], "built")
+        b = rec["boxes"]["b"]["view"]
+        self.assertEqual((b["state"], b["log"], b["would_build"], b["kept"]), ("ready-built", None, None, None))
+        self.assertIn("harmonia serves it under msa2's key", b["reason"])
+        self.assertEqual(rec["boxes"]["a"]["view"]["state"], "read")
+        self.assertEqual(len(rig.asked("nix", "build", "--dry-run")), 1)
+        run_dir = os.path.join(rig.state, "runs", rec["id"])
+        self.assertEqual(sorted(os.listdir(os.path.join(run_dir, "needs"))), ["a"])
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["did"], views["k"], views["n"]), ("done", "1 of 1", 1, 1))
 
     def test_a_box_whose_system_did_not_build_has_no_view_to_read(self):
         rig = self.rig
@@ -2975,6 +2997,10 @@ class Suite(unittest.TestCase):
             ("a box with a key too many", dict(roster=rig.roster(boxes=[dict(boxes[0], skip=True)]))),
             ("a box that does not say whether it is the store",
              dict(roster=rig.roster(boxes=[dict(boxes[0], own_store="no")]))),
+            ("a box that does not say whether it takes msa2's build whole",
+             dict(roster=rig.roster(boxes=[dict(boxes[1], own_store=False, prebuilt="yes")]))),
+            ("the store itself marked as taking msa2's build",
+             dict(roster=rig.roster(boxes=[dict(boxes[0], prebuilt=True)]))),
             ("a box with no word on what its reboot takes away",
              dict(roster=rig.roster(boxes=[{k: v for k, v in boxes[0].items() if k != "away"}]))),
             ("a box whose away words are two lines",

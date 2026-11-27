@@ -156,7 +156,10 @@ the builds the run asks, for every box that takes from this store:
      origin's by running its fetch — and
   4. keeps the whole list from the weekly collection with one root, needs/<box>.
 The box that IS this store has no view (`own_store` in the roster): it takes nothing from
-itself, and what its system needed it fetched when it built that system, here.
+itself, and what its system needed it fetched when it built that system, here. Nor has a box
+that takes this store's own build whole (`prebuilt` in the roster — probepi, a Pi 3 that
+builds nothing, ADR-0078; [[probepi-in-the-press]]): what it needs is the system this run built
+for it here, which harmonia serves it under msa2's key, and which the run keeps with the others.
 
 A view ends as its `state`:
     read       the read was taken, and this store holds everything the box would fetch but
@@ -166,6 +169,7 @@ A view ends as its `state`:
     unkept     the list could not be kept from the collector
     unread     the read could not be taken: `reason` holds why, in Nix's own words
     own store  this box is the store
+    ready-built  this box takes the system this run built for it whole, msa2-signed
     skipped    the box's system was not built, so there is nothing to read
 
 HOW A RUN ENDS — each ending is the record's `outcome`:
@@ -349,7 +353,9 @@ REPO_KEYS = {"url", "branch", "token_user_file", "token_file", "api", "project",
 # `away`: what its reboot takes away, in the band's few words, or null; `wall` and `watch`:
 # whether it is the box the wall's kiosk runs on, and the box Gatus runs on — at most one each,
 # never the press's own (walk.py, THE BOXES; live.py, THE WALL'S OWN BOX).
-BOX_KEYS = {"name", "repo", "attr", "own_store", "lane", "reboot", "away", "wall", "watch"}
+# `prebuilt`: whether it takes the system msa2 builds for it whole, under msa2's key, and builds
+# none of its own — so it has no view to read (VIEWS, above; ADR-0078).
+BOX_KEYS = {"name", "repo", "attr", "own_store", "prebuilt", "lane", "reboot", "away", "wall", "watch"}
 # The band's line under a station is short: a box's `away` words at most this long.
 AWAY_MAX = 40
 
@@ -567,6 +573,11 @@ def load_roster(path):
             raise Refusal("box %s names no flake attribute this program can build" % box["name"])
         if not isinstance(box["own_store"], bool):
             raise Refusal("box %s: own_store is neither true nor false" % box["name"])
+        if not isinstance(box["prebuilt"], bool):
+            raise Refusal("box %s: prebuilt is neither true nor false" % box["name"])
+        if box["prebuilt"] and box["own_store"]:
+            raise Refusal("box %s: the store itself is marked prebuilt — it builds what it takes, "
+                          "and takes nothing from itself" % box["name"])
         lane = box["lane"]
         if not (isinstance(lane, list) and lane and all(isinstance(word, str) and word
                                                        for word in lane)
@@ -2188,7 +2199,7 @@ def read_views(roster, state, run_dir, rec, child, moved):
     scratch = os.path.join(state, "view-store")
     remove_tree(scratch)
     known = {}
-    taking = [box["name"] for box in roster["boxes"] if not box["own_store"]]
+    taking = [box["name"] for box in roster["boxes"] if not (box["own_store"] or box["prebuilt"])]
     if not taking:
         moved(walk.skip(rec["walk"], "views"))  # every box is the store: there is no view to read
         return
@@ -2198,7 +2209,7 @@ def read_views(roster, state, run_dir, rec, child, moved):
             name = box["name"]
             entry = rec["boxes"][name]
             view = entry["view"]
-            if box["own_store"]:
+            if box["own_store"] or box["prebuilt"]:
                 continue
             if entry["state"] != "built":
                 view.update(state="skipped", reason="its system was not built")
@@ -2390,6 +2401,10 @@ def new_view(box):
         view.update(state="own store", log=None,
                     reason="this box is the store: it takes nothing from itself, and what its "
                            "system needed it fetched when it built that system, here")
+    elif box["prebuilt"]:
+        view.update(state="ready-built", log=None,
+                    reason="this box builds nothing: it takes the system this run built for it "
+                           "here whole, which harmonia serves it under msa2's key (ADR-0078)")
     return view
 
 

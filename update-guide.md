@@ -67,8 +67,8 @@ nixci first (`6-boxes`, below).
 From 2026-08-25 to 2026-11-13 the press had a **second round** for the Pi repos, merged only
 after this one had certified green ([[press-arch-round-split]]); it was deleted with the Pis'
 retirement ([[pi-round-retired]], ADR-0078's amendment), so `6-done` ends the run. probepi, the Pi
-that stays, takes no input moves until the rebuilt press takes it in, in a build session of its
-own (Daniel, 2026-11-13; ADR-0102's amendment). The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
+that stays, took no input moves until the rebuilt press took it in on 2026-11-28, in a build session
+of its own ([[probepi-in-the-press]]; ADR-0102's amendments of 2026-11-13 and of that day). The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
 is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
 pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is a
 **tradeoff the estate is paying down, not the state it wants**: the goal is that
@@ -510,8 +510,9 @@ One press resolves manamesh and its one sibling, nixci; each sibling gets its ow
 sha-pinned MR on its own GitLab, and the receipt names every repo's outcome. From 2026-08-22
 ([[press-six-repo-resolve]]) until 2026-11-13 it resolved six siblings — nixci and the five Pi
 repos (wallpi, forgepi, watchpi and probepi on the prebuilt lane, buildpi on its own); the Pis'
-four left with their boxes and probepi's with round 2 ([[pi-round-retired]]). probepi joins the
-rebuilt press in a build session of its own (Daniel, 2026-11-13; ADR-0102's amendment).
+four left with their boxes and probepi's with round 2 ([[pi-round-retired]]). probepi joined the
+rebuilt press on 2026-11-28 ([[probepi-in-the-press]]; ADR-0102's amendment of that day): its repo
+is one of the press's five, and its box the seventh, after nixci.
 
 **One estate-lib in every repo** ([[press-runs-itself]] #35, ADR-0096's amendment): every repo
 the press moves imports estate-lib, the code the repos share — the forge's repos from the forge,

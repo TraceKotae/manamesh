@@ -263,8 +263,13 @@ and `nixcache-manifest` serves that directory read-only on wt0:8732 (ADR-0078's 
 2026-11-13). The document is buildpi's own `pibuilder/v1` shape, so probepi's self-update reads
 it unchanged: `.targets.probepi.built_rev` (the last rev built), `.toplevel` (its system) and
 `.served` (true once that system is in msa2's store, which harmonia serves whole). probepi
-switches only when `built_rev` is its repo's tip and `served` is true, and otherwise waits for
-its next quarter-hour tick.
+takes it only when `built_rev` is its repo's tip and `served` is true, and otherwise waits for
+its next quarter-hour tick, its unit clean (`DEFER` in its journal). Since 2026-11-28 its
+self-update is estate-lib's, ready-built ([[probepi-in-the-press]]): a landing that carries the
+press's stage marker is staged — the system set for the next boot as its trial, nothing
+activated — and the press's part 3 boots it; any other is switched to and booted once by the
+box itself. A press's merge of its repo summons the build through the repo's hook like any
+merge, and finds the system part 2 already built for that commit.
 
 - **Who reads it:** probepi, and Gatus's identity, through `srv_acc_pibuilder_tcp` (`netbird/`).
   Nobody else reaches the port: the firewall opens it on wt0 alone. Gatus's `nixcache-manifest`

@@ -75,8 +75,10 @@
   # moved during the wait (ADR-0102, decision 10's third step; [[press-after-the-pis]]): the
   # press ran whole from the wall on 2026-11-27, on an update that moves nothing, and the line
   # keeps a tap from staging a morning's update with moves before then (Daniel, D3 of
-  # [[pi-consolidation]] #17).
-  through = "gates";
+  # [[pi-consolidation]] #17). It says `stage` for probepi's first ladder, beside the `update`
+  # hold below, so that part 2 walks whole on an update that moves nothing (Daniel, D3 of
+  # [[pi-consolidation]] #28: "B"), and `gates` again once that run is read back.
+  through = "stage";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
@@ -133,7 +135,7 @@
   # keeps the hop out of every morning's update until that step takes the line out again —
   # a merge that sets it back to `null` ([[press-after-the-pis]]).
   holds = {
-    update = null;
+    update = "probepi's first ladder through the press takes an update that moves nothing (pi-consolidation #28)";
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 
@@ -198,10 +200,21 @@
       merge_token = "press_merge_token_wallbee";
       open = { push = 40; merge = 40; };
     };
+    # `msa2-nixcache-pull` (read_repository) on architecture/probepi, the forge: the pair msa2's cache
+    # builder reads this repo with to build probepi's systems (../nixcache.nix declares it).
+    # `update-press` (project access token 48) there — minted 2026-11-27, when probepi joined the
+    # press ([[probepi-in-the-press]]); `main` as the forge had it that day, read over the API.
+    probepi = {
+      url = "https://forge.manamesh.org/architecture/probepi.git";
+      token = "nixcache_token_probepi";
+      merge_token = "press_merge_token_probepi";
+      open = { push = 40; merge = 40; };
+    };
   };
 
-  # The boxes, in the press's order (ADR-0102, decision 5): nas, kopia, msa2, then nixci, wallbee,
-  # and the forge's box last. Part 1 builds them in this order and part 3 reboots them in it.
+  # The boxes, in the press's order (ADR-0102, decision 5): nas, kopia, msa2, then nixci, probepi,
+  # wallbee, and the forge's box last — probepi in ADR-0101's place for the routers, after nixci and
+  # before the watch-tower (Daniel, 2026-11-27, D2 of [[pi-consolidation]] #28). Part 1 builds them in this order and part 3 reboots them in it.
   # Part 2 asks each what it staged, through the press's lane: the command for a box is made
   # where this file is read (../press.nix, `laneOf`), from the address msa2 pins that box's
   # host key for — so a box that joins needs that pin, and none is typed here.
@@ -209,6 +222,11 @@
   # first (Daniel, 2026-11-18: its `main` moves most, and a merge its GitLab refuses there is
   # refused while nothing is merged anywhere).
   # `attr` defaults to nixosConfigurations.<name>.config.system.build.toplevel.
+  #
+  # `prebuilt`: the box builds no system of its own and takes the one msa2 builds for it whole,
+  # under msa2's key — probepi, a Pi 3 (ADR-0078; estate-lib's self-update, THE SYSTEM,
+  # READY-BUILT). Part 1 builds its aarch64 system here under emulation like any other and reads
+  # no view for it (press/prepare.py, VIEWS); part 2 holds it to that very system, as every box.
   #
   # FOR THE WALL (press/walk.py, THE BOXES; [[press-boxes-after-msa2]]): `away`, what a box's
   # reboot takes away, in the band's few words under its station while it is still ahead — the
@@ -223,6 +241,7 @@
     { name = "kopia"; repo = "manamesh"; }
     { name = "msa2"; repo = "manamesh"; }
     { name = "nixci"; repo = "nixci"; away = "ci away"; }
+    { name = "probepi"; repo = "probepi"; away = "the printers"; prebuilt = true; }
     { name = "wallbee"; repo = "wallbee"; away = "this wall, gatus"; wall = true; watch = true; }
     { name = "forgebee"; repo = "forgebee"; away = "the forge"; }
   ];

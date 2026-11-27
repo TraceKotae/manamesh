@@ -188,6 +188,26 @@ resource "netbird_policy" "srv_acc_nixci_ssh_tcp" {
   }
 }
 
+# msa2 -> probepi:22 — the press's reboot lane onto probepi, which joins the press's order after
+# nixci (ADR-0102's amendment of 2026-11-28, [[probepi-in-the-press]]). nixci's lane above verbatim:
+# host_msa2 the only source, the privilege bounded ON probepi by a forced command that answers
+# exactly `status` / `reboot` (probepi repo modules/press-lane.nix). probepi's sshd takes keys only
+# and its LAN side nothing but the mesh's port (its configuration.nix), so this lets msa2 reach that
+# one user and nothing else. Relayed like every path to VLAN 31 (ADR-0093 #5).
+resource "netbird_policy" "srv_acc_probepi_ssh_tcp" {
+  name    = "srv_acc_probepi_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "probepi-reboot-trigger-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_probepi.id]
+  }
+}
+
 # msa2 -> kestra:443 — the kestra-stats collector polls running executions and
 # the schedule for the hub's jobs card (hosts/msa2/kestra-stats.nix): read-only
 # API queries under the same basicAuth the UI uses; auth above L4 as always,

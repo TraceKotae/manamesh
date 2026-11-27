@@ -3321,3 +3321,38 @@ which he confirmed after the run: *"ok"*.
   long as the ticks that failed while msa2's GitLab was away take to come round again — 32 minutes
   that day, forgebee's 11:00 tick the last ([[press-note-from-the-stop]]). Started just after a half
   hour, #59's run turned green in 392 s.
+
+## Amendment (2026-11-28): probepi joins the press — it stages a press's landing, takes msa2's build whole, and part 3 boots its trial once, after nixci ([[pi-consolidation]] #28)
+
+The amendment of 2026-11-13 left probepi's footing in the press to a session of its own
+([[probepi-in-the-press]]). Daniel's calls (the goal's Briefing, in his words): *"D0 28 alone"*;
+*"D1 A"* — probepi on estate-lib's self-update with an option for a box that builds no system of
+its own, rather than its own updater growing a stage path; *"D2 A"* — after nixci and before
+wallbee, ADR-0101's place for the routers, the wall's word `the printers`; *"D3 B"* — the proof a
+whole press on an update that moves nothing, parts 2 and 3 started by hand on msa2; *"D4 ok - place
+blockers if needed."* — [[pi-lane-defer-bound]] and [[pi-switch-session-race]] stay open, narrowed
+to the landings a hand makes.
+
+- **Decision 5's order is nas, kopia, msa2, nixci, probepi, wallbee, forgebee.** The roster names
+  probepi's repo — architecture/probepi on the forge, read with the cache builder's pair and merged
+  with an `update-press` token of its own — and its box after nixci, marked `prebuilt`. msa2 reaches
+  its lane by `srv_acc_probepi_ssh_tcp` and pins its host key.
+- **Part 1 builds probepi's system on msa2 like every box's**, its aarch64 system under the
+  emulation the cache builder uses. A `git+file` build of a commit gives the system the cache builder
+  serves for that commit (measured on 776eb86: `78krickw…` both), so what part 1 and part 2 build is
+  what probepi takes. It has no view: it takes that system whole, msa2-signed (ADR-0078) — its entry
+  says `ready-built`, and the views' station counts the boxes that build their own.
+- **probepi stages.** Its self-update is estate-lib's, with its new `prebuilt` option: the tick takes
+  the commit's system whole from msa2's manifest — one the manifest has not served ends the tick
+  clean, a wait with no receipt — fetched with `--max-jobs 0` under msa2's key, refused when its own
+  revision is another commit's, and set with `switch-to-configuration boot` for a landing that carries
+  the stage marker (its trial written, DEFAULT left on the committed generation) or `switch` for any
+  other, which the box then boots once itself, as before. A box that sets no option runs the text it
+  always ran (measured: the same tick, stop step and unit).
+- **Part 3 boots the stage once.** probepi's lane `reboot` starts `probepi-press-reboot`, which boots
+  the system its profile names — the staged trial once, through U-Boot's one-shot flag; the committed
+  generation plainly when nothing is staged — and refuses by name when no boot reaches it. A trial
+  that falls back comes back on its committed system, and part 3 holds at probepi on `booted another
+  system` (decision 7).
+- **Unchanged:** the cache builder builds each commit of probepi's repo, summoned by its hook, and
+  writes the manifest; a hand's landing on probepi's repo switches and reboots as before.

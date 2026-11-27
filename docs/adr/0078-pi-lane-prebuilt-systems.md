@@ -556,3 +556,12 @@ it is rebuilt (ADR-0102). probepi, this lane's one box, takes no input moves mea
 path — msa2's cache builder, the manifest on msa2:8732, its self-update and its tryboot — is
 untouched. Who moves its inputs was this session's question, which ADR-0102 left here; Daniel's
 answer is ADR-0102's amendment of the same day.
+
+## Amendment (2026-11-28): probepi's self-update is estate-lib's, and a press's landing is staged ([[pi-consolidation]] #28, [[probepi-in-the-press]])
+
+probepi still never evaluates or builds: msa2's cache builder builds its system for each commit and
+the manifest on msa2:8732 names it. What takes it changed, on Daniel's call (*"D1 A"*): estate-lib's
+self-update with its `prebuilt` option, so probepi clones its repo — 82 KiB packed — where it read
+main's tip alone, and writes the stage and the receipts the press's lane reads. A landing that
+carries the press's stage marker is staged and the press's part 3 boots it (ADR-0102's amendment of
+this day); any other is switched to and booted once, as since [[pi-self-reboot-on-kernel]].
