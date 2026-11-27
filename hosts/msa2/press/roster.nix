@@ -129,7 +129,7 @@
   # keeps the hop out of every morning's update until that step takes the line out again —
   # a merge that sets it back to `null` ([[press-after-the-pis]]).
   holds = {
-    update = null;
+    update = "an update that moves nothing, for pi-consolidation #17's ladder: part 3's first real run (Daniel, 2026-11-27)";
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 
