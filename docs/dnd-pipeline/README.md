@@ -157,6 +157,36 @@ that waits in `pending/` (obsidianai down, the usage gate, a long queue — the 
 while it is watched), a pipeline that never leaves `pending`, and a publish that was refused
 (the task `publish-refusal-unseen`).
 
+## Holding a recording back
+
+Nothing in the chain asks before it publishes: a recording made in a campaign's channel is on
+that campaign's players' site within the hour, and the entity pages its notes touch are
+rewritten with it. To keep one back — a conversation the players are not to read yet — stop
+it before `land-enqueue`, the job that hands the transcript to the notes. Once that job has
+run, the notes agent has the job within a minute, and only a revert of the notes' commit on the
+content repo takes them off the site again, after they were readable.
+
+1. **Cancel the session's pipeline** in its `-recordings` repo while `transcribe` still runs or
+   waits for the lane. Nothing has left the repo then: the audio stays on its
+   `session/<date>_<id>` branch, which only Daniel and the campaign bots can read (both
+   `-recordings` repos, measured 2026-11-28). Never delete that branch — once ingest has
+   cleared the share, it is the only copy of the audio.
+2. **Mark it held**: a file `recording-jobs/given-up/<date>_<id>` on main of the campaign's
+   content repo, the marker of a session given up (above). Without it the cancelled session
+   turns the recording-lane row red within about seven minutes, pages, and stays red over the
+   next real failure. A player can read the content repo, so the file and its commit say only
+   that the recording is held, and at whose word. `recording-jobs/` is outside `vault/`, so the
+   commit publishes nothing.
+3. **A task on the board holds the release**, so the hold outlives the session that made it.
+
+To publish it later, delete the marker and start a new pipeline on the session branch (the
+manual kick in [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md)): it
+transcribes, lands and asks for notes like any session. Ingest routes by channel, so a
+recording made in another campaign's channel sits in that campaign's repo, and a pipeline
+there would write it up with that campaign's roster, on that campaign's site: such a recording
+goes in again through the manual door under its own campaign's name (`app/craig/README.md`),
+and its first branch and marker go once the new branch is verified.
+
 ## Operating notes
 
 - End-to-end latency is no longer the portal's hourly scan: the exporter pokes ingest and
