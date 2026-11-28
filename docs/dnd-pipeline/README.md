@@ -183,7 +183,10 @@ the day it is folded in (Daniel, 2026-11-28):
 4. **A task on the board holds the release**, so the hold outlives the session that made it.
 
 To fold it in, revert the revert — or, once the vault has moved under it, merge from the notes
-commit by hand; it publishes like any session. The analysis stays on the DM site throughout.
+commit by hand; it publishes like any session. The DM's analysis lands in `avernus-dm-vault` in a
+commit of the same shape, its job-file moved in it too: when the DM is not to read it yet either,
+its `vault/` part is reverted the same way once it has landed, and folded in with the notes
+(Daniel, 2026-11-28).
 Ingest routes by channel, so a recording made in another campaign's channel sits in that
 campaign's repo and would be written up with that campaign's roster, on its site: such a
 recording goes in again through the manual door under its own campaign's name
