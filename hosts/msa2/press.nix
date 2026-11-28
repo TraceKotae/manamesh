@@ -1192,7 +1192,7 @@ in
     # a stop the run left going, then for the snapshot jobs, then for the boxes it sent a reboot,
     # then for the starts.
     systemd.services.manamesh-press-live = {
-      description = "The press's part 3: stop msa2's services through the estate's one stop, take the snapshots, reboot nas, kopia and msa2 through their safe stop, carry on after msa2's boot, wait for the estate to turn green, reboot nixci, wallbee and forgebee and open main; its stop step starts the services again (ADR-0102)";
+      description = "The press's part 3: stop msa2's services through the estate's one stop, take the snapshots, reboot nas, kopia and msa2 through their safe stop, carry on after msa2's boot, wait for the estate to turn green, reboot nixci, probepi, wallbee and forgebee and open main; its stop step starts the services again (ADR-0102)";
       # A landing that changes this unit must not end a run under way (part 1's rule).
       restartIfChanged = false;
       serviceConfig = {

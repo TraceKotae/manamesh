@@ -2212,6 +2212,12 @@ is handed the same roster and reads none.
 
 ## What it cannot see
 
+- **Whether probepi's trial committed.** Part 3 counts probepi back once it has booted the staged
+  system, which on that box is a trial: it becomes the committed generation only when its health
+  passes, and a trial whose health fails reverts by itself ten minutes after its boot — after part 3
+  has moved on, perhaps to `live`. On 2026-11-28 the commit came 47 s before part 3's read. Until part 3
+  reads the commit ([[press-reads-trial-commit]]), the hub's facts say it (`pis.probepi.commit_pending`,
+  `committed_system`), and so does `hosts_probepi` when a revert follows.
 - **A hold that was forgotten.** A hand's hold has no alarm of its own: it is in every
   run's record, and a held update is one that moves nothing morning after morning, which
   the wall's chip turns yellow for after seven days without an update, as it does for any
@@ -4755,6 +4761,33 @@ Run `20261126T192810Z`, 19:28:10Z – 20:10:52Z, `held` at forgebee:
   the stop step keeping msa2's services dark while a box's unit still works — each the suite's
   (`test_live.py`); nixci waiting out a self-update tick, whose line is its own; the hold's page
   on a phone, which the reporter sends as for any hold.
+
+## Proven on msa2 (2026-11-28): probepi in the press
+
+[[pi-consolidation]] #28, on Daniel's D3 B: an update that moves nothing, the `update` hold on and
+`through` at `stage`, through the three parts started by hand on msa2, with probepi the seventh box
+([[probepi-in-the-press]]; ADR-0102's amendment of that day). Every number was read on the boxes, in
+the runs' records and on the hub.
+
+- **The lane's `reboot`, nothing staged** (00:10:46Z): `probepi-press-reboot` said *the profile is the
+  committed generation … a plain reboot boots it*; probepi was back 34 s later on the same system,
+  booted plainly, a new boot id.
+- **Part 1**, `20261128T001300Z`: prepared in 117 s, no moves, both holds read; seven systems, probepi's
+  aarch64 one in 51 s under emulation — `6r4m3f5r…`, its view `ready-built`; the views' station `5 of 5`.
+- **Part 2**, `20261128T001524Z`: `main` closed at the merge, every box staged at 00:29:34Z, 14 min 10 s
+  in all. probepi at its 00:22 tick: *msa2 serves d545a05 as 6r4m3f5r…*, staged in 14 s — its profile
+  set, `trial.conf` naming that system, the box still on what it booted. No tick waited on the
+  manifest: the builder had served the commit before probepi asked (the wait is fired in estate-lib's
+  check).
+- **Part 3**, `20261128T040229Z`, started at 04:02Z — after the nightly backups and inside Gatus's
+  mute, so that the forge's dark window paged no one at night — `live` at 04:25:26Z, 22 min 57 s: nas
+  61 s, kopia 76 s, msa2 75 s, then nixci 40 s, probepi 87 s, wallbee 41 s, forgebee 107 s, each on the
+  system it was to boot. probepi's unit at 04:18:16Z: *trial.conf names the profile's system … its one
+  boot*; health at 04:18:49Z, the commit at 04:18:54Z, part 3's read at 04:19:41Z.
+- **After it**, the forge's GitLab took minutes to answer after forgebee's boot, `services_forge` and
+  `hosts_nixci` red meanwhile, muted; and msa2's deploy loop, which takes no timed pull between 02:30
+  and 06:00, still named the stage as owing a reboot until its first pull after 06:00 — estate-sync's
+  warning, no row red.
 
 ## Proven on msa2 (2026-11-27): part 3's first real run, from the wall
 

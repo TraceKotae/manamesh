@@ -75,10 +75,10 @@
   # moved during the wait (ADR-0102, decision 10's third step; [[press-after-the-pis]]): the
   # press ran whole from the wall on 2026-11-27, on an update that moves nothing, and the line
   # keeps a tap from staging a morning's update with moves before then (Daniel, D3 of
-  # [[pi-consolidation]] #17). It says `stage` for probepi's first ladder, beside the `update`
-  # hold below, so that part 2 walks whole on an update that moves nothing (Daniel, D3 of
-  # [[pi-consolidation]] #28: "B"), and `gates` again once that run is read back.
-  through = "stage";
+  # [[pi-consolidation]] #17). It said `stage` for probepi's first ladder, beside the `update`
+  # hold below, so that part 2 walked whole on an update that moved nothing (Daniel, D3 of
+  # [[pi-consolidation]] #28: "B"), and `gates` again once that run was read back.
+  through = "gates";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
@@ -135,7 +135,7 @@
   # keeps the hop out of every morning's update until that step takes the line out again —
   # a merge that sets it back to `null` ([[press-after-the-pis]]).
   holds = {
-    update = "probepi's first ladder through the press takes an update that moves nothing (pi-consolidation #28)";
+    update = null;
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 

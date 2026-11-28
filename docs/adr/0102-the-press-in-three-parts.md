@@ -3356,3 +3356,10 @@ to the landings a hand makes.
   system` (decision 7).
 - **Unchanged:** the cache builder builds each commit of probepi's repo, summoned by its hook, and
   writes the manifest; a hand's landing on probepi's repo switches and reboots as before.
+- **Proven the night of 2026-11-28** (D3 B; the press's README, «Proven on msa2 (2026-11-28): probepi
+  in the press»): an update that moves nothing through the three parts started by hand — part 1 built
+  the seven systems in 117 s, probepi's in 51 s under emulation; part 2 staged them in 14 min 10 s,
+  probepi at its next tick; part 3, started inside Gatus's night mute after the backups, took them live
+  in 22 min 57 s, probepi through its trial in 87 s, committed before part 3 read it back. Before the
+  run, the lane's `reboot` with nothing staged booted probepi's committed system plainly. Part 3 reads
+  probepi back on its trial's boot, not on its commit — [[press-reads-trial-commit]].
