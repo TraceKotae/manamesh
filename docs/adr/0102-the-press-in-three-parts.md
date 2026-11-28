@@ -3397,3 +3397,9 @@ hand"* — the proof on msa2 is a run of part 1 he starts.
   assertion.
 - **Nothing an update moves changes.** GitLab's forge half still holds the whole hop by name, which
   [[press-reads-forge-pin]] (#60) now changes in the rules' own file.
+- **Proven on msa2 the same morning** (the press's README, «Proven on msa2 (2026-11-28): the rules in
+  a file of their own»): msa2's switch restarted `update-control` alone and started no unit of the
+  press, nas and kopia untouched; a run of part 1 Daniel started from the wall ended `prepared` with
+  the morning's 31 pin subjects, each decided as the old file had decided it — 19 moved, 2 held, 10
+  current.
+

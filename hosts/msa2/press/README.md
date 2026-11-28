@@ -4843,3 +4843,22 @@ at the wall. Every number below was read in the runs' records, on the boxes and 
   timeframe"*) — its last frame in wallbee's beat
   and `unreachable · expected` on his stations; the feed carried the beat, wallbee's station on
   from 11:34:47Z and its send at 11:35:15Z.
+
+## Proven on msa2 (2026-11-28): the rules in a file of their own
+
+After the landing that gave the rules their own file, [`rules.py`](rules.py), and deleted the old
+press's file and module (!1934, `5fb0f385`; msa2 applied by 09:43:42Z, [[press-rules-own-file]]):
+
+- **The switch did what the evaluation beforehand said it would.** By msa2's journal it stopped and
+  started `update-control`, reloaded `dbus-broker` and restarted the user units' activation, and
+  started no unit of the press; no unit failed. nas's and kopia's systems did not change.
+- **msa2 runs the package built and tested beside the change**: `press-pins` is
+  `6pfhgmg2…-press-prepare`'s, handing the walk `lib/press/rules.py`, and no `update-press.py` is in
+  it. The two older merge tokens and the lane's key are in `/run/secrets` as before, kopia's and
+  nixci's host keys pinned.
+- **A run of part 1, started from the wall by Daniel at 09:45:25Z** (`20261128T094525Z`), ended
+  `prepared` at 09:55:59Z — 24 moves and 2 held, as the morning's run under the old file
+  (`20261128T064500Z`) — and its 31 pin subjects are the morning's, each with the same outcome, from,
+  to and reason: 19 moved, 2 held, 10 current. It remembered the morning's update, so all 14 images'
+  hashes were known and nothing was downloaded.
+
