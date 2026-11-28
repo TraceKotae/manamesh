@@ -300,7 +300,8 @@ router's room unread, every router-rule change resets connections through it, an
 addresses on 35 and 30 would stay; 35 as it was — worse for the guests than 31. **What the bridge reaches
 from 23:** the router's `.23.1` for DHCP, DNS, ping and its SNMP agent, the router's login page over its
 IPv6 link-local (#4's gap, and its SSH while device SSH is on), and the switch's `.23.2` on ping and SNMP;
-nothing else, and nothing reaches it. **The stranger check does not watch 23** (Daniel's *"6. a"*): a
+nothing else, and nothing reaches it. **The stranger check does not watch 23** (Daniel's *"6. a"*, and *"no 23 should not be watched by
+the stranger check. (because its wired only)"*): a
 device plugged into port 4 in the bridge's place was paged as a stranger on 31 (#6) and now lands on 23,
 where nothing local answers, unpaged — the signal #6 gave for that port is gone, said plainly. 31 is
 SmartWiFi's Wi-Fi alone, its devices each on a key bound to their MAC (#5). 23 has no lookout of
@@ -311,4 +312,5 @@ on udp/51820 before the group edit and none after, its own direct paths unchange
 open on 22, 80 and 443 before its rule and filtered after. Both port moves and the three switch writes
 went through the controller's web API on the temporary account, each read back. Then the bridge on port 4:
 DHCP's `192.168.23.4`, Philips' lookup naming that address once it checked in, and the app switching the
-lights (Daniel). The network's state: `control/lan/README.md`. Task: [[hue-internet-only]].)*
+lights (Daniel). The route's removal landed as manamesh !1940 (ADR-0093 #11). The network's state:
+`control/lan/README.md`. Task: [[hue-internet-only]].)*

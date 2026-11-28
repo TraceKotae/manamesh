@@ -399,4 +399,8 @@ destroy, nothing else. The phones reach the bridge through Philips' cloud alone,
 and Daniel's DHCP reservation at `.31.2` goes once the route has. probepi needs no change: NetBird drops
 the accept it wrote into `netbird-rt-fwd`, and probepi routes the printers alone again, as its README and
 runbook say; two comments in its repo that named 31's switch port and `.2` as the bridge's go with
-[[probepi-loose-ends]]. Task: [[hue-internet-only]].)*
+[[probepi-loose-ends]]. **Landed 2026-11-28** as manamesh !1940 (`9962b333`): forgebee's reconcile
+destroyed the six and wrote nothing else (11:07Z), and the full dumps before and after differ by those
+six alone, both phones' group lists short of `acc_hue` and nothing more, every other object the same but
+its live last-seen; probepi holds no rule for `.31.2`, its printers' accepts unchanged; the reservation
+went through the temporary account (11:07:39Z). Task: [[hue-internet-only]].)*

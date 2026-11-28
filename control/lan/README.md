@@ -494,9 +494,9 @@ edit with the override left on had answered `-1001` on 2026-10-15 and was made i
   network after it has left — and pages Daniel on ntfy when a device
   [`members.nix`](members.nix) does not name is on 36 or 31, or a member of one is seen on the
   other; never a Gatus row (ADR-0004 #6). A visit between two checks is still paged; what it
-  cannot see is the runbook's "The stranger check". 23, the Hue bridge's alone, is not watched:
-  a device plugged into port 4 in the bridge's place lands where nothing local answers, and is
-  not paged (ADR-0004 #11).
+  cannot see is the runbook's "The stranger check". 23, the Hue bridge's alone, is not watched,
+  since it is wired only (Daniel, 2026-11-28): a device plugged into port 4 in the bridge's place
+  lands where nothing local answers, and is not paged (ADR-0004 #11).
 - msa2's doors watch (`lan-gear-doors`, hourly) holds every lookout's look at the gear's own
   doors — a box on each of 25, 27, 28, 31 and 36 looks every 30 min; 26 has had no lookout since
   watchpi, whose wire it was, gave Gatus to wallbee ([[watchtower-on-beelink]]), and 23 holds the
