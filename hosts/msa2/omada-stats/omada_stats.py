@@ -1016,9 +1016,10 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
 
 # ---------------------------------------------------------------- strangers (LAN #15)
 #
-# `--strangers`: is anything on HouseWiFi (36) or the smart-home network 31 (SmartWiFi
-# and switch port 4) that does not belong there? Who belongs is control/lan/members.nix, which
-# the unit renders to JSON. A check is two GETs, both read at Viewer on 6.2.14.11 (2026-10-18):
+# `--strangers`: is anything on HouseWiFi (36) or the smart-home network 31 (SmartWiFi,
+# its Wi-Fi alone since 2026-11-28) that does not belong there? Who belongs is
+# control/lan/members.nix, which the unit renders to JSON. A check is two GETs, both read at
+# Viewer on 6.2.14.11 (2026-10-18):
 # `clients`, who is connected now — SSID, network, switch port, address, uptime — and
 # `insight/clients`, the controller's KNOWN clients: one row per MAC that outlives the visit,
 # with the network it was last on (`vid`), `wireless`, and `lastSeen` — its join time while it

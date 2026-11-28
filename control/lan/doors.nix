@@ -31,8 +31,9 @@
 
   # Where the switch has an address of its own (.2), left from its configuration before the
   # controller (control/lan/README.md, "Rules", 7). Its doors are looked at there and nowhere else:
-  # on 31 and 36 the .2 is somebody else's (the Hue's, buildpi's until it retired). The switch has a .2 on 26 as
-  # well, and no box looks from there any more (above), so that leg's doors are not looked at.
+  # on 31 and 36 the switch has no leg (the .2 there was the Hue's and buildpi's). It has a .2 on 23,
+  # 26, 30 and 35 as well, where no box looks — 23 holds the Hue bridge alone (ADR-0004 #11) — so those
+  # legs' doors are not looked at.
   switchLegs = [ "25" "27" "28" ];
 
   # The doors that answer on purpose or by an accepted gap, each with why. "*" holds wherever a

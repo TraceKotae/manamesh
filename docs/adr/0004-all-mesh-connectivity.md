@@ -277,3 +277,38 @@ back; the same test without the 2.4 GHz profile left the box on no network for 4
 limit read from the running connection after one reconnect each, the forge dark for one probe during
 forgebee's. The module: estate-lib's README; the radios: `control/lan/README.md`. Task:
 [[wifi-5ghz-fallback]].)*
+
+*(Amended 2026-11-28 #11 — **the Hue bridge alone on network 23, which reaches nothing local; 23 leaves
+the direct lane.** Session #27 of [[lan-topology-rework]]. Daniel, 2026-11-21: *"the hue should now have
+just the minimum reach it needs locally - which should be none. Everything is controlled to the internet
+and an infected/rogue bridge cannot go into the local net."* The bridge takes its firmware online and its
+app answers through Philips' cloud, so it keeps the internet; it was to move alone onto 35 (*"T2 yes sounds
+good."*). Read before it moved, from a laptop on its switch port: on 35, nothing of the estate answered,
+but every guest on 30 received what the laptop sent — pings, TCP and UDP, read on a guest — while the
+access point dropped the guests' replies, and the router's 30 and 1x addresses and the switch's own
+`.30.2` answered: no switch or router rule names 35 and 30 against each other, and the access point's
+guest isolation filters only what a guest sends. On 31 the bridge had reached no guest at all. Of the
+agent's three options — 23 taken off the direct lane, 35 with a router rule pair against 30, 35 as it was
+— Daniel took the first (*"1. as recommended"*). 23 sits in every switch pair: denied to and from 22,
+24–28, 30 and 35 by name, 31 and 36 by their `Not N` groups, the management LAN by `Mgmt closed` and the
+1x family on the switch and the router; its one opening was the direct lane's udp/51820 group, which it
+left — an edit that freed entries on the full switch. Sweeping 23 found the switch holding an address of
+its own there too, `.23.2`, its login page and SSH open; the agent's fix, one more switch rule denying TCP
+from 23 to that address alone (*"1. ok lets try it"*), went in as `Switch leg 23 closed`; the switch's
+leftover addresses themselves are [[switch-own-legs]]. Not taken: 35 with a router rule pair — the
+router's room unread, every router-rule change resets connections through it, and the switch's own
+addresses on 35 and 30 would stay; 35 as it was — worse for the guests than 31. **What the bridge reaches
+from 23:** the router's `.23.1` for DHCP, DNS, ping and its SNMP agent, the router's login page over its
+IPv6 link-local (#4's gap, and its SSH while device SSH is on), and the switch's `.23.2` on ping and SNMP;
+nothing else, and nothing reaches it. **The stranger check does not watch 23** (Daniel's *"6. a"*): a
+device plugged into port 4 in the bridge's place was paged as a stranger on 31 (#6) and now lands on 23,
+where nothing local answers, unpaged — the signal #6 gave for that port is gone, said plainly. 31 is
+SmartWiFi's Wi-Fi alone, its devices each on a key bound to their MAC (#5). 23 has no lookout of
+#7's, the bridge running none. Verified 2026-11-28 from nixsurfer on port 4: the gear's doors from 35 and
+from 23 as #4 and #7 record them for every network; on 35 a guest on 30 (NixMain on GuestWiFi) captured
+every packet sent and its replies never arrived, on 23 it captured none; msa2 captured 37 packets from 23
+on udp/51820 before the group edit and none after, its own direct paths unchanged; the switch's `.23.2`
+open on 22, 80 and 443 before its rule and filtered after. Both port moves and the three switch writes
+went through the controller's web API on the temporary account, each read back. Then the bridge on port 4:
+DHCP's `192.168.23.4`, Philips' lookup naming that address once it checked in, and the app switching the
+lights (Daniel). The network's state: `control/lan/README.md`. Task: [[hue-internet-only]].)*

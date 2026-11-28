@@ -1445,24 +1445,3 @@ resource "netbird_group" "acc_plugs" {
   ])
   lifecycle { create_before_destroy = true }
 }
-
-# ---- the Hue ([[lan-hue-phones]]): routed from Daniel's and Robin's phones through probepi (networks.tf) ----
-
-# res_hue -> the Hue bridge's host resource in the `hue` network: the res_* class above, holding the bridge
-# alone and no peer — created once and never edited (networks.tf).
-resource "netbird_group" "res_hue" {
-  name = "res_hue"
-  lifecycle { create_before_destroy = true }
-}
-
-# acc_hue -> the Hue bridge's resource: the phones whose Hue app talks to the bridge itself. Daniel,
-# 2026-11-06: *"2. Both pixels only (mine and robins)"* — no desk. A member receives the bridge's route, on
-# the policy's port. Declarative membership via the data sources declared above for acc_nextcloud.
-resource "netbird_group" "acc_hue" {
-  name = "acc_hue"
-  peers = sort([
-    data.netbird_peer.daniel_pixel6.id, # Daniel's Pixel 6
-    data.netbird_peer.robin_pixel6.id,   # Robin's Pixel 6 (peer "oriole")
-  ])
-  lifecycle { create_before_destroy = true }
-}

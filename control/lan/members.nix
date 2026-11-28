@@ -1,5 +1,6 @@
 # control/lan/members.nix — who belongs on the two networks msa2's stranger check watches:
-# HouseWiFi (36) and the smart-home network 31 (SmartWiFi and switch port 4).
+# HouseWiFi (36) and the smart-home network 31 (SmartWiFi, its Wi-Fi alone since switch
+# port 4 moved the Hue bridge onto 23, which this check does not watch — ADR-0004 #11).
 #
 # Anything else the controller lists on 36 or 31, or a device here seen on the other of the two,
 # is paged to Daniel on ntfy (`lan-stranger` in hosts/msa2/omada-stats.nix; ADR-0004 #6). A device
@@ -19,6 +20,5 @@
     "00-00-5E-00-53-0B" = "bambu-h2d";
     "00-00-5E-00-53-0D" = "hp-officejet";
     "00-00-5E-00-53-12" = "probepi"; # its Wi-Fi; the wire (00-00-5E-00-53-11) is no member
-    "00-00-5E-00-53-16" = "hue-bridge"; # wired, switch port 4
   };
 }

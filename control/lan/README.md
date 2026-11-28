@@ -37,14 +37,16 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | no device since watchpi retired (2026-11-13; its wire `.3` from 2026-10-16) — kept, unused (Daniel, 2026-11-07: *"the 26 just becomes unused then"*) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | nixci `.4` since 2026-10-15; the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)); forgebee `.8` and wallbee `.9` since 2026-11-09 (DHCP). buildpi `.2`, forgepi `.3`, watchpi's standby Wi-Fi `.5`, wallpi `.7` and route36pi, which never joined, held keys here until their boxes retired: the five left the controller's `HouseWiFi` PPSK profile in one save, by Daniel on its page, on 2026-11-13 ([[pi-consolidation]] #8) | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15; `.2` reserved since 2026-11-21 — [The Hue](#the-hue)); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
-| 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router, whose own Wi-Fi, BenchWiFi, is the bench network: a rescue card or installer stick joins it, and a station on it reaches them (`box-offboarding.md` §8; its cable was wallpi's fallback until 2026-10-24) | internet only (a guest network) |
-| 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
+| 31 | SmartWiFi | Wi-Fi | the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093). The Hue bridge was here on switch port 4 from 2026-10-15 until 2026-11-28 | internet only — no other network, never the management LAN |
+| 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router, whose own Wi-Fi, BenchWiFi, is the bench network: a rescue card or installer stick joins it, and a station on it reaches them (`box-offboarding.md` §8; its cable was wallpi's fallback until 2026-10-24) | internet only (a guest network) — but not shut to 35 (below) |
+| 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet, and 30 one way: no rule names 35 and 30 against each other, so a device on a cable in 35 reaches every guest on 30, whose replies the access point drops — measured 2026-11-28 ([[hue-internet-only]]); not for a device that must reach nothing local |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
-| 23, 24 | spare | none | nothing | as 25 |
+| 23 | the Hue | switch port 4 | the Hue bridge alone, since 2026-11-28 (DHCP, `.4`) — [The Hue](#the-hue) | internet only — off the direct lane since 2026-11-28, no other network, never the management LAN |
+| 24 | spare | none | nothing | as 25 |
 
 The estate networks — 22, 25–28 and 36 — reach each other on **udp/51820 only**, so any two
-estate boxes can pair directly; every other pair of networks is denied in both directions.
+estate boxes can pair directly; every other pair of networks is denied in both directions but
+30 and 35, which no rule names against each other (2026-11-28).
 No network but 22 reaches the management LAN (since 2026-10-16, ADR-0004 #3). On every other
 network the router's own address there answers DHCP, DNS, ping and the way out, and since
 2026-10-17 nothing over TCP — no SSH, no login page, no DNS over TCP (ADR-0004 #4); 22 and
@@ -54,7 +56,7 @@ report on every network a box looks from, and the `wallpi` passphrase is all tha
 what it tells (2026-10-23, ADR-0004 #7).
 **Over IPv6 the router still answers:** IPv6 is off for every network, yet the router
 keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its login page answers
-there to any device on 25–28, 31 and 36 — no rule this controller offers matches IPv6
+there to any device on 23, 25–28, 31, 35 and 36 — no rule this controller offers matches IPv6
 ([[lan-router-ipv6-doors]]); the guest network's isolation filters it there too (2026-10-17).
 Device SSH is on: Daniel switched it back on on 2026-10-17 for [[probepi]]'s controller
 writes, and it stays on until [[lan-topology-rework]] and [[probepi]] are done (*"keep it on
@@ -63,7 +65,8 @@ well (from msa2 on 28, 2026-10-18). Off, the router, the controller, the switch 
 point refuse 22 even from the management LAN, and the router's link-local refuses it on every
 network read (25, 27, 28 and 36; 2026-10-17).
 
-A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
+A network's DHCP also names its DNS servers: 26 and 23 hand out the router (`192.168.26.1`,
+`192.168.23.1` — the Hue bridge, handed it, reached its cloud from 23 on 2026-11-28), 36
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
 (both read on watchpi, 2026-10-16). Since 2026-10-17 26's lookups reach the router over UDP
 alone. From 36 the router's own addresses on other networks are filtered, its DNS included,
@@ -95,7 +98,8 @@ The router and the switch each hold a list, first match wins.
   SNMP, which no rule closes. IPv4 only, like every rule this controller offers.
 - **Switch** (bound to all eight ports, so Wi-Fi traffic meets it on port 3):
   1. permit udp, source and destination in the IP-and-port group
-     `Tailscale Port for Switch VLANs` — 22–28 and 36, port 51820 — the direct lane;
+     `Tailscale Port for Switch VLANs` — 22, 24–28 and 36, port 51820 — the direct lane; 23 left
+     it on 2026-11-28, when it became the Hue's network;
   2. deny between the IP groups `Gateway VLANs` (1x) and `SwitchVLANs` (21–28);
   3. for 22–28, a pair `N` / `N_reverse` denying it to and from the other networks by name;
   4. for 31 and 36, a pair `N` / `N inbound` denying it to and from the IP group `Not N` —
@@ -109,17 +113,24 @@ The router and the switch each hold a list, first match wins.
   7. `Switch legs closed`: deny tcp from 25–28, 30 and 35 to the IP group `Switch legs`. The
      switch has an address of its own, `.2`, on each of those networks, left from its
      configuration before the controller and not shown in it, and it served its login page and
-     SSH there; its address on the management LAN is `.0.3`.
+     SSH there; its address on the management LAN is `.0.3`;
+  8. `Switch leg 23 closed` (since 2026-11-28): deny tcp from 23 to the IP group `Switch leg 23`,
+     `192.168.23.2/32` — the switch's own address on 23, found when the Hue's network was swept
+     from a cable there: its login page and SSH answered until this rule. Its ping and its SNMP
+     agent still answer there, as on `.35.2`; whether it holds a `.2` on 24 as well is unread
+     ([[switch-own-legs]]).
 
 The controller's limits shape these: a rule names at most 10 destination networks, an IP group
-holds at most 15 subnets, the IP-and-port group at most 8 — the direct lane's is full, so the
-next network on it means merging entries (22–28 is `192.168.22.0/23`, `192.168.24.0/22` and
-`192.168.28.0/24`). `_reverse` names belong to rules the controller pairs itself. A new
+holds at most 15 subnets, the IP-and-port group at most 8 — the direct lane's holds seven since 23
+left it, so one more network fits before entries must merge (22 and 24–28 are `192.168.22.0/24`,
+`192.168.24.0/22` and `192.168.28.0/24`). `_reverse` names belong to rules the controller pairs itself. A new
 network gets its own `Not N` pair. **The switch is full** (2026-10-16): a rule that matches
 ports past its budget is refused (`-33620`, *port count exceeds the ACL limit* — one network
 with three ports went in, two did not, nor four networks, nor `Not 22`), and so is one that adds
 more entries than are left (`-33611`) — a group of N subnets against M addresses costs N×M. The
-next rule means freeing room first, for instance by merging the per-network pairs of 3. The
+next rule means freeing room first, for instance by merging the per-network pairs of 3. Rule 8
+went in on 2026-11-28 — one network against one address — after 23 had left the direct lane's
+group, which freed entries; whether it would have fitted without that is unread. The
 switch filters what is addressed to itself as well (its legs, 2026-10-16), and it keeps no
 state, so a deny toward a network drops the replies to it too: NixMain on TempM pairs relayed
 with the estate's boxes since the close.
@@ -141,7 +152,7 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 | 1 | All | trunk to the router |
 | 2 | 22 | admin seat |
 | 3 | All | trunk to the access point — the link negotiates 100 Mbit/s (the port is on auto; ports 1, 2, 5, 7 and 8 negotiate 1000), and traffic between Wi-Fi and the wired boxes ran at ~85 Mbit/s both ways (NixMain ↔ msa2, 2026-10-16). A power cycle of the access point brought the link back at 100 again, on both sides (2026-10-16), and it stays so for now (Daniel: *"Its still 6 times as fast as relayed."*) |
-| 4 | 31 | Hue (since 2026-10-15) — the port's own VLAN override set to 31 |
+| 4 | 23 | the Hue bridge alone (on 23 since 2026-11-28; on 31 from 2026-10-15 through a VLAN override) — the port follows its profile, no override, and with it spanning tree is off, as on ports 5, 7 and 8 |
 | 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
 | 6 | 26 | empty since watchpi retired (2026-11-13; its wire from 2026-10-16) |
 
@@ -336,20 +347,28 @@ directory on either (2026-10-18).
 ## The Hue
 
 The Hue bridge, a Hue Bridge v2 (`00-00-5E-00-53-16`, bridge ID `ecb5fafffea931bf`), is wired to switch
-port 4 on 31 and holds `.2` by a DHCP reservation Daniel made on 2026-11-21. Daniel's and Robin's phones
-reach it through probepi on tcp/443 alone — the `hue` network in `netbird/networks.tf` and its policy
-`acc_hue_tcp` (ADR-0093's amendment #10) — and nothing else reaches it from outside 31. From 31 it
-answers HTTPS on 443 and plain HTTP on 80 (2026-11-06, and again 2026-11-21); through probepi 80 stays
-shut, since the bridge's API v1 carries the app's key in the URL there, and so does Hue Sync's udp/2100.
-Its certificate names the bridge's ID (`CN=ecb5fafffea931bf`, under `O=Philips Hue, CN=root-bridge`),
-never its address. Philips' cloud is the app's other way, and the one it takes while the route is down: the app
-switched the lights with NetBird off, and on mobile data with Wi-Fi and Bluetooth off (Daniel,
-2026-11-21). The bridge takes its firmware over the internet alone, a release every few weeks —
-`swversion` 1978545030 on 2026-11-06, 1978688000 (Philips' release of 2026-11-12) on 2026-11-21 — and
-Philips' release notes name no way to update it offline, nor a setting that turns its cloud off. Daniel's
-target since 2026-11-21 is the bridge on the internet and nothing local: [[hue-internet-only]] moves it
-alone onto 35 and removes the route. Hue's own lookup, `https://discovery.meethue.com/`, names the
-bridge's address to an asker from the house's public address — `192.168.31.2` (2026-11-06).
+port 4 and sits **alone on network 23** since 2026-11-28, on an address DHCP deals (`.4` at the move; no
+reservation). Daniel wants it to reach the internet and nothing local, so that a rogue bridge cannot go
+into the house (*"the hue should now have just the minimum reach it needs locally - which should be
+none"*, 2026-11-21). From 23 it reaches the router's `.23.1` — DHCP, DNS, ping and its SNMP agent — the
+router's login page over its IPv6 link-local — the router's doors every network has (doors.nix) — and
+the switch's own `.23.2` on ping and SNMP, as its `.35.2` answers (Rules, 8). No estate box, plug, printer, guest or the management LAN
+answers there, nor the router's and the switch's addresses on any other network, and nothing reaches the
+bridge — read from a laptop on port 4 before the bridge went in, and from a guest on 30 and from msa2
+watching for what crossed (2026-11-28, [[hue-internet-only]]). It was to go onto 35, Daniel's first pick;
+from a cable there every guest on 30 received what was sent, so it went onto 23 instead, taken off the
+direct lane (Daniel: *"1. as recommended"*).
+
+**The app reaches it through Philips' cloud alone**, from home or away: no network, the phones' included,
+has a way to the bridge itself. The route through probepi that Daniel's and Robin's phones had from
+2026-11-21 went with the move (ADR-0093 #11). Hue's own lookup, `https://discovery.meethue.com/`, names the
+bridge's address to an asker from the house's public address — `192.168.23.4` once it had checked in from
+23. After an hour off the network it checked in only after a power cycle: ten minutes on 23 with traffic
+and no check-in, then back within minutes of the cycle (2026-11-28). The bridge takes its firmware over
+the internet alone, a release every few weeks — `swversion` 1978545030 on 2026-11-06, 1978688000
+(Philips' release of 2026-11-12) on 2026-11-21 — and Philips' release notes name no way to update it
+offline, nor a setting that turns its cloud off. What the app does only on the bridge's own network, such
+as pairing new lights, has no way in now; whether pairing needs it is unread (Philips' pages do not say).
 
 ## Changing it
 
@@ -460,7 +479,10 @@ The router and the switch each have a port 4: name the device with the port. A s
 network is its profile unless the port's own VLAN override is on, and the network must be
 allowed on the port before either takes; the controller flags a mismatch as a network
 conflict on the port. A box whose wire lands on the wrong network keeps its old address and
-loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-10-15.
+loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-10-15. Through the
+controller's web API a port takes a new profile in the body its own editor sends with the VLAN
+override switched off: port 4 to 35 and then to 23 on 2026-11-28, each read back, where the same
+edit with the override left on had answered `-1001` on 2026-10-15 and was made in the UI.
 
 ## What reads it
 
@@ -472,10 +494,13 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
   network after it has left — and pages Daniel on ntfy when a device
   [`members.nix`](members.nix) does not name is on 36 or 31, or a member of one is seen on the
   other; never a Gatus row (ADR-0004 #6). A visit between two checks is still paged; what it
-  cannot see is the runbook's "The stranger check".
+  cannot see is the runbook's "The stranger check". 23, the Hue bridge's alone, is not watched:
+  a device plugged into port 4 in the bridge's place lands where nothing local answers, and is
+  not paged (ADR-0004 #11).
 - msa2's doors watch (`lan-gear-doors`, hourly) holds every lookout's look at the gear's own
   doors — a box on each of 25, 27, 28, 31 and 36 looks every 30 min; 26 has had no lookout since
-  watchpi, whose wire it was, gave Gatus to wallbee ([[watchtower-on-beelink]]) — and msa2's own look
+  watchpi, whose wire it was, gave Gatus to wallbee ([[watchtower-on-beelink]]), and 23 holds the
+  Hue bridge alone, which runs none — and msa2's own look
   at the router's WAN-side addresses to [`doors.nix`](doors.nix), and pages Daniel on ntfy where a
   door differs; never a Gatus row (ADR-0004 #7). Which doors answer on purpose, and why, is
   that file; how the watch reads and what it cannot see, the runbook's "The doors watch".

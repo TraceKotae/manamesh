@@ -216,14 +216,16 @@ either drifts. NetBird's updater reaches Windows and macOS PKG installs only; it
 every 30 minutes and restarts the client to install. Phones update from their stores, the
 estate's boxes by the press.
 
-## The routed networks ([[probepi-printing]], [[lan-power-plugs]], [[plugs-on-wallbee]], [[lan-hue-phones]])
+## The routed networks ([[probepi-printing]], [[lan-power-plugs]], [[plugs-on-wallbee]])
 
-`networks.tf` holds the estate's three NetBird *Networks*: probepi routes each printer's address
-on 31 and, in a network of its own, the Hue bridge's, and wallbee each power plug's on 36 (a
-*resource*) — buildpi until 2026-11-12 — and a policy whose destination is that resource's `res_*`
-group opens its ports (ADR-0013's and ADR-0093's amendments of 2026-10-17, ADR-0093 #10; ADR-0004
-#8 and #9). A seat receives a resource's route only through such a policy, and
-each network has one router: a dark router takes its network's pages with it.
+`networks.tf` holds the estate's two NetBird *Networks*: probepi routes each printer's address
+on 31, and wallbee each power plug's on 36 (a *resource*) — buildpi until 2026-11-12 — and a
+policy whose destination is that resource's `res_*` group opens its ports (ADR-0013's and
+ADR-0093's amendments of 2026-10-17; ADR-0004 #8 and #9). A seat receives a resource's route only
+through such a policy, and each network has one router: a dark router takes its network's pages
+with it. A third, `hue`, routed the Hue bridge on 31 through probepi from 2026-11-21 until the
+bridge moved alone onto network 23, which reaches nothing local (ADR-0093 #10 and #11,
+[[hue-internet-only]]).
 
 - **A `res_*` group is never edited in place.** NetBird puts a resource into its group when
   the resource is created, and the provider reads it back into the group's `resources`; its

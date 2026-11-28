@@ -387,3 +387,16 @@ went through probepi or the cloud. **It goes with the bridge's move:** Daniel's 
 is the bridge on the internet and nothing local (*"the hue should now have just the minimum reach it needs
 locally - which should be none"*) — it moves alone onto network 35, and this route is removed with the
 move (*"T1 remove it with the move in 27"*), [[hue-internet-only]]. Task: [[lan-hue-phones]].)*
+
+*(Amended 2026-11-28 #11 — **the Hue's route leaves with the bridge's move.** Session #27 of
+[[lan-topology-rework]]. #10's network `hue` — probepi its router, `192.168.31.2/32` in `res_hue`,
+`acc_hue_tcp` from both phones — goes in the change that records the bridge's move off 31, as Daniel had
+it (*"T1 remove it with the move in 27"*): the bridge sits alone on network 23 since 2026-11-28 and
+reaches nothing local (ADR-0004 #11), and a grant left on `.31.2` would open whatever device took that
+address next. Its six objects leave `netbird/` together — the network, its router and resource, `res_hue`,
+`acc_hue` and the policy — read first in a plan from a scratch copy of the applier's state: six to
+destroy, nothing else. The phones reach the bridge through Philips' cloud alone, as they did before #10,
+and Daniel's DHCP reservation at `.31.2` goes once the route has. probepi needs no change: NetBird drops
+the accept it wrote into `netbird-rt-fwd`, and probepi routes the printers alone again, as its README and
+runbook say; two comments in its repo that named 31's switch port and `.2` as the bridge's go with
+[[probepi-loose-ends]]. Task: [[hue-internet-only]].)*
