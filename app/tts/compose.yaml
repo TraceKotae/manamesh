@@ -121,11 +121,13 @@ services:
     # ── THE CARD (ADR-0083 §1, the lane-2 dialect). Long syntax is FORCED: the by-path source is
     # full of colons and short syntax reads them as the mapping's fields. The source is the
     # declared node — modules/service-pod.nix asserts it equals hosts/msa2/dgpu.nix's. The TARGET
-    # name is what ROCr opens (renderD<the host's minor>); the engine checks KFD's minor against
-    # it before opening the card and refuses BY NAME if a boot ever hands the card another number.
+    # name is what ROCr opens (renderD<the host's minor>) — probe order — so the unit resolves it
+    # from the by-path link before each start (modules/service-pod.nix `renderNodes`,
+    # [[gpu-pods-kernel-name]]); the engine still checks KFD's minor against it before opening the
+    # card and refuses BY NAME if the two ever disagree.
     devices:
       - source: /dev/dri/by-path/pci-0000:06:00.0-render
-        target: /dev/dri/renderD128
+        target: ${GPU_RENDER_NODE:?the card's kernel name, resolved from its by-path link at each start by modules/service-pod.nix}
         permissions: rwm
       - /dev/kfd
     # ── LOCKED DOWN — whisper's posture minus the one part this image cannot give (Daniel,

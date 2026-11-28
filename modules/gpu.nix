@@ -32,7 +32,7 @@ in
           type = lib.types.str;
           readOnly = true;
           default = "/dev/dri/by-path/pci-${config.bdf}-render";
-          description = "The by-path render node — the only spelling a grant may use (ADR-0082 decision 4).";
+          description = "The by-path render node — the only spelling a grant may use (ADR-0082 decision 4); a pod maps it in under the kernel name its unit resolves from it at each start (GPU_RENDER_NODE, modules/service-pod.nix).";
         };
         holdMinutes = lib.mkOption {
           type = lib.types.ints.unsigned;

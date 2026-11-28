@@ -176,7 +176,9 @@ suspect. It is the same image, the same door and the same job file.
   to a `${VAR}` source, and a wrong compose path fails loudly, unlike a skipped
   DeviceAllow. The declared node and the compose line are one fact by `modules/service-pod.nix`.
 - **The render target is boot-dependent** (renderD128 on every boot so far); the engine's
-  minor check turns a drift into a named CPU fallback rather than a silent absence.
+  minor check turns a drift into a named CPU fallback rather than a silent absence. Since
+  2026-11-28 the pod's unit resolves the target from the by-path link at each start, and the
+  check is the backstop (ADR-0083 §1 as amended that day, [[gpu-pods-kernel-name]]).
 - **The CI street alias is unchanged**; whisper's move to the runner's forwarder stays
   [[ci-street-runner-only]]'s.
 - **tts may copy the shape**: the same grant option, the same child-per-residence rule.

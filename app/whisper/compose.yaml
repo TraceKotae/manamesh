@@ -53,12 +53,15 @@ services:
     # full of colons and short syntax reads them as the mapping's fields. The source is
     # the declared node — modules/service-pod.nix asserts it equals hosts/msa2/dgpu.nix's,
     # and flake.nix's gpu-device-by-path refuses a renderD<n> here. The TARGET name is
-    # what ROCr opens (renderD<the host's minor>); it has been 128 on every boot so far,
-    # and the engine checks KFD's minor against it before opening the card, refusing by
-    # name into the CPU fallback if a boot ever hands the card another number.
+    # what ROCr opens (renderD<the host's minor>) — probe order, 128 on every boot so far
+    # only because the card is found before the iGPU — so the unit resolves it from the
+    # by-path link before each start (modules/service-pod.nix `renderNodes`, GPU_RENDER_NODE
+    # for every gpu pod; [[gpu-pods-kernel-name]]). The engine still checks KFD's minor
+    # against it before opening the card, refusing by name into the CPU fallback if the
+    # two ever disagree.
     devices:
       - source: /dev/dri/by-path/pci-0000:06:00.0-render
-        target: /dev/dri/renderD128
+        target: ${GPU_RENDER_NODE:?the card's kernel name, resolved from its by-path link at each start by modules/service-pod.nix}
         permissions: rwm
       - /dev/kfd
     # ── LOCKED DOWN (Daniel, 2026-09-09: a process that can program the card is a new

@@ -16,7 +16,7 @@ measured on msa2 unless marked *inferred*.
 | Topology | root port `0000:00:01.1` → the card's own PCIe switch `04:00.0` / `05:00.0` → GPU `06:00.0` (+ HDMI audio `06:00.1`) |
 | Link | **Gen3 x4 by choice since 2026-09-18** (`amdgpu.pcie_gen_cap=0x00070007`, dgpu.nix): the cable ran Gen4 x4 with correctable errors under every load, at Gen3 a full boot of diffusion logged none and no render got slower ([[gpu-link-correctable-errors]]); **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
-| Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
+| Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2), and inside a pod the node goes under the kernel name its unit resolves at each start |
 | Who may open it | **The whisper pod since 2026-09-09** (ADR-0084, [[whisper-card-lane]]), **the tts pod's Higgs engine since 2026-09-12** (ADR-0085, [[tts-card-lane]]) and **the imagegen pod's ComfyUI since 2026-09-17** (ADR-0088, [[imagegen-pod]]) — each granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
 | How they share it | **One job at a time, in the order the jobs arrived, and nothing loaded in between** (2026-09-12, ADR-0083 §2/§4 amended, [[gpu-job-queue]]). A job takes a numbered ticket from `/var/lib/gpu-queue`, waits its turn however long that takes, and its model unloads when its job ends. `flock` on `turn.lock` is the kernel's half; the ticket order is the cooperative half. The bake-off rigs' own grants are commented out since the teardown ([[tts-bakeoff-teardown]]); a rig that gets one back owes a turn first. A wait keeps saying so in its consumer's state file on a 60 s heartbeat, and the wall names the jobs waiting ([[gpu-work-on-the-wall]]). **The third consumer takes its turn as a SESSION** (2026-09-17, ADR-0088): ComfyUI opens the card when its process starts, so imagegen holds the turn from Daniel's Start to 30 minutes after his last prompt — 2 minutes after the last tab closed, 12 hours at most — and the two jobs wait it out; the numbers are `session` in `dgpu.nix` |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
@@ -379,6 +379,13 @@ engine rides ROCm 10 (ADR-0085) and has never been put through that ([[tts-rocm1
    line — no grant, no failed unit, and the consumer quietly falls back to software. udev
    writes the node and its `by-path` symlink in one rule run (`60-drm.rules`), so the symlink
    is never the later of the two.
+   **A pod needs the kernel name as well**, inside: ROCm opens `renderD<the minor KFD
+   reports>` (`renderD%d` in the tts engine's runtime, read 2026-11-28) and libdrm takes a node
+   for a render node only under its sysfs name (ADR-0039's 2026-11-22 amendment). That name is
+   probe order, so the pod module resolves it from the by-path link before each start
+   (`modules/service-pod.nix` `renderNodes`; `GPU_RENDER_NODE` for every `gpu = true` pod) and
+   compose maps the node in under it. `gpu-device-by-path` refuses a number as a `target:` too
+   ([[gpu-pods-kernel-name]], ADR-0083 §1 as amended).
 3. **Never wake the card while the dock is unpowered.** The wake fails cleanly in five seconds
    (runtime error, nothing else affected) — but there is no recovery short of a host reboot,
    and the obvious recoveries make it worse (rule 4).
@@ -438,11 +445,13 @@ What the operator needs, in one place; the mechanism is `app/whisper/README.md`.
   CPU **until its next start**, and says so: `/health.engine.card_refused`, the job file,
   and a degraded note on the wall (hoststats). Clearing it is a pod restart — after reading
   why, never before.
-- **The render target is boot-dependent.** The grant maps the by-path source to
-  `/dev/dri/renderD128` inside the container; ROCr opens `renderD<KFD's minor>`, which has
-  been 128 on every boot so far. A boot that hands the R9700 another minor makes the engine
-  refuse the card **by name** ("KFD says the card is renderD129 this boot") into the CPU
-  fallback — the fix is the compose target (`app/whisper/compose.yaml`), one line.
+- **The render target is resolved at each start.** ROCr opens `renderD<KFD's minor>`, which
+  has been 128 on every boot so far, so the grant maps the by-path source in under the kernel
+  name the pod's unit reads from that link before each start (`GPU_RENDER_NODE`, since
+  2026-11-28 — `renderD128` written in compose until then, [[gpu-pods-kernel-name]]); the
+  unit's journal names it at every start. Should the container ever map another name than KFD
+  reports, the engine refuses the card **by name** ("KFD says the card is renderD129 this
+  boot") into the CPU fallback — restart the pod, which resolves the name again.
 - **Receipts per job** ride the job file's `last` (ADR-0083 §5): device, compute type,
   allocator, rtf, VRAM from the child's fdinfo, the root port's correctable AER delta, and
   whether the card was woken; `unread` where a read failed. `journalctl -b -k | grep -c
@@ -471,8 +480,8 @@ What the operator needs, in one place; the mechanism is `app/imagegen/README.md`
   has a line per tap. Restarting the pod does the same (`end_reason: shutdown`). Never `kill` ComfyUI to free the card:
   it works, and it reads as `crashed` and reds the lane row.
 - **A refusal is by name and takes no ticket**: a missing `/dev/kfd`, a render node under another
-  minor this boot ("KFD says the card is renderD129 this boot" — the fix is the compose target,
-  one line), an unbound queue. The page shows the sentence; the lane row carries it for 30 minutes.
+  minor this boot ("KFD says the card is renderD129 this boot" — a restart of the pod resolves the
+  name again), an unbound queue. The page shows the sentence; the lane row carries it for 30 minutes.
 - **The wrong-answer check** is a button on the page (`/_session/`) and owed at every hand move of
   the engine: one seed, two cold renders across a restart of ComfyUI, compared by the pixel and
   against the rig's reference. `DIFFERENT` reds the lane row until a later self-test passes.
@@ -496,8 +505,10 @@ ls -l /dev/dri/by-path/                           # which renderD<n> is which GP
 ```sh
 # WHO holds VRAM, without touching the card at all (measured 2026-09-06, ADR-0083 §5):
 # any open DRM fd publishes its own accounting in /proc, so walk the fds, not the driver.
+card=$(readlink -e /dev/dri/by-path/pci-0000:06:00.0-render) \
+  || echo "UNREAD: the R9700's by-path link resolves to nothing this boot"   # its node this boot
 for f in /proc/[0-9]*/fd/*; do
-  [ "$(readlink -f "$f" 2>/dev/null)" = /dev/dri/renderD128 ] || continue
+  [ "$(readlink -f "$f" 2>/dev/null)" = "$card" ] || continue
   p=${f%/fd/*}; p=${p#/proc/}
   echo "pid $p: $(grep -E '^(drm-memory-vram|amd-requested-vram)' "/proc/$p/fdinfo/${f##*/}" | tr '\n' ' ')"
 done

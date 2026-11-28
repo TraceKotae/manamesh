@@ -13,6 +13,9 @@
   **§6 amended in place 2026-10-13** (Daniel, [[msa2-root-disk-at-the-press]]) — imagegen's weights
   live on the tank and its pod reads them there; the ⚠ block in §6 is the change, and whisper's and
   the speech engine's weights stay on NVMe.
+  **§1 amended in place 2026-11-28** (Daniel's go, [[gpu-pods-kernel-name]]: *"lets go properly right
+  away"*) — the lane-2 `target:` is the node's kernel name, resolved from the by-path link at each
+  start, never a number written in compose; the ⚠ block in §1 is the change.
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (2026-09-17 — the third consumer, ComfyUI, is a
   person at a tab: for it alone the unit that takes a turn is a SESSION that holds the card while he
   works, §2's zero hold is not its rule, and it is the consumer without a fallback that §4 named; a
@@ -90,6 +93,31 @@ Four refusals, each with a reason:
   refuses it in any unit, and this ADR extends that check to compose (see Consequences).
 - **Never compose short syntax for a `/dev/dri` node.** It cannot name a GPU by address, so
   whatever it says, it is naming a number. The same check refuses it.
+
+> ⚠ **Amended 2026-11-28 (Daniel, [[gpu-pods-kernel-name]]): the `target:` is the node's kernel
+> name, resolved at each start — never a number written in compose.** What opens a GPU inside a
+> container looks its node up by the name sysfs gives it: ROCm opens `/dev/dri/renderD<the minor
+> KFD reports>` (`renderD%d` in the tts engine's runtime, read on msa2 that day), and libdrm takes
+> a node for a render node only under that name (ADR-0039's 2026-11-22 amendment). That name is
+> probe order. The example above writes `renderD128`, right only while the boot finds the R9700
+> before the iGPU — true on every boot so far, by luck, not by declaration; a boot that numbered it
+> otherwise would have left whisper on the CPU and the speech engine and imagegen without the card,
+> until a hand edited three compose files. So before each start the pod's unit follows the by-path
+> link and hands compose the node's kernel name (`modules/service-pod.nix` `renderNodes`; a
+> `gpu = true` pod gets `GPU_RENDER_NODE` for the declared card without naming it), and the entry
+> reads:
+>
+> ```yaml
+>   - source: /dev/dri/by-path/pci-0000:06:00.0-render   # the card, by address
+>     target: ${GPU_RENDER_NODE:?…}                      # its kernel name this boot
+>     permissions: rwm
+> ```
+>
+> The third refusal above now covers the target as well: `gpu-device-by-path` refuses a
+> `renderD<n>` or `card<n>` there, and the pod module refuses a `gpu = true` pod whose card is not
+> mapped in under `GPU_RENDER_NODE`. The engines' own check — KFD's minor against the node present
+> inside — stays, as the backstop that refuses the card by name should the two ever disagree. The
+> same step carries Jellyfin's iGPU, which its own unit resolved this way from 2026-11-22.
 
 **Why the cgroup and not permissions:** measured on msa2 2026-09-06 — `/dev/kfd` is
 `crw-rw-rw- root:render` and *both* render nodes are `0666`. Group membership grants nothing

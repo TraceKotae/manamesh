@@ -3312,6 +3312,7 @@
             # gpu-device-by-path below; this pins WHICH GPU, the decision it cannot see.
             gpuNode = "/dev/dri/by-path/pci-0000:01:00.0-render";
             mounts = lib.toList (unit.unitConfig.RequiresMountsFor or [ ]);
+            startPre = toString (lib.toList (unit.serviceConfig.ExecStartPre or [ ]));
             problems =
               lib.optional (host.containers ? jellyfin)
                 "the lane-1 container is still declared — container and pod would run one peer twice"
@@ -3340,10 +3341,12 @@
                 "the render group is not added — the device grant is the group, not the node's 0666"
               ++ lib.optional (!(inCompose "source: ${gpuNode}") || !(inCompose "target: ${gpuNode}"))
                 "the device is not the iGPU by PCI address — the transcoder chosen on 2026-09-05 (ADR-0039)"
+              # Resolved by the pod module's start step since 2026-11-28 ([[gpu-pods-kernel-name]]): the
+              # declaration, and the step on the rendered unit, so a module that dropped it reds here too.
               ++ lib.optional (!(inCompose "target: \${JELLYFIN_RENDER_NODE:?")
-                  || !(lib.hasInfix "readlink -e ${gpuNode}" (unit.preStart or ""))
-                  || !(lib.hasInfix "JELLYFIN_RENDER_NODE=" (unit.preStart or ""))
-                  || !(builtins.elem "-/run/jellyfin-pod/render-node.env" (pod.environmentFiles or [ ])))
+                  || (pod.renderNodes.JELLYFIN_RENDER_NODE or null) != gpuNode
+                  || !(lib.hasInfix "JELLYFIN_RENDER_NODE" startPre) || !(lib.hasInfix gpuNode startPre)
+                  || !(builtins.elem "-/run/manamesh-render-nodes/jellyfin.env" (lib.toList (unit.serviceConfig.EnvironmentFile or [ ]))))
                 "the iGPU is not also inside under its kernel name, resolved at each start — libdrm takes it for no render node, and VAAPI opens nothing (measured 2026-11-22)"
               ++ lib.optional (!(inCompose "- /var/lib/jellyfin:/var/lib/jellyfin"))
                 "the tree is not at its own path — jellyfin.db's absolute paths would point nowhere"
@@ -3615,6 +3618,55 @@
             composeGrants = lib.concatLists (
               lib.mapAttrsToList composeDeviceLines self.nixosConfigurations
             );
+            # ── the long form's other half: the name the node gets INSIDE ([[gpu-pods-kernel-name]]) ──
+            #
+            # libdrm takes a node for a render node only under the name sysfs gives it (measured on
+            # Jellyfin's iGPU 2026-11-22), and ROCm opens renderD<the minor KFD reports> — and that
+            # name is probe order: the R9700 has been renderD128 on every boot only because it is
+            # found before the iGPU. A TARGET that names a number is therefore the same bet as a
+            # source that does, one boot order away from leaving its consumer without the GPU. The
+            # pod module resolves the name before each start (`renderNodes`, and GPU_RENDER_NODE for
+            # every gpu pod) and the target interpolates it. A device target is one under /dev/, or
+            # one interpolating a variable the pod's unit resolves; a volume's long-syntax `target:`
+            # is neither and is not read. The value is read up to its first space: a variable's name
+            # is all that is needed of an interpolation, and a path has no space.
+            composeTargets =
+              hostName: sys:
+              lib.concatLists (
+                lib.mapAttrsToList (
+                  podName: pod:
+                  if !pod.enable then
+                    [ ]
+                  else
+                    let
+                      # `pod.dir + "/compose.yaml"` — concatenation, NEVER interpolation.
+                      lines = lib.splitString "\n" (builtins.readFile (pod.dir + "/compose.yaml"));
+                      resolved = lib.attrNames pod.renderNodes ++ lib.optional pod.gpu "GPU_RENDER_NODE";
+                      targetOf =
+                        l:
+                        let
+                          m = builtins.match "[[:space:]]*-?[[:space:]]*target:[[:space:]]+([^[:space:]#]+).*" l;
+                        in
+                        if m == null then null else builtins.head m;
+                      varOf =
+                        t:
+                        let
+                          m = builtins.match "\\$\\{([A-Za-z_][A-Za-z0-9_]*).*" t;
+                        in
+                        if m == null then null else builtins.head m;
+                      shown = t: if varOf t == null then t else "\${${varOf t}}, resolved at each start";
+                    in
+                    map (t: {
+                      where = "${hostName}/${podName} (compose)";
+                      target = t;
+                      shown = shown t;
+                    }) (lib.filter (t: t != null && (lib.hasPrefix "/dev/" t || builtins.elem (varOf t) resolved)) (map targetOf lines))
+                ) sys.config.manamesh.pods
+              );
+            targets = lib.concatLists (lib.mapAttrsToList composeTargets self.nixosConfigurations);
+            numberedTargets = map (g: "${g.where} maps a GPU in as ${g.target}")
+              (lib.filter (g: builtins.match "/dev/dri/(card|renderD)[0-9]+" g.target != null) targets);
+            targetInventory = map (g: "${g.where} target ${g.shown}") targets;
             unitGrants = lib.concatLists (lib.mapAttrsToList hostGrants self.nixosConfigurations);
             grants = map (g: g // { long = true; }) unitGrants ++ composeGrants;
             byNumber = g: builtins.match "/dev/dri/(card|renderD)[0-9]+" g.node != null;
@@ -3631,6 +3683,9 @@
               env.SHORTDRI = lib.concatStringsSep "\n  - " shortDri;
               env.INVENTORY = lib.concatStringsSep "\n  " inventory;
               env.SCANNED = toString (builtins.length grants);
+              env.NUMBERED_TARGETS = lib.concatStringsSep "\n  - " numberedTargets;
+              env.TARGET_INVENTORY = lib.concatStringsSep "\n  " targetInventory;
+              env.SCANNED_TARGETS = toString (builtins.length targets);
             }
             ''
               if [ "$SCANNED" -eq 0 ]; then
@@ -3664,13 +3719,34 @@
                 echo "cannot be naming its GPU by address. Use the long form:" >&2
                 echo "  devices:" >&2
                 echo "    - source: /dev/dri/by-path/pci-0000:06:00.0-render" >&2
-                echo "      target: /dev/dri/renderD128" >&2
+                echo '      target: ''${GPU_RENDER_NODE:?…}' >&2
                 echo "      permissions: rwm" >&2
                 echo "(/dev/kfd needs no mapping and stays short.) ADR-0083, hosts/msa2/dgpu.md." >&2
                 exit 1
               fi
+              if [ "$SCANNED_TARGETS" -eq 0 ]; then
+                echo "gpu-device-by-path scanned ZERO device targets — it looked at nothing." >&2
+                echo "jellyfin's pod and the three card pods each map a GPU in under a target, so this is" >&2
+                echo "a broken read, not a clean estate: the target syntax or the option it reads moved" >&2
+                echo "under it. Fix the check." >&2
+                exit 1
+              fi
+              if [ -n "$NUMBERED_TARGETS" ]; then
+                echo "a pod maps a GPU in under an ENUMERATION NUMBER (ADR-0083 §1 as amended 2026-11-28):" >&2
+                echo "  - $NUMBERED_TARGETS" >&2
+                echo >&2
+                echo "libdrm takes a node for a render node only under the name sysfs gives it, and ROCm" >&2
+                echo "opens renderD<the minor KFD reports> — and that name is probe order: the R9700 is" >&2
+                echo "renderD128 only because the boot finds it before the iGPU. Map the node in under the" >&2
+                echo "name the pod's unit resolves before each start instead:" >&2
+                echo '      target: ''${GPU_RENDER_NODE:?…}     (a gpu pod; any other pod: renderNodes.<VAR>)' >&2
+                echo "modules/service-pod.nix \`renderNodes\`, [[gpu-pods-kernel-name]]." >&2
+                exit 1
+              fi
               echo "ok: all $SCANNED /dev/dri grant(s) name their GPU by PCI address, not by enumeration number"
               echo "  $INVENTORY"
+              echo "ok: all $SCANNED_TARGETS device target(s) name the node by its resolved kernel name or a path, never a number"
+              echo "  $TARGET_INVENTORY"
               touch $out
             '';
 

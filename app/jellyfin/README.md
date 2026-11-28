@@ -91,9 +91,11 @@ the container and nothing else, so the R9700 cannot be opened from in here (it s
 that one source: its by-path name, which `encoding.xml` hands ffmpeg, and its kernel name —
 `renderD129` while the R9700 is up, `renderD128` without it — because libdrm, under libva, takes
 a node for a render node only when `/dev/dri/<its kernel name>` exists. That name is probe order,
-so the unit's start step resolves it from the by-path link at every start and hands it to compose
-(`/run/jellyfin-pod/render-node.env`, `JELLYFIN_RENDER_NODE`); a link that resolves to nothing
-stops the start there, loudly. The app runs as uid 1200 with `render` added (gid 303, the static
+so a start step of the pod module resolves it from the by-path link at every start and hands it to
+compose (`renderNodes.JELLYFIN_RENDER_NODE` in `hosts/msa2/services.nix`, written to
+`/run/manamesh-render-nodes/jellyfin.env` — this unit's own step until 2026-11-28, when the three
+card pods needed the same, [[gpu-pods-kernel-name]]); a link that resolves to nothing stops the
+start there, loudly, and the unit's journal names the node at every start. The app runs as uid 1200 with `render` added (gid 303, the static
 id) — membership is the grant, not the node's 0666. The image brings its own VA stack
 (jellyfin-ffmpeg with its libva and Mesa's radeonsi driver); nothing from the host's
 `/run/opengl-driver` is used. `flake.nix`'s `gpu-device-by-path` refuses a number estate-wide,

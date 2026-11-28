@@ -72,7 +72,8 @@ services:
     # driver. ONE node, under TWO names inside, both entries from the same by-path source:
     #   * its by-path name — what config/encoding.xml hands ffmpeg, the same string as the source;
     #   * its kernel name (renderD129 while the R9700 is up, renderD128 without it — probe order), which
-    #     the unit resolves from the by-path link at each start (hosts/msa2/services.nix). libdrm, under
+    #     the unit resolves from the by-path link at each start (modules/service-pod.nix `renderNodes`,
+    #     declared in hosts/msa2/services.nix). libdrm, under
     #     libva, takes a node for a render node only when /dev/dri/<its kernel name> exists: the iGPU
     #     mapped in as renderD128 alone gave "Failed to a DRM display" and no encode at all, and under
     #     its own name it decoded and encoded (both measured on msa2 2026-11-22, [[jellyfin-docker]]).
@@ -81,7 +82,7 @@ services:
         target: /dev/dri/by-path/pci-0000:01:00.0-render
         permissions: rwm
       - source: /dev/dri/by-path/pci-0000:01:00.0-render
-        target: ${JELLYFIN_RENDER_NODE:?the iGPU's kernel name, resolved from its by-path link at each start in hosts/msa2/services.nix}
+        target: ${JELLYFIN_RENDER_NODE:?the iGPU's kernel name, resolved from its by-path link at each start by modules/service-pod.nix (renderNodes)}
         permissions: rwm
     volumes:
       - /var/lib/jellyfin:/var/lib/jellyfin   # NVMe — library DB, metadata, settings, cache (ADR-0014)

@@ -185,11 +185,13 @@ def card_render_node(cfg: EngineConfig) -> tuple[bool, str]:
     """Is the card's render node present INSIDE this container under the name ROCr will
     open? ROCr finds each GPU in /sys/class/kfd/kfd/topology and opens
     /dev/dri/renderD<drm_render_minor> — the HOST's minor. Docker maps the by-path
-    source (stable, ADR-0082) to a TARGET name we chose (renderD128 today), and that
-    name is boot-dependent while the source is not: a boot that hands the R9700 minor
-    129 makes ROCr open a node the grant did not create, and the card is silently
-    absent. So: find the KFD node at the card's PCI address, read its minor, and refuse
-    the card by name when the node is missing — the loud CPU fallback follows."""
+    source (stable, ADR-0082) to a TARGET name the pod's unit resolves from it before
+    each start (GPU_RENDER_NODE, modules/service-pod.nix), because that name is
+    boot-dependent while the source is not: a container whose target names another
+    minor than the boot gave the R9700 makes ROCr open a node the grant did not create,
+    and the card is silently absent. This is the backstop should the two ever disagree:
+    find the KFD node at the card's PCI address, read its minor, and refuse the card by
+    name when the node is missing — the loud CPU fallback follows."""
     if not cfg.gpu_bdf:
         return False, "no GPU_BDF"
     m = re.fullmatch(r"([0-9a-f]{4}):([0-9a-f]{2}):([0-9a-f]{2})\.([0-7])", cfg.gpu_bdf.lower())
@@ -214,7 +216,8 @@ def card_render_node(cfg: EngineConfig) -> tuple[bool, str]:
         if os.path.exists(node):
             return True, node
         return False, (f"KFD says the card at {cfg.gpu_bdf} is renderD{int(minor)} this boot, and {node} is not in "
-                       f"this container — the compose target names another minor (ADR-0083 §1; hosts/msa2/dgpu.md)")
+                       f"this container — it maps the card under another name; a restart of the pod "
+                       f"resolves the name again (ADR-0083 §1; hosts/msa2/dgpu.md)")
     return False, f"no KFD node at {cfg.gpu_bdf} in {nodes} — is /dev/kfd granted?"
 
 

@@ -58,6 +58,60 @@ let
   # the whole host, because the lock only means something if every unit opens the same file.
   imageLockDir = "/run/manamesh-image-load";
 
+  # ── a render node's KERNEL name, resolved before each start (2026-11-28, [[gpu-pods-kernel-name]];
+  #    ADR-0083 §1 as amended that day) ──
+  #
+  # A pod maps a GPU in by its by-path name (ADR-0082 decision 4), but what opens it inside looks
+  # the node up by the name sysfs gives it: libdrm takes a node for a render node only when
+  # /dev/dri/<that name> exists (measured on Jellyfin's iGPU 2026-11-22, ADR-0039's amendment), and
+  # ROCm opens /dev/dri/renderD<the minor KFD reports> (`renderD%d` in the tts engine's runtime,
+  # read on msa2 2026-11-28). That name is probe order — the R9700 has been renderD128 and the iGPU
+  # renderD129 on every boot since the card came, only because the card is found first — so it is
+  # read here at each start and never written in compose. `renderNodes` names, per pod, the
+  # variable compose interpolates and the by-path link it is read from; a `gpu = true` pod gets
+  # GPU_RENDER_NODE for the declared card without naming it.
+  #
+  # The unit runs this before compose, with its env file and the pairs as arguments, so the same
+  # store path can be run by hand against another link (`systemctl show -p ExecStartPre`). It
+  # writes VAR=/dev/dri/renderD<n> per pair into the env file, which the unit lists with `-`
+  # (absent until the first start since boot) and systemd reads again for ExecStart, after this
+  # step (measured on msa2 2026-11-22 with Jellyfin's start step, this mechanism's first form). A
+  # link that resolves to nothing, or to anything but a render node, stops the start with a line
+  # that names it, and compose's `:?` refuses a start with the variable missing. The file is
+  # written beside and moved, so no reader meets half of it. Not a RuntimeDirectory=: the directory
+  # is every such pod's, and systemd deletes a RuntimeDirectory= when any unit naming it stops —
+  # taking the other pods' files, which their compose `down` still reads at their own stop.
+  # These notes live out here, never inside the '' text: a comment in there is part of the script,
+  # so editing one restarts every pod that maps a render node.
+  renderNodeDir = "/run/manamesh-render-nodes";
+  renderNodeResolver = pkgs.writeShellScript "manamesh-render-nodes" ''
+    set -euo pipefail
+    if [ "$#" -lt 3 ] || [ $(( $# % 2 )) -ne 1 ]; then
+      echo "usage: manamesh-render-nodes <env file> <VAR> <by-path link> [<VAR> <by-path link>]..." >&2
+      exit 2
+    fi
+    out=$1
+    shift
+    ${pkgs.coreutils}/bin/mkdir -p -- "$(${pkgs.coreutils}/bin/dirname -- "$out")"
+    : > "$out.new"
+    while [ "$#" -gt 0 ]; do
+      var=$1
+      link=$2
+      shift 2
+      node=$(${pkgs.coreutils}/bin/readlink -e -- "$link") || {
+        echo "$var: $link resolves to nothing — that GPU is not there this boot, or the link is misspelt" >&2
+        exit 1
+      }
+      if [[ ! $node =~ ^/dev/dri/renderD[0-9]+$ ]] || [ ! -c "$node" ]; then
+        echo "$var: $link resolves to $node, which is not a render node" >&2
+        exit 1
+      fi
+      printf '%s=%s\n' "$var" "$node" >> "$out.new"
+      echo "$var: $link is $node"
+    done
+    ${pkgs.coreutils}/bin/mv -f -- "$out.new" "$out"
+  '';
+
   # ── the stop leash (2026-09-05, [[msa2-shutdown-no-dataloss]]; ADR-0007 amendment) ──
   #
   # WHAT WAS WRONG. Nothing here set a stop timeout, so every container got compose's
@@ -235,6 +289,8 @@ let
         NGINX_PAGE_REVALIDATE = "${config.manamesh.nginxPageRevalidatePods}";
       };
       podEnv = imageEnv // pageEnv;
+      # The render nodes this pod maps in under their kernel name (`renderNodeResolver` above).
+      renderNodes = podRenderNodes pod;
       # ⚠ loadImages SKIPS WHAT DOCKER ALREADY HAS. It used to load unconditionally, on the
       # belief that `docker load` of a present image is a fast no-op. It is not: docker reads
       # the WHOLE stream to find out, and [measured 2026-09-12 on msa2] that runs at ~400 MB/s
@@ -308,6 +364,12 @@ let
       # `env` renders as systemd Environment= — the non-secret per-instance
       # parameters (e.g. INSTANCE=avernus) that compose ''${VAR}-interpolates.
       mkUnit = suffix: keyFile: envFiles: env:
+        let
+          # One env file per unit, so an instance never reads a sibling's (`renderNodeResolver`).
+          renderEnv = "${renderNodeDir}/${name}${suffix}.env";
+          resolveRenderNodes = lib.escapeShellArgs ([ "${renderNodeResolver}" renderEnv ]
+            ++ lib.concatLists (lib.mapAttrsToList (var: link: [ var link ]) renderNodes));
+        in
         {
           description = "manamesh pod: ${name}${suffix}";
           # autoStart=false (ADR-0045) drops the install edge: the unit EXISTS but nothing
@@ -338,7 +400,8 @@ let
             # (sops /run/secrets/… in prod), never a store path.
             EnvironmentFile =
               (lib.optional (keyFile != null) keyFile)
-              ++ envFiles;
+              ++ envFiles
+              ++ lib.optional (renderNodes != { }) "-${renderEnv}";
             ExecStart = "${compose} -p ${project}${suffix} -f ${composeFile} up -d --remove-orphans";
             # `--timeout <leash>` and TimeoutStopSec come from ONE expression (stopLeash,
             # read from this pod's own compose.yaml) so the two numbers cannot drift.
@@ -348,8 +411,12 @@ let
             # Unconditional since the sidecar joined (was `optionalAttrs pod.images != []`):
             # every pod has at least one store image now. The script skips every image
             # docker already holds (see loadImages), so a converge that moved no pin costs
-            # one `docker image inspect` per image.
-            ExecStartPre = "${loadImages}";
+            # one `docker image inspect` per image. A pod that maps a render node resolves its
+            # kernel name before its images are checked, the cheaper step and the one that can
+            # refuse the start; every other pod keeps the one string, so its unit is unchanged.
+            ExecStartPre =
+              if renderNodes == { } then "${loadImages}"
+              else [ resolveRenderNodes "${loadImages}" ];
           };
         }
         // lib.optionalAttrs (podEnv // env != { }) { environment = podEnv // env; };
@@ -415,9 +482,17 @@ let
       // dgpu.env
     );
   composeText = pod: builtins.readFile (pod.dir + "/compose.yaml");
+  # The render nodes a pod's unit resolves before each start (`renderNodeResolver`): its own
+  # `renderNodes`, and the declared card's for a `gpu = true` pod.
+  podRenderNodes = pod:
+    pod.renderNodes
+    // lib.optionalAttrs (pod.gpu && dgpu != null) { GPU_RENDER_NODE = dgpu.renderNode; };
   # A long-syntax `source:` line naming exactly the declared node, and /dev/kfd granted.
   namesTheCard = pod:
     builtins.match ".*[[:space:]]source:[[:space:]]+${lib.escapeRegex dgpu.renderNode}[[:space:]].*" (composeText pod) != null;
+  # The card mapped in under the kernel name its unit resolves, never a number ([[gpu-pods-kernel-name]]).
+  targetsResolvedCard = pod:
+    builtins.match ".*[[:space:]]target:[[:space:]]+${lib.escapeRegex "\${GPU_RENDER_NODE:?"}.*" (composeText pod) != null;
   grantsKfd = pod:
     builtins.match ".*-[[:space:]]+/dev/kfd[[:space:]].*" (composeText pod) != null;
   # The card queue's directory, bound at the SAME path inside ([[gpu-job-queue]], ADR-0083 §4
@@ -574,7 +649,24 @@ in {
             — and the unit's Environment carries the grant's facts for compose to
             ''${VAR}-interpolate: GPU_BDF, GPU_ROOT_PORT, GPU_HOLD_MIN and the card's
             env (CT2_CUDA_ALLOCATOR). Docker's device cgroup is the fence; the pod
-            must add nothing else (never /dev/dri whole, never privileged).
+            must add nothing else (never /dev/dri whole, never privileged). Inside,
+            the card is mapped under its kernel name, `target: ''${GPU_RENDER_NODE:?…}`,
+            which the unit resolves before each start (`renderNodes`) — asserted.
+          '';
+        };
+
+        renderNodes = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.strMatching
+            "/dev/dri/by-path/pci-[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]-render");
+          default = { };
+          example = { JELLYFIN_RENDER_NODE = "/dev/dri/by-path/pci-0000:01:00.0-render"; };
+          description = ''
+            Render nodes the pod maps in under their KERNEL name, `{ VAR = <by-path link>; }`:
+            before each start the unit follows each link and hands compose
+            `VAR=/dev/dri/renderD<n>` for a long-syntax `target: ''${VAR:?…}`. libdrm and ROCm
+            open a render node by the name sysfs gives it, which is probe order, so it is read
+            at each start and never written in compose (ADR-0083 §1 as amended 2026-11-28). A
+            `gpu = true` pod gets GPU_RENDER_NODE for the declared card without naming it here.
           '';
         };
 
@@ -723,6 +815,16 @@ in {
             `source: ${if dgpu == null then "<renderNode>" else dgpu.renderNode}` line.
             The card is named by PCI address, literally, in long syntax (ADR-0083 §1 —
             short syntax cannot carry the colons; a number moves between boots).
+          '';
+        }
+        {
+          assertion = dgpu == null || targetsResolvedCard pod;
+          message = ''
+            manamesh.pods.${name}: gpu = true, but its compose.yaml does not map the card in under
+            `target: ''${GPU_RENDER_NODE:?…}`. ROCm opens the card as /dev/dri/renderD<the minor KFD
+            reports>, which is probe order, so the name inside is the one the unit resolves from the
+            by-path link before each start — a number written here holds only while the boot finds
+            the card first ([[gpu-pods-kernel-name]], ADR-0083 §1 as amended 2026-11-28).
           '';
         }
         {

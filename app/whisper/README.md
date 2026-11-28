@@ -31,7 +31,8 @@ segment back — so the wall's progress lane reads the same file on either devic
   on msa2 — the kill switch for a suspect card; remove it and the next job is back on the
   card), or the card **refused earlier in this process's life**, or `WHISPER_DEVICE=cpu`.
 - **A refusal** is any error or death of a card child — the render node missing under the
-  name ROCr opens (the compose target is `renderD128`; the engine checks KFD's minor for the
+  name ROCr opens (the compose target is the kernel name the unit resolves before each start,
+  `GPU_RENDER_NODE`, so a restart of the pod resolves it again; the engine checks KFD's minor for the
   card's address first), HIP failing to load, a page fault mid-job. The job re-runs **once**
   on a CPU child and the refusal **latches until the pod's next start** (never a retry into
   a wedged card, dgpu.md rule 3). Never silent: `job.device`/`job.fallback`, `last.*`,

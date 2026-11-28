@@ -54,9 +54,10 @@ def render_node(bdf: str, sysfs: str = "/sys", dev: str = "/dev") -> tuple[bool,
     """Is the card's render node present INSIDE this container under the name ROCr will
     open? ROCr finds each GPU in /sys/class/kfd/kfd/topology and opens
     /dev/dri/renderD<drm_render_minor> — the HOST's minor. Docker maps the by-path source
-    (stable, ADR-0082) to a TARGET name we chose (renderD128 today), and that name is
-    boot-dependent while the source is not. So: find the KFD node at the card's PCI
-    address, read its minor, and refuse BY NAME when the node is missing."""
+    (stable, ADR-0082) to a TARGET name the pod's unit resolves from it before each start
+    (GPU_RENDER_NODE, modules/service-pod.nix), because that name is boot-dependent while
+    the source is not. This is the backstop should the two ever disagree: find the KFD node
+    at the card's PCI address, read its minor, and refuse BY NAME when the node is missing."""
     if not bdf:
         return False, "no GPU_BDF"
     # Half a grant is its own failure, and worth naming: ADR-0083 §1 is the by-path render
@@ -87,7 +88,8 @@ def render_node(bdf: str, sysfs: str = "/sys", dev: str = "/dev") -> tuple[bool,
         if os.path.exists(node):
             return True, node
         return False, (f"KFD says the card at {bdf} is renderD{int(minor)} this boot, and {node} is not in "
-                       f"this container — the compose target names another minor (ADR-0083 §1)")
+                       f"this container — it maps the card under another name; a restart of the pod resolves "
+                       f"the name again (ADR-0083 §1)")
     return False, f"no KFD node at {bdf} in {nodes} — is /dev/kfd granted?"
 
 

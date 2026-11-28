@@ -24,7 +24,9 @@
 #
 # HOST-ONLY: this grants nothing to containers by itself. The opt-in contract (ADR-0039) has a
 # form per lane: a POD names this node by PCI address in compose's long syntax (`source:` the
-# by-path name, `target: /dev/dri/renderD128`) + `group_add` of the render gid, and brings its own
+# by-path name, `target:` its kernel name, which the pod's unit resolves before each start —
+# `renderNodes` in modules/service-pod.nix; a number there is probe order) + `group_add` of the
+# render gid, and brings its own
 # VA userspace in its image — app/jellyfin/compose.yaml is the exemplar since 2026-11-22; never
 # `/dev/dri:/dev/dri`, which hands a pod both GPUs. A LANE-1 CONTAINER needs `allowedDevices` + a
 # `/dev/dri` bind on the container, `hardware.graphics.enable` INSIDE (the Mesa/VAAPI userspace),

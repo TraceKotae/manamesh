@@ -1138,10 +1138,12 @@
     dir = ../../app/jellyfin;
     # No key file: the sidecar runs on the identity carried from the container, never a new enrolment.
     netbird.keyFile = null;
-    # The iGPU's kernel name for compose's second device entry, written by the unit's start step
-    # below. `-`: absent until that step has run once since boot; systemd reads the file again for
-    # ExecStart, after the step (measured on msa2 2026-11-22), and compose refuses to start without it.
-    environmentFiles = [ "-/run/jellyfin-pod/render-node.env" ];
+    # The iGPU's kernel name for compose's second device entry — probe order (renderD129 while the
+    # R9700 is up, renderD128 without it), so the pod module resolves it from the by-path link before
+    # each start and never writes it down (modules/service-pod.nix `renderNodes`; compose.yaml says
+    # why the node goes in under it). This unit's own start step did it from 2026-11-22 until the
+    # three card pods needed the same, 2026-11-28 ([[gpu-pods-kernel-name]]).
+    renderNodes.JELLYFIN_RENDER_NODE = "/dev/dri/by-path/pci-0000:01:00.0-render";
     images = [
       (import ../../app/jellyfin/image.nix { pkgs = imagePkgs; })
       (import ../../modules/nginx-alpine-image.nix { pkgs = imagePkgs; })
@@ -1154,25 +1156,12 @@
     # stop (nas maintenance) stops the pod with it, which nothing restarts — start it again after the
     # maintenance (`services_jellyfin` reds until then). hosts/msa2/storage.nix is tuned for this.
     unitConfig.RequiresMountsFor = "/tank/media";
-    # Before every start, two things:
-    #   * the iGPU's kernel name, resolved from its by-path link — probe order (renderD129 while the
-    #     R9700 is up, renderD128 without it), so it is read here and never written in compose, which
-    #     maps the node in under it as well as under its by-path name (compose.yaml says why). A link
-    #     that resolves to nothing, or to no render node, stops the start here;
-    #   * the transcode config, DECLARED (ADR-0040): installed, so a dashboard edit lasts until the
-    #     next restart. Jellyfin writes the file back at start with its defaults filled in, so a copy
-    #     of the file it replaces would be a new identical copy at every start; none is kept (Daniel,
-    #     2026-11-22: "lets skip it"). The uid is the tree's, 1200 (tmpfiles above).
+    # Before every start, the transcode config, DECLARED (ADR-0040): installed, so a dashboard edit
+    # lasts until the next restart. Jellyfin writes the file back at start with its defaults filled
+    # in, so a copy of the file it replaces would be a new identical copy at every start; none is kept
+    # (Daniel, 2026-11-22: "lets skip it"). The uid is the tree's, 1200 (tmpfiles above). The iGPU's
+    # kernel name is resolved by a start step of the pod module's own (`renderNodes` above).
     preStart = ''
-      node=$(readlink -e /dev/dri/by-path/pci-0000:01:00.0-render) \
-        || { echo "jellyfin: the iGPU's by-path link (pci-0000:01:00.0) resolves to nothing" >&2; exit 1; }
-      case "$node" in
-        /dev/dri/renderD[0-9]*) ;;
-        *) echo "jellyfin: the iGPU's by-path link resolves to $node, not a render node" >&2; exit 1 ;;
-      esac
-      mkdir -p /run/jellyfin-pod
-      printf 'JELLYFIN_RENDER_NODE=%s\n' "$node" > /run/jellyfin-pod/render-node.env
-      echo "jellyfin: the iGPU is $node"
       install -o 1200 -g 1200 -m 0600 ${../../app/jellyfin/config/encoding.xml} \
         /var/lib/jellyfin/config/config/encoding.xml
     '';
