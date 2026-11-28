@@ -3363,3 +3363,37 @@ to the landings a hand makes.
   in 22 min 57 s, probepi through its trial in 87 s, committed before part 3 read it back. Before the
   run, the lane's `reboot` with nothing staged booted probepi's committed system plainly. Part 3 reads
   probepi back on its trial's boot, not on its commit — [[press-reads-trial-commit]].
+
+## Amendment (2026-11-28): the rules take a file of their own, and the old press's file and module go ([[pi-consolidation]] #33)
+
+Decision 11 kept the rules of what an update moves, and part 1 ran them out of the old press's
+file unchanged (the amendment of 2026-11-16). Before the first run they move into a file of their
+own ([[press-rules-own-file]]). Daniel's calls (the goal's Briefing, in his words): *"D1 A"* — the
+file moved and what was dead deleted, every rule and its checks as they were, against the rules
+lifted out and their checks rewritten in the folder's own test style; *"D2 yes"* —
+`hosts/msa2/press/rules.py`, GitLab's runner release key beside it; *"D3 as recommended"* — the old
+press's module goes too, what it still declared moving into `press.nix`; *"D4 ok i will run by
+hand"* — the proof on msa2 is a run of part 1 he starts.
+
+- **The rules live in `hosts/msa2/press/rules.py`**, 4,665 lines of the old file's 9,826: every
+  function and constant the pins' program and the declared-pin lint reach — GitLab's picker and
+  nixci's runner, the sidecar's pairing, the walker and its riders, the image lines, the source walk,
+  the downloads' wait — as they were, 139 definitions compared by their text; and the 294 checks of
+  the old self-test that test them, each made by the old file's own run too, by name and verdict.
+  What went is the old press's run — its preflight, merge, gates, waves, resume, note and record —
+  with its 303 checks.
+- **What the rules still name of the old press shrinks to the seams their caller stands in for**
+  (`press/pins.py`): `write_state` a line on stdout, `ntfy` a line on stdout — a hold pages nobody —
+  and `red`, which no rule calls, an exit by name; `WORK_DIR` names no tree until a caller does.
+  `REQUIRED_TOOLS` loses the old press's four, git, systemctl, ssh and journalctl, and the pins'
+  program its list of them.
+- **Their checks run in the press's build**: `python3 rules.py --self-test`, the file's one command,
+  beside the other suites, on the PATH a walk has and with the keyring a run is handed — so a rule an
+  edit broke fails the forge's gate. The pins' program, its suite and the declared-pin lint read the
+  rules there.
+- **The old press's module is deleted.** What it still declared for this press — the two older merge
+  tokens, the lane's key, kopia's and nixci's host keys — `press.nix` declares under the same names,
+  no ciphertext touched; it dearmors the runner keyring too, and it already held the stage marker's
+  assertion.
+- **Nothing an update moves changes.** GitLab's forge half still holds the whole hop by name, which
+  [[press-reads-forge-pin]] (#60) now changes in the rules' own file.

@@ -9,7 +9,8 @@ surface since 2026-09-04 ([[press-recipe-versions]] part 3): digests the walker 
 in place, each line DECLARED by a marker in its trailing comment. This lint makes the
 undeclared state loud:
 
-  * every image line in the declared homes (`IMAGE_HOMES` in update-press.py — the SAME
+  * every image line in the declared homes (`IMAGE_HOMES` in the press's rules,
+    hosts/msa2/press/rules.py — the SAME
     scan set and the SAME parser the walker uses, imported from there, so "every line is
     declared" here and "every declared line moves" there are one enumeration) carries
     exactly one of three markers, each naming where its version lives:
@@ -66,8 +67,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PRESS_PY = os.path.normpath(os.path.join(HERE, "..", "hosts", "msa2", "update-press",
-                                         "update-press.py"))
+PRESS_PY = os.path.normpath(os.path.join(HERE, "..", "hosts", "msa2", "press", "rules.py"))
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
 WAIVER = "ci/declared-pins-waiver.txt"
 SELF_SKIP = {WAIVER, "ci/declared-pin-lint.py"}
@@ -80,9 +80,9 @@ REMEDY = ("mark it (`# tracked: <tag|shape>` for a registry image the press move
 
 
 def load_press():
-    """The walker's parser and scan set, from the press script itself (import is
+    """The walker's parser and scan set, from the press's rules themselves (import is
     side-effect free: module-level env reads with defaults, measured 2026-09-04)."""
-    spec = importlib.util.spec_from_file_location("update_press", PRESS_PY)
+    spec = importlib.util.spec_from_file_location("press_rules", PRESS_PY)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

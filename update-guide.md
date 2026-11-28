@@ -31,8 +31,8 @@ GitLab's hop ([[press-after-the-pis]]).
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the
-file the pin lint reads and part 1 runs unchanged, as a program of its own
-(`hosts/msa2/update-press/update-press.py`, until [[press-rules-own-file]];
+file the pin lint reads and part 1 runs, as a program of its own (`hosts/msa2/press/rules.py`,
+their own file since 2026-11-28, every rule as it was — [[press-rules-own-file]];
 `hosts/msa2/press/README.md`, «What moves: the pins»), so the sections on GitLab, the
 recipes, the kernels and the coverage checklist say what the next press will move. Two
 things differ in part 1, both Daniel's calls of 2026-11-16: a subject the rules hold pages
@@ -168,7 +168,7 @@ forgebee's since 2026-11-09) — not in compose; the pod loads the
 image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 `finalImageTag` is *vendor tag + digest's first 12 hex* — the tag IS the pin.
 
-- **GitLab and nixci's runner move as a pair** (`update-press.py` `resolve_gitlab`,
+- **GitLab and nixci's runner move as a pair** (`press/rules.py` `resolve_gitlab`,
   Daniel 2026-10-27, [[gitlab-runner-floor]]). The picker reads BOTH instances' current
   pins (the forge's from its repo's `main`) and takes the highest version reachable in
   **one legal hop** (never past an unvisited required stop; landing on one is legal)
@@ -188,7 +188,7 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
   2026-10-27, stood on 19.2.1 from 2026-08-11 while GitLab shipped 19.5 (a required
   stop) and held both GitLabs on 19.4. The runner never moves down, and it moves only
   when GitLab's `release.sha256` for that version carries a good signature from
-  GitLab's release key (`hosts/msa2/update-press/gitlab-runner-release-key.asc`,
+  GitLab's release key (`hosts/msa2/press/gitlab-runner-release-key.asc`,
   fingerprint pinned as `RUNNER_KEY_FPR`) and the downloaded bytes hash to it — else it
   holds by name (*"nixci's runner HELD — …"*) while GitLab's own hop goes on, the pair
   split and said so. **At a GitLab major the runner goes first**: the floor lets no
@@ -227,7 +227,7 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 ## Vendor recipes — every recipe but the hand-moved ones (the list at the top) moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
 
 Every `pullImage` recipe that declares a **tracked tag** is moved by the press's **walker**
-(`update-press.py` `resolve_recipes`), in the same MR the press already opens:
+(`press/rules.py` `resolve_recipes`), in the same MR the press already opens:
 
 - **The contract** is a few regex-parsed lines in a `let` above the `pullImage` call (its
   argument set is closed, so nothing extra fits inside), and a file may hold several calls,
@@ -371,7 +371,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   <image>:<tag>@<digest>` with its marker on that line (the scratch PostgreSQL beside the gate's
   `authentik-walk`, `# tracked: 18-alpine`); a bare string, a map opening with another key, an
   empty name or an inline list is refused by line, so no service sits where the lint does not
-  look (`CI_HOMES` in update-press.py, [[authentik-walk-in-gate]]). The declared-pin lint (`ci/declared-pin-lint.py`) imports
+  look (`CI_HOMES` in press/rules.py, [[authentik-walk-in-gate]]). The declared-pin lint (`ci/declared-pin-lint.py`) imports
   the walk's own parser and scan set, so "every image line is declared" (the lint reds a
   bare tag and an unmarked digest alike; its waiver list is EMPTY since 2026-09-04) and
   "every declared line moves" (the walk) are one enumeration. **Count the customers**:
@@ -436,11 +436,12 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `update-press --dry-run` resolved and printed every recipe's target or "current" without
   downloading anything (dry never prefetched). **That command is no longer on msa2:** it left
   with the old press's units on 2026-11-15, and what an update would move is part 1's to say
-  once it decides the pins ([[press-download-and-build]]). The program's file can still be
-  started by hand out of a checkout, and must not be: dry mode takes the shell's directory
-  for its work tree, and a red at any point pages `manamesh-update` as a real run's would — two
-  false reds from a dry run started in `/root` on 2026-10-11 ([[press-dry-run-pages]], dropped
-  with the command and not fixed); the hold branch was fired once for real on
+  once it decides the pins ([[press-download-and-build]]). The program's file went on
+  2026-11-28, and the rules' own file runs nothing but its self-test
+  ([[press-rules-own-file]]) — until then it could still be started by hand out of a checkout,
+  where dry mode took the shell's directory for its work tree and a red paged
+  `manamesh-update` as a real run's would, two false reds from a dry run started in `/root`
+  on 2026-10-11 ([[press-dry-run-pages]]); the hold branch was fired once for real on
   2026-09-03 with a bogus tag (the task's Log). **First press receipt 2026-09-03 15:47Z**: seven moves
   landed in one run (the sidecar, nginx, glibc postgres' digest, both redis, the sandbox,
   foundryvtt), two current, none held — 44 minutes end to end; [[press-recipe-versions]]'s
@@ -500,9 +501,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   repo itself) and to `nix-hash` for its hashing step, and its own wrapper carries neither —
   it inherits both from whatever PATH runs it. craig's lock has such an entry and the press's
   wrapper had no tar, so the walk's first real run held craig at rc=1 (2026-09-04). The
-  requirement now lives in one place, `REQUIRED_TOOLS` in `update-press.py`, and **point 0
-  refuses by name** if any of it is off the PATH — a config error is a refuse, never a wait.
-  Teach `hosts/msa2/update-press.nix`'s wrapper and the table together.
+  requirement lives in one place, `REQUIRED_TOOLS` in the rules (`hosts/msa2/press/rules.py`),
+  and **part 1's pins walk refuses by name** if any of it is off the PATH (`press/pins.py`) — a
+  config error is a refuse, never a wait. Teach `pinsTools` in `hosts/msa2/press.nix` and the
+  table together: the pins' suite holds the two to each other where msa2's system is built.
 
 ## The press moves two repos — manamesh and nixci (since 2026-11-13)
 
@@ -763,10 +765,11 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
   (`YTP_YTDLP_AUTO_UPDATE: "true"`), outside the repo and outside any gate.
 
 ⚠ **Lane 2 buys a service updates only through a TRACKED TAG.** `prefetch_pins()` in
-`update-press.py` runs four resolvers over one seat — the gitlab picker, the sidecar's
-pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
-(since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
-Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
+`press/rules.py` runs four resolvers of images over one seat — the gitlab picker, the
+sidecar's pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`,
+and (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
+Kestra homes (§Vendor recipes above) — and a fifth, the source walk, which moves builds and no
+image. A recipe with no tracked tag is a readable version nothing moves:
 today that is minecraft, the Higgs engine image, the imagegen engine image and Craig's image (each by decision), and the Kestra engine held until Kestra retires ([[kestra-retire]]). Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else

@@ -4,7 +4,7 @@
 # licence. app/quartz/image.nix puts it inside the site plugin that loads it (plugins/bpmn/viewer/),
 # and Quartz copies it into every site whose settings turn that plugin on, at static/plugins/bpmn/.
 #
-# Built from its source at a release tag the press moves (update-press.py's source walk, the `tags:`
+# Built from its source at a release tag the press moves (press/rules.py's source walk, the `tags:`
 # route the agent box's two bpmn.io tools take; Daniel, 2026-11-14, to "built from the release tag,
 # nothing moved by hand": "2. a"). The tag carries no `dist/`: upstream's distro is rollup joining
 # `lib/` with its dependencies — node-resolve, commonjs, json, a `process.env.NODE_ENV` replace and

@@ -61,9 +61,10 @@
 # boot has started them. A hand starts it, and the wall does on an update every box has staged
 # (press/feed.py, PART 3'S ANSWER).
 #
-# The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
-# the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
-# which `press-pins` runs as it is, and GitLab's release keyring, which those rules read.
+# The old press's units went on 2026-11-15 and its file on 2026-11-28: the rules that decide what
+# an update moves live in press/rules.py, which `press-pins` runs and this file's build tests
+# ([[press-rules-own-file]]), and what its module still declared for the rebuilt press — the
+# two older merge tokens, the reboot lane's key, kopia's and nixci's host keys — is declared here.
 #
 # Why this shape:
 #   * The roster (press/roster.nix) is the one list of the press's repos and boxes. The program
@@ -75,7 +76,7 @@
 #     They are sized for ONE build, so a run and the cache builder take turns on msa2's one
 #     build lock, whose path that module resolves once and the roster hands on (`runCeilingS`,
 #     below, for the numbers).
-#   * The suites run HERE, at the build, on the units' own PATH (update-press.nix's rule: a
+#   * The suites run HERE, at the build, on the units' own PATH (the old press's rule, kept: a
 #     tool the unit lacks must fail the build, not the first run). msa2's system holds this
 #     package, so the forge gate's flake-check runs them on every pipeline.
 #   * Part 2's unit is a TEMPLATE, and its instance is the update (Daniel, 2026-11-17: an
@@ -213,7 +214,7 @@ let
   buildWaitS = 2 * 60 * 60;
 
   # PART 2'S WAIT FOR ITS GATES (press/stage.py, THE GATES). The old press's three numbers,
-  # each with the reason it had there (update-press/update-press.py, `GATE_POLL_S`):
+  # each with the reason it had there (the old press's file, `GATE_POLL_S`):
   #   * Every twenty seconds a run reads each gate, and each `main`.
   #   * Thirty minutes with nothing running and nothing changing in any of a run's gates end
   #     it by name: no job waits that long for a free slot on a runner that is there.
@@ -320,7 +321,7 @@ let
     backupTaken);
   # Three numbers no unit declares. The spacing is Daniel's for the old press's 5.4 —
   # 2026-08-22, "overlap fine", one minute down to 20 s — kept for part 3 (D2 of #54); the bound
-  # is the old press's on all of its backups, 90 minutes (update-press.py, BACKUP_MAX_S), a
+  # is the old press's on all of its backups, 90 minutes (its file's BACKUP_MAX_S), a
   # backstop for a job that hangs: last night's jobs took 1 to 46 s each (msa2's journal,
   # 2026-11-23); and the patience with the backup box is the jobs' own pre-flight, 24 asks ten
   # seconds apart (hosts/msa2/backups.nix), which part 3 asks before it stops anything (D1).
@@ -336,8 +337,8 @@ let
 
   # THE LANE ONTO A BOX (the header): the command that asks it for its status. The address
   # is the one this box pins the other's host key for (`programs.ssh.knownHosts.<box>-mesh`
-  # — hosts/msa2/backups.nix for nas, forgebee and wallbee, update-press.nix for kopia and
-  # nixci, below for probepi), so no address is typed here and none is dialled without a pinned key; an
+  # — hosts/msa2/backups.nix for nas, forgebee and wallbee, below for kopia, nixci and
+  # probepi), so no address is typed here and none is dialled without a pinned key; an
   # assertion below refuses a box with no such pin. Only the lane's key is offered, to a
   # host whose key must match, with no question asked of anyone.
   laneKey = config.sops.secrets.reboot_trigger_key.path;
@@ -364,7 +365,7 @@ let
 
   # PART 3'S REBOOTS (press/live.py, THE REBOOTS): how long a box may take to come back from the
   # reboot part 3 sent it, and how often it is asked meanwhile — the old press's numbers for its
-  # nas and kopia reboots (update-press.py, WAVE_MAX_S and WAVE_POLL_S), kept by Daniel (2026-11-24,
+  # nas and kopia reboots (its file's WAVE_MAX_S and WAVE_POLL_S), kept by Daniel (2026-11-24,
   # D2 of [[pi-consolidation]] #55: «20m is ok»). Both were dark about a minute in the hand round
   # of 2026-11-21 (kopia 68 s, nas 49 s); the runbook budgets a watcher at twelve minutes, and a box
   # that never comes back is a bound's end, named. A box is asked before its reboot eight times, a
@@ -545,8 +546,12 @@ let
   # box (measured 2026-11-14), and that was measured with the hosts' own nix.
   pressTools = [ pkgs.git config.nix.package pkgs.coreutils ];
 
-  # What a NixOS service's PATH holds before a wrapper adds anything (update-press.nix,
-  # `unitPath`): the suite runs on the tools above and these, and nothing else.
+  # What a NixOS service's PATH holds before a wrapper adds anything (measured on msa2
+  # 2026-09-14, on a unit of the old press: coreutils, findutils, gnugrep, gnused, systemd): the
+  # suite runs on the tools above and these, and nothing else. The sandbox's own PATH is richer
+  # than a unit's — a self-test of the old press called `sh`, passed the build and failed its
+  # unit at msa2's activation (f54169b, `FileNotFoundError: 'sh'`), which rolled the landing
+  # back.
   servicePath = [ pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.gnused config.systemd.package ];
   unitPath = lib.makeBinPath (pressTools ++ servicePath);
 
@@ -555,14 +560,14 @@ let
   reportTools = [ config.systemd.package ];
   reportPath = lib.makeBinPath (reportTools ++ servicePath);
 
-  # WHAT THE PINS' WALK RUNS (press/pins.py, which runs the old press's rules as they are):
-  # the tools those rules call, as the old press's wrapper listed them (update-press.nix,
-  # `pressTools`, which says what each is for) — the two image and source prefetchers, yarn's,
-  # the `tar` yarn's needs from its caller's PATH, gpgv for GitLab's signature on a runner
-  # release, and `manamesh-follow`, under which every download runs. `nix` is this box's own,
-  # as for the builds; it brings `nix-hash` and `nix-prefetch-url`. The program refuses to
-  # walk when one is missing, and its suite holds this list to the rules' own
-  # (`REQUIRED_TOOLS`) where the system is built — so a tool the walk lacks fails the build.
+  # WHAT THE PINS' WALK RUNS (press/pins.py, which runs the press's rules, press/rules.py): the
+  # tools those rules call, as their own list names them (`REQUIRED_TOOLS`, which says what
+  # each is for) — the two image and source prefetchers, yarn's, the `tar` yarn's needs from its
+  # caller's PATH, gpgv for GitLab's signature on a runner release, and `manamesh-follow`,
+  # under which every download runs. `nix` is this box's own, as for the builds; it brings
+  # `nix-hash` and `nix-prefetch-url`. The program refuses to walk when one is missing, and its
+  # suite holds this list to the rules' own where the system is built — so a tool the walk
+  # lacks fails the build.
   follow = import ../../modules/follow { inherit pkgs; };
   pinsTools = [
     config.nix.package
@@ -577,9 +582,14 @@ let
   ];
   # What the walk sees when a run starts it: its own tools ahead of the unit's.
   pinsPath = lib.makeBinPath (pinsTools ++ pressTools ++ servicePath);
-  # GitLab's release key, as the old press's module dearmors it: one keyring, beside the
-  # fingerprint the rules pin.
-  runnerKeyring = config.manamesh.updatePress.runnerKeyring;
+  # GitLab's release key for nixci's runner: the armored key as GitLab publishes it ships beside
+  # the rules, reviewable (press/gitlab-runner-release-key.asc); gpgv reads only a binary
+  # keyring, so it is dearmored here once. The rules pin its fingerprint (RUNNER_KEY_FPR), and
+  # their self-test reads this keyring for exactly that key.
+  runnerKeyring = pkgs.runCommand "gitlab-runner-release-keyring"
+    { nativeBuildInputs = [ pkgs.gnupg ]; } ''
+      gpg --homedir "$TMPDIR" --dearmor < ${./press/gitlab-runner-release-key.asc} > $out
+    '';
 
   # WHERE AN IMAGE'S ARCHIVE IS IN THE STORE is asked of nixpkgs' own `pullImage`, with one
   # text (press/image-paths.nix) that two readers evaluate: the pins' program on msa2, once a
@@ -618,10 +628,12 @@ let
   # the build and not the timer.
   #
   # The pins' program imports none of the four and none imports it: it is started as a program
-  # of its own. Beside it goes the old press's file, copied as it is — the rules it runs — and
-  # its suite walks with exactly that copy, on the PATH a run starts it with (`pinsPath`), told
-  # by PRESS_UNIT_PATH that this PATH is the one to hold to the rules' list of tools. And beside
-  # it goes image-paths.nix, which it reads as text and hands to `nix eval`.
+  # of its own. Beside it go the rules it runs (press/rules.py, handed to it by path), and its
+  # suite walks with exactly that copy, on the PATH a run starts it with (`pinsPath`), told by
+  # PRESS_UNIT_PATH that this PATH is the one to hold to the rules' list of tools. The rules'
+  # own self-test runs first, on the same PATH and with the keyring a run is handed: a rule an
+  # edit broke fails here, in the forge's gate, before any walk meets it. And beside them goes
+  # image-paths.nix, which the pins' program reads as text and hands to `nix eval`.
   press-prepare = pkgs.runCommand "press-prepare"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       mkdir -p $out/lib/press suite
@@ -636,11 +648,11 @@ let
       cp ${./press/report.py} $out/lib/press/report.py
       cp ${./press/pins.py} $out/lib/press/pins.py
       cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
-      cp ${./update-press/update-press.py} $out/lib/press/update-press.py
+      cp ${./press/rules.py} $out/lib/press/rules.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
         $out/lib/press/stage.py $out/lib/press/live.py $out/lib/press/gitlab.py $out/lib/press/boxes.py \
         $out/lib/press/estate.py $out/lib/press/report.py $out/lib/press/pins.py \
-        $out/lib/press/image-paths.nix $out/lib/press/update-press.py suite/
+        $out/lib/press/image-paths.nix $out/lib/press/rules.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
@@ -649,6 +661,9 @@ let
       cp ${./press/test_estate.py} suite/test_estate.py
       cp ${./press/test_report.py} suite/test_report.py
       cp ${./press/test_pins.py} suite/test_pins.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${pinsPath} PYTHONDONTWRITEBYTECODE=1 \
+        RUNNER_KEYRING=${runnerKeyring} \
+        ${pkgs.python3}/bin/python3 suite/rules.py --self-test
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${pinsPath} PYTHONDONTWRITEBYTECODE=1 \
         PRESS_UNIT_PATH=1 RUNNER_KEYRING=${runnerKeyring} \
         ${pkgs.python3}/bin/python3 suite/test_pins.py
@@ -731,7 +746,7 @@ let
         --set PRESS_BOXES ${lib.escapeShellArg feedBoxes} \
         --set PRESS_OWN_BOX ${lib.escapeShellArg config.networking.hostName}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-pins \
-        --add-flags "$out/lib/press/pins.py --rules $out/lib/press/update-press.py" \
+        --add-flags "$out/lib/press/pins.py --rules $out/lib/press/rules.py" \
         --set RUNNER_KEYRING ${runnerKeyring} \
         --prefix PATH : ${lib.makeBinPath pinsTools}
     '';
@@ -993,24 +1008,7 @@ in
           as `programs.ssh.knownHosts.<box>-mesh` with exactly one address. The press asks
           each box through its lane at that address, and dials none whose key it cannot
           check: pin the box's key (hosts/msa2/backups.nix has nas's, forgebee's and
-          wallbee's; update-press.nix kopia's and nixci's; this file probepi's).
-        '';
-      }
-      {
-        # The lane's key is what update-press.nix declares; without it the roster names a
-        # path nothing renders.
-        assertion = config.sops.secrets ? reboot_trigger_key;
-        message = "hosts/msa2/press.nix: the press's lane has no key on this host — `reboot_trigger_key` (update-press.nix) is not declared.";
-      }
-      {
-        # The pins' program runs the old press's rules as they are. Their self-test runs
-        # where that module is enabled (update-press.nix, `system.checks`): without it a rule
-        # an edit broke would reach a run with no build having tried it.
-        assertion = config.manamesh.updatePress.enable;
-        message = ''
-          hosts/msa2/press.nix: the press's pins program runs the old press's rules
-          (press/pins.py over update-press/update-press.py), and manamesh.updatePress is not
-          enabled on this host — so nothing in this build runs those rules' self-test.
+          wallbee's; this file kopia's, nixci's and probepi's).
         '';
       }
       {
@@ -1052,10 +1050,17 @@ in
     sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
 
+    # The tokens part 2 MERGES with (press/roster.nix, `merge_token`). The old press's two came
+    # first, declared by its module until its file went (2026-11-28): `update-press`,
+    # Maintainer, `api`, on architecture/manamesh, and the same on manamesh/nixci — forgepi's
+    # key sits beside nixci's in that file, a revoked value, until the file is next edited under
+    # a YubiKey.
+    sops.secrets.forge_update_token.sopsFile = ../../secrets/hosts/msa2-forge-update.yaml;
+    sops.secrets.gitlab_nixci_update_token.sopsFile = ../../secrets/hosts/msa2-gitlab-update.yaml;
     # The two tokens that MERGE which msa2 lacked (ADR-0102's amendments of 2026-11-17): part
     # 2 pushes its branch, opens its merge request and — once the merge is built — merges in
-    # all four repos, and the old press's two, which update-press.nix keeps declared, are
-    # manamesh's and nixci's. These are their twins for wallbee's and forgebee's repos:
+    # all four repos, and the old press's two, above, are manamesh's and nixci's. These are
+    # their twins for wallbee's and forgebee's repos:
     # `update-press`, a project access token, Maintainer, `api`, minted 2026-11-17 over the
     # API from NixMain with the far expiry nixci's carries (2999-12-31: both GitLabs refuse a
     # new token without a date). A file each and a plain encrypt, so no YubiKey touch
@@ -1070,6 +1075,30 @@ in
     # with the pair the cache builder reads it with, `msa2-nixcache-pull` (nixcache.nix declares it).
     sops.secrets.press_merge_token_probepi.sopsFile = ../../secrets/hosts/msa2-press-merge-probepi.yaml;
 
+    # THE LANE'S KEY (`laneKey`, above): the ssh key part 2 and part 3 ask every other box of the
+    # roster with, and `manamesh-press boxes` too; its public half is on each of them, for the
+    # lane's one user. Declared by the old press's module until its file went (2026-11-28).
+    sops.secrets.reboot_trigger_key = {
+      sopsFile = ../../secrets/hosts/msa2-reboot.yaml;
+      key = "ssh_key";
+      mode = "0400";
+    };
+
+    # kopia's host key, read live 2026-08-18 (root@kopia:/etc/ssh/ssh_host_ed25519_key.pub)
+    # — pinned for the lane's StrictHostKeyChecking=yes; nas's, forgebee's and wallbee's are
+    # pinned in hosts/msa2/backups.nix. Re-read + re-pin if kopia is ever reinstalled.
+    programs.ssh.knownHosts.kopia-mesh = {
+      hostNames = [ "100.94.4.51" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFsrPzBQ9rwIC4+YFIXA+DXn4ZZ9tsM04puFquQMhAeT";
+    };
+    # nixci's host key, read live 2026-11-08 (ssh-keyscan over the mesh) and matched against its
+    # sops identity (ssh-to-age gives the nixci repo's `host_nixci` recipient) — pinned for the
+    # lane onto nixci ([[press-one-order]], netbird `srv_acc_nixci_ssh_tcp`). The address is
+    # lan-accept-reporter.nix's; re-read and re-pin both if nixci is ever reinstalled.
+    programs.ssh.knownHosts.nixci-mesh = {
+      hostNames = [ "100.94.167.39" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHak6YT33alwS2l24IdyvlO8QBJxcslxZ9D4j01DzO71";
+    };
     # probepi's host key — its sops age identity too (probepi repo .sops.yaml `host_probepi`, which this
     # key converts to by ssh-to-age, read on the box 2026-11-27) — pinned for the press's lane alone, at
     # the address every estate box pins it at (control/estate-off/order.json, bambu-stats.nix).
@@ -1078,8 +1107,8 @@ in
       publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGDiKG0QFscE0TnvAKDUkdDLQQdZZqSjrYyFv1tt483W";
     };
 
-    # A dependency of the build and no part of the built system (update-press.nix's rule
-    # for its self-test): the roster this box renders loads.
+    # A dependency of the build and no part of the built system (NixOS's own option for a check
+    # that validates a configuration): the roster this box renders loads.
     system.checks = [ press-roster-loads ];
 
     # On root's PATH for a drill, which is this program with a doctored roster — and `jq`,

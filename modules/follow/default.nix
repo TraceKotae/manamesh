@@ -3,8 +3,8 @@
 # unit's own byte counter), or on a ceiling — never on a clock sized for a line
 # ([[press-one-run]] session 2; the why is follow.py's header). The self-test runs HERE, at
 # build, so a broken stall rule fails `nix flake check` and the host's converge, never the
-# download it was meant to stop. Consumers: the update press's prefetches
-# (hosts/msa2/update-press.nix) and msa2's Pi fetch (hosts/msa2/pibuilder-fetch.nix).
+# download it was meant to stop. Its consumer: every download the press's rules start in a
+# walk of part 1 (hosts/msa2/press.nix, `pinsTools`).
 #
 #   follow = import ../../modules/follow { inherit pkgs; };
 #   ${follow}/bin/manamesh-follow --what LABEL [--max S] [--report F] -- CMD …

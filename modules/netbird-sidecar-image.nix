@@ -22,18 +22,18 @@
 #
 # MOVED BY THE PRESS since 2026-09-03 ([[netbird-sidecar-version-picker]]; the shape Daniel
 # decided 2026-08-29, ADR-0075's amendment of that day): `resolve_netbird()` in
-# update-press.py DERIVES the target from `pkgs.netbird.version` — the version nixpkgs
+# press/rules.py DERIVES the target from `pkgs.netbird.version` — the version nixpkgs
 # already chose for the HOST agent through the ADR-0019 overlay, read out of the lock the
 # press has just moved — asks Docker Hub for exactly one thing, that version's digest,
 # prefetches and rewrites the three pin lines below. The press discovers nothing, so this is
 # not an exception to ADR-0075's "no discovery for ordinary services" rule, and agent-vs-
 # sidecar skew stops being representable. Every unreadable input holds netbird by name; a
 # host agent OLDER than the sidecar holds too (a machine never moves this backwards).
-# ⚠ The target is read AFTER `nix flake update` (main() orders it so) — inverted, this pin
+# ⚠ The target is read AFTER `nix flake update` (part 1 orders it so) — inverted, this pin
 # would trail the agent by exactly one press, forever, green at every gate.
 # This file declares NO `trackedTag` on purpose: it is paired, not walked.
 #
-# THE LAYOUT BELOW IS A CONTRACT, not a style. update-press.py's `parse_recipe` /
+# THE LAYOUT BELOW IS A CONTRACT, not a style. press/rules.py's `parse_recipe` /
 # `rewrite_recipe` (and both upgrade tickets) parse recipes pure-regex: ONE attr per line,
 # literal double-quoted strings, each of imageName / imageDigest / finalImageTag / hash
 # appearing EXACTLY once. `resolve_netbird()` parses this

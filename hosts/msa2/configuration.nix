@@ -67,9 +67,8 @@
     ./board-stats.nix # manamesh's own task board, read out of the deploy checkout, for the hub's board page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
-    ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
     ./update-control.nix # the wall's start of a part of the press: asks the part, then starts its unit (ADR-0102)
-    ./press.nix # the rebuilt press, as far as it is built: part 1 builds every box's system here and keeps the run (ADR-0102)
+    ./press.nix # the press: its three parts, the rules that decide what an update moves, the lane onto every box (ADR-0102)
     ./imagegen-control.nix # the wall's end-imagegen button: one verb on a unix socket only the hub container sees — [[imagegen-wall-release]]
     ./edgewalk-nix-cache.nix # the edgewalk lane's /nix volume: a cache the box creates and collects (estate-lib's nix-cache-volume.nix)
     ./ci-images.nix # the CI tool images' loader: store-built dnd-worker:ci onto this daemon at every converge, named by CI with pull_policy never — [[ci-tool-images-nix]]
@@ -220,17 +219,13 @@
   # (wt0-only; srv_acc_nixcache policy).
   manamesh.nixcache.enable = true;
 
-  # The one-press update job (ADR-0073/0075, [[update-one-press]]): points 0-4 — press
-  # -> one commit -> gated -> merged -> deploy advanced. Button-started only; the timer
-  # waits on boot-counting.
-  manamesh.updatePress.enable = true;
   manamesh.updateControl.enable = true;
 
-  # The rebuilt press (ADR-0102), as far as it is built: part 1's run — on its schedule, the
-  # one line in press/roster.nix, or by hand, `systemctl start manamesh-press-prepare` — which
-  # builds all six boxes' systems from their repos' main and keeps the run, and the reporter of
-  # its Gatus row. No press runs until all three parts are built; the unit above is the old
-  # one and is not to be pressed (Daniel, 2026-11-10).
+  # The press (ADR-0102): part 1's run — on its schedule, the one line in press/roster.nix, or
+  # by hand, `systemctl start manamesh-press-prepare` — which builds every box's system from its
+  # repo's main and keeps the run; parts 2 and 3, started from the wall's menu or by hand; and
+  # the reporter of its Gatus row. The old press's module went with its file on 2026-11-28
+  # ([[press-rules-own-file]]).
   manamesh.press.enable = true;
 
   # The wall's end-imagegen button ([[imagegen-wall-release]], ADR-0067's 2026-09-27 amendment):
@@ -242,7 +237,7 @@
   # must survive whatever is happening) and ntfy (the pager). Declared HERE and not inside
   # the press's own block, because the pair is a property of the HOST — the wall and the
   # pager live on msa2 — and every caller of the stop unit wants them kept: the press's
-  # 5.2, the estate's shutdown, and a hand shutdown. Hanging it off `updatePress.enable` would mean
+  # 5.2, the estate's shutdown, and a hand shutdown. Hanging it off the press's own enable would mean
   # turning the press off silently swept the wall and the pager into every future stop.
   # Names, not units: modules/stop-pods.nix resolves each to its current dialect at eval
   # (both have moved lane once already) and fails the build if one no longer resolves.

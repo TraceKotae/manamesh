@@ -484,7 +484,7 @@ in {
         this exact line is STAGED (`nixos-rebuild boot`) on every host instead of
         live-switched, so nothing activates before the run's backups — the press's
         reboot ladder (points 5.6–5.8) activates it. Single source of truth: the
-        press job (hosts/msa2/update-press.nix) reads this same option, so the
+        press (hosts/msa2/press.nix) reads this same option, so the
         writer and the reader cannot drift apart.
 
         Hand-landing caution, measured 2026-08-23 (the nspawn spike rode this

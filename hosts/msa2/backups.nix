@@ -61,7 +61,7 @@ let
   # rc=0, touch the success stamp, and leave backups_nightly green. Nothing reds, and the
   # damage is only visible at restore — on the password vault, the worst place to find it.
   #
-  # The press already spoke both dialects (hosts/msa2/update-press.nix, which credits
+  # The press already spoke both dialects (the old press's module, which credited
   # "the backups.nix serviceUnitsFor idiom" — it EXTENDED the idiom when it learned
   # containers, and this side never followed). So the gap was the NIGHTLY timer alone:
   # every night that is not a press night. Two independent enumerators that must agree is

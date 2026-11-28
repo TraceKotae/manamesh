@@ -69,7 +69,7 @@ let
   # The lane-1 containers to look inside, BAKED AT EVAL from `config.containers` —
   # ADR-0073 rule 4 as ADR-0080 revives it ("everything that enumerates services speaks
   # both `manamesh-pod-*` and `container@*`"), and the press's stop list is the mold:
-  # baked at eval "never a runtime glob" (hosts/msa2/update-press.nix). NixOS names the
+  # baked at eval "never a runtime glob" (modules/stop-pods.nix). NixOS names the
   # unit `container@<name>.service` and the machine `<name>`, both from this attr name.
   containers = lib.attrNames config.containers;
 

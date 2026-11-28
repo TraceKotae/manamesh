@@ -6,7 +6,7 @@ box is backed up and rebooted onto it. It is being built again, in three parts, 
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
 and this folder is its home. So far it holds part 1: a run, on its schedule or started
 by hand, that decides what an update moves — every flake input once, and every pin by the
-old press's rules — and writes it into each repo as a commit of its own, on msa2 only,
+press's rules ([`rules.py`](rules.py)) — and writes it into each repo as a commit of its own, on msa2 only,
 builds all seven boxes' systems from those commits — probepi's, a Pi 3's, under emulation
 — reads what each of the other five x86 boxes would build and fetch itself (probepi builds
 nothing and takes msa2's whole, `ready-built`), fetches what msa2 lacked of that, and keeps a record of it all — a
@@ -30,18 +30,19 @@ what it staged, and opens `main`, marking a staged update live. The press ran wh
 wall for the first time on 2026-11-27, on an update that moves nothing («Proven on msa2
 (2026-11-27): part 3's first real run, from the wall»).
 
-**No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
-not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
-command are gone from msa2 ([`../update-press.nix`](../update-press.nix) says what is
-left and why). Its file, [`../update-press/`](../update-press/), stays as the home of the
-rules that decide what an update moves, until part 1 takes them into a file of their own
-([[press-rules-own-file]]). It shares nothing else with what is here.
+**The old press is gone** — no press was to run until all three parts were built (Daniel,
+2026-11-10). It could not land forgebee or wallbee; its units and its command left msa2 on
+2026-11-15, and its file and its module on 2026-11-28, when the rules that decide what an update
+moves took a file of their own in this folder, [`rules.py`](rules.py), with their checks and
+every rule as it was ([[press-rules-own-file]]). What its module still declared for this press —
+the two older merge tokens, the lane's key, kopia's and nixci's host keys — is
+[`../press.nix`](../press.nix)'s. Nothing else of it is here.
 
 ## What is built
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
 | 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs msa2's says `gates` and the row says so, until the first run takes what moved during the wait (Daniel, D3 of [[pi-consolidation]] #17). Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built whole since 2026-11-25: a run stops msa2's services through the estate's one stop, takes the snapshots, reboots nas and then kopia through their safe stop, each read back on a new boot, its system and its pool, then msa2 itself through its safe stop — msa2's shutdown ends the run, and once msa2 is back a trigger at its boot starts the unit again, which carries the same run on, reads msa2 back, waits for every Gatus row to turn green, reboots nixci, wallbee — after a beat that lets the wall say it goes dark — and forgebee, each read back as the others, and opens `main` by the lift's own work, which marks a staged update live ([[press-boxes-after-msa2]]). Since 2026-11-25 a run asks every box before anything stops, and a box that does not come back as it was to, or an estate that does not turn green, holds the press by name until a hand lifts it; part 3 then walks again from its start on the same update ([[press-holds-at-a-box]]). Its unit's stop step starts the services again where a run ended before msa2's reboot, once no snapshot runs and every box it sent a reboot is back; after msa2's reboot its boot has started them ([[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[forgebee-in-the-press]]; «A run of part 3», below). The wall's third row starts it on an update every box has staged, and says why not otherwise; its first real run went through from the wall on 2026-11-27, on an update that moves nothing — every box booted what it staged, the run marked the update live and opened `main` («Proven on msa2 (2026-11-27): part 3's first real run, from the wall»; [[press-backup-and-reboot]]). |
 
@@ -65,7 +66,7 @@ watcher that asks `systemctl is-active --quiet` takes a running run for one that
    ([`forge-retry.sh`](../../../modules/deploy-pull/forge-retry.sh));
 3. **decides what moves**: every flake input the repos' locks name, once per source and
    branch, at its branch's tip, written into each repo's lock («What moves: the locks»,
-   below); then every pin, by the old press's rules, which a program of its own runs over
+   below); then every pin, by the press's rules, which a program of its own runs over
    each repo's files («What moves: the pins»). Both go into one commit per repo on top of
    that `main`, kept on msa2 and pushed nowhere;
 4. **builds each box's system** at exactly that commit, one `nix build` per box, in the
@@ -1719,9 +1720,8 @@ The second thing an update moves is its **pins**: versions typed into a file of 
 not held by its lock. An image recipe's tag, digest and hash. An image line in a CI file,
 the runner's config or a Kestra flow. A build's upstream source at a commit. GitLab's own
 version, which moves along its upgrade path. The NetBird sidecar, which follows the host's
-agent. nixci's runner. The rules that decide them are the old press's and stay in its
-file until they get one of their own
-([`../update-press/update-press.py`](../update-press/update-press.py), which
+agent. nixci's runner. The rules that decide them are the old press's, in a file of their own
+since 2026-11-28 with their checks, every rule as it was ([`rules.py`](rules.py), which
 [`update-guide.md`](../../../update-guide.md) says in words; [[press-rules-own-file]]).
 `press-pins` ([`pins.py`](pins.py)) runs those rules as they are, over trees it is handed,
 and says what they found. A run of part 1 starts it once, after the locks are written
@@ -1762,14 +1762,15 @@ and says what they found. A run of part 1 starts it once, after the locks are wr
 
 The program itself:
 
-- **It is a program of its own, never part of a run's process.** The rules are ten
-  thousand lines written for another program, with a state of their own. Whatever they do
+- **It is a program of its own, never part of a run's process.** The rules are thousands
+  of lines written for another program, with a state of their own. Whatever they do
   — raise, exit, hang on a download — ends in this program, and a run reads an exit code
   and a file.
-- **The rules' file is not edited.** `pins.py` loads it and puts itself in the place of
-  five things the file assumes of the old press: the checkout it walks, the old press's
-  record, its page, its exit, and one read of `git` that a plain tree cannot answer
-  (`pins.py`'s header names each) — and, only while a hand holds GitLab, of a sixth, the
+- **The rules run as the old press ran them.** `pins.py` loads their file and puts itself in
+  the place of five things the file assumes of its surroundings: the tree it walks, a
+  rule's line as it goes, the stall rule's page, the old press's exit, and one read of
+  `git` that a plain tree cannot answer (`pins.py`'s header names each; [`rules.py`](rules.py)'s
+  says what each is there) — and, only while a hand holds GitLab, of a sixth, the
   rules' picker for GitLab («What a hand holds back», below). It refuses a rules file that
   lacks anything it uses, so a rule that was renamed is never read as a rule that found
   nothing.
@@ -2153,7 +2154,7 @@ is handed the same roster and reads none.
   msa2, until the part has run whole («How far a run walks»).
 - **Each box has a lane, and the module makes its command** (`laneOf` in `../press.nix`):
   ssh onto the lane's user with the lane's key — `reboot_trigger_key`, which
-  `../update-press.nix` declares — at the address msa2 pins that box's host key for
+  `../press.nix` declares — at the address msa2 pins that box's host key for
   (`programs.ssh.knownHosts.<box>-mesh`), asking `status`; for msa2 itself, the lane's own
   status script. Beside it each box but msa2 has `reboot`, the same ssh saying `reboot`, which
   part 3 sends; msa2's is `null`, its reboot being part 3's own (`rebootOf`; the roster is a
@@ -2433,8 +2434,11 @@ ending fails the forge's gate. The entry's suite ([`test_feed.py`](test_feed.py)
 there too: the press's lock held and free, a question asked in the instant of a start,
 each part's answer, and every picture the entry can hold — at rest, in flight, a run that
 died, a status and a lock that could not be read, a writer that had to wait. And so does
-the pins' program's ([`test_pins.py`](test_pins.py)), in two halves: the old press's own
-file, loaded as it is and walking trees made there, with the registries, GitHub, `nix`,
+the rules' own checks — `python3 rules.py --self-test`, the file's one command: every rule
+against stubbed registries, GitHub, prefetchers and scratch trees, and the downloads' wait
+under the real `manamesh-follow`, on the PATH a walk has and with the keyring a run is
+handed — and the pins' program's ([`test_pins.py`](test_pins.py)), in two halves: the
+rules' file, loaded as it is and walking trees made there, with the registries, GitHub, `nix`,
 `nix-store` and `manamesh-follow` as stand-ins — every way a remembered image can be
 answered or downloaded among them; and the command itself, handed a small rules file, for
 what the real rules cannot be made to do on purpose — a rule that raises, that calls the

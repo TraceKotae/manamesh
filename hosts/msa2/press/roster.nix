@@ -166,7 +166,7 @@
   # there.
   repos = {
     # msa2's own pull pair, `msa2-deploy-pull` on architecture/manamesh (hosts/msa2/configuration.nix).
-    # The token that merges is the old press's, which ../update-press.nix keeps declared.
+    # The token that merges is the old press's, which ../press.nix declares.
     manamesh = {
       url = "https://forge.manamesh.org/architecture/manamesh.git";
       token = "forge_deploy_token";
@@ -177,7 +177,7 @@
     # `msa2-nixcache-pull` on manamesh/nixci: the pair the cache builder read this repo with
     # until nixci left its targets on 2026-11-15. ../press.nix declares the secret, under the
     # name it was minted with.
-    # The token that merges is the old press's too (../update-press.nix).
+    # The token that merges is the old press's too (../press.nix).
     nixci = {
       url = "https://gitlab.manamesh.org/manamesh/nixci.git";
       token = "nixcache_token_nixci";

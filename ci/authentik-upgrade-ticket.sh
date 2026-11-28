@@ -8,7 +8,7 @@
 # (upstream's upgrade.mdx), and an older image only WARNS on a newer database (lifecycle/migrate.py) — so
 # a move backwards starts, runs on a schema it does not know, and the way back is the Kopia restore
 # (app/authentik/README.md §Backup and restore), never a version rollback through the pin. The press's
-# walker cannot propose one (`line_target_refusal`, hosts/msa2/update-press/update-press.py); this ticket
+# walker cannot propose one (`line_target_refusal`, hosts/msa2/press/rules.py); this ticket
 # exists for the HAND MR — above all the revert of a press MR after its move landed, which is the
 # natural reflex when a new version misbehaves and exactly the move that must not happen.
 #

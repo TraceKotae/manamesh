@@ -123,7 +123,7 @@
 #     quiet for minutes; the hub restarts inside most landings.
 #   * A pipeline is judged by its jobs: a job that really failed is red at once, a job that may
 #     fail or that the runner lost is not, and a pipeline main has moved past is followed into
-#     the one that buried it (the press's rules, hosts/msa2/update-press/update-press.py).
+#     the one that buried it (the press's rules, hosts/msa2/press/rules.py).
 #   * `deploy` and the boxes are asked whether they CARRY the commit, never whether they equal
 #     it: both move on.
 #   * A box's red counts when it is newer than the merge and names this commit.

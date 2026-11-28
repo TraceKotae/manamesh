@@ -8,7 +8,7 @@
 # two-major jump on data-ful state before it touches anything ("It is only possible to
 # upgrade one major version at a time"), and it refuses a downgrade the same way. The press's
 # walker cannot propose a skip by construction (`pick_major` asks for N+1 only —
-# hosts/msa2/update-press/update-press.py), so this ticket exists for the HAND MR: a recipe
+# hosts/msa2/press/rules.py), so this ticket exists for the HAND MR: a recipe
 # edited by a person, or a walker regression, is parked here rather than refused on the box
 # with the service down until someone reverts.
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""press-pins — the pins an update moves, decided by the old press's rules as they are
+"""press-pins — the pins an update moves, decided by the press's rules as they are
 (ADR-0102, decision 11, and its amendments of 2026-11-16 on the pins and of 2026-11-17 on
 what a run remembers).
 
@@ -10,18 +10,18 @@ image recipe's tag, digest and hash; an image line in a CI file, the runner's co
 Kestra flow; a build's upstream source at a commit; GitLab's own version, which moves along
 its upgrade path; the NetBird sidecar, which follows the host's agent; nixci's runner binary.
 What moves each of them, how far, and that a subject which cannot be read is HELD by name
-while the rest go on, are the rules the old press ran
-(hosts/msa2/update-press/update-press.py, `prefetch_pins` and `nixci_runner_write`;
-update-guide.md says them in words). This program restates none of them. It loads that file
-as it is, stands in for what the file assumes of its surroundings, runs its rules over the
-trees it is handed, and says what they found:
+while the rest go on, are the press's rules (press/rules.py, `prefetch_pins` and
+`nixci_runner_write`; update-guide.md says them in words), which the old press ran until its
+file went and which moved out of it unchanged (2026-11-28). This program restates none of
+them. It loads that file as it is, stands in for what the file assumes of its surroundings,
+runs its rules over the trees it is handed, and says what they found:
 
-    --rules FILE   the old press's file, unchanged
+    --rules FILE   the press's rules, press/rules.py
     --plan FILE    what to walk (THE PLAN, below): part 1 writes one for every run
                    (prepare.py), and a hand writes one for a drill
     --out FILE     what was found (THE RESULT, below), renamed into place
 
-It runs as a program of its own, never inside part 1's process: the rules are ten thousand
+It runs as a program of its own, never inside part 1's process: the rules are thousands of
 lines written for another program, with a state of their own, and whatever they do — raise,
 exit, hang on a download — ends here, where part 1 reads an exit code and a file.
 
@@ -29,8 +29,9 @@ WHAT IT STANDS IN FOR — and it touches nothing else of the rules' file:
     WORK_DIR           the rules walk one checkout, named by a global of their module:
                        here the plan's tree of the repo the rules call their own
                        (`GITLAB_RUNNER_RECIPE["repo"]`)
-    write_state        the old press's record and its walk on the wall: here one line on
-                       stdout, so the old record's file is never written
+    write_state        a rule's line as it goes, which the old press wrote into its record
+                       and the rules print as their own: here one line of this program's on
+                       stdout
     ntfy               a page. The old press paged when its stall rule stopped a download;
                        here that is a line on stdout and the subject's hold, by name, in
                        the result — a hold pages nobody (Daniel, 2026-11-16)
@@ -196,14 +197,13 @@ NEEDS = ("prefetch_pins", "nixci_runner_write", "_state", "WORK_DIR", "write_sta
 WARNINGS = ("successor", "successor_pending", "outside", "line_pending")
 
 # The tools a walk calls, by the names the rules' own list gives them (`REQUIRED_TOOLS`, which
-# says what each is for). That list is the old press's whole one; the rest of it served the
-# old press's workspace and its ladder, and is named here too, so that a tool the rules come
-# to require is one somebody placed — the suite holds the two lists together to the rules'.
-# A walk that lacks one is refused before anything is touched: a missing tool is a fault of
-# the configuration, never a hold. A dry walk downloads nothing and needs `nix` alone.
+# says what each is for). The suite holds this list to the rules', so that a tool the rules
+# come to require is one somebody placed; the old press's own four — its workspace's and its
+# ladder's — left that list with its file (2026-11-28). A walk that lacks one is refused
+# before anything is touched: a missing tool is a fault of the configuration, never a hold.
+# A dry walk downloads nothing and needs `nix` alone.
 WALK_TOOLS = ("nix", "nix-prefetch-docker", "nix-prefetch-git", "prefetch-yarn-deps", "tar",
               "nix-hash", "manamesh-follow", "gpgv", "nix-prefetch-url")
-LADDER_TOOLS = ("git", "systemctl", "ssh", "journalctl")
 DRY_TOOLS = ("nix",)
 # What this program's own rule calls beside them, and what for (A RUN FETCHES AN IMAGE ONCE):
 # no tool of the rules', so in no list of theirs. A walk that lacks one is refused the same.
@@ -362,8 +362,8 @@ def lacking(rules, dry, which=shutil.which):
 # ---------------------------------------------------------------- the stand-ins
 
 def stand_in(rules, asked, memory):
-    """Put this program in the place of what the rules assume of the old press (the header
-    says each), and count every request the walk sends, by host."""
+    """Put this program in the place of what the rules assume of their surroundings (the
+    header says each), and count every request the walk sends, by host."""
     def write_state(point, detail="", verdict=None, skip=False, k=None, n=None):
         say(detail or point)
 

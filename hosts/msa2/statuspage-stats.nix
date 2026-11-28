@@ -33,7 +33,7 @@ let
   demand = config.manamesh.hubDemand;
 
   # The rpi5 control node's Gatus, by IP (no DNS record for the control node — the
-  # update-press.nix GATUS_API precedent).
+  # old press's GATUS_API precedent).
   gatusApi = "http://100.94.182.150:8080/api/v1";
 
   # NAME is the lane's host on the wall. Statuspage-compatible pages only (summary.json +

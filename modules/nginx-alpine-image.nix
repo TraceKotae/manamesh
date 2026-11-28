@@ -59,7 +59,7 @@
 { pkgs }:
 let
   # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
-  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # amendment). The walker in press/rules.py re-resolves `trackedTag`'s digest on every
   # press — the same digest is "current", a new one IS the version move — reads the version
   # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
   # compose the label below, prefetches by digest and rewrites the three pin lines; anything

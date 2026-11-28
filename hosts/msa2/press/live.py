@@ -318,7 +318,7 @@ folder each job writes its stamp into, named by the job; PRESS_BACKUP_BOUND_S, h
 jobs may take; PRESS_BACKUP_ASK_S, how long the backup box is asked; PRESS_KOPIA, the jobs' own
 kopia-mesh. And for the reboots: PRESS_REBOOT_BOUND_S, how long a box may take to come back
 from its send, and PRESS_REBOOT_POLL_S, how often it is asked meanwhile — the old press's 20
-minutes and 15 s (update-press.py, WAVE_MAX_S, WAVE_POLL_S), the first set as a default a drill's
+minutes and 15 s (its WAVE_MAX_S and WAVE_POLL_S), the first set as a default a drill's
 runtime drop-in may shorten, which lives until msa2's own reboot; PRESS_REBOOT_UNIT_BOUND_S, how long
 a box's own reboot unit may work, from the send (A BOX'S OWN WAY DOWN); the roster hands each box its
 `lane` and its `reboot`, and `stage.ask_s`, how long one ask may take, `stage.tries`, part 2's

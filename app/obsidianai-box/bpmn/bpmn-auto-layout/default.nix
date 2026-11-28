@@ -3,7 +3,7 @@
 # runs it and nothing else does (app/obsidianai-box/README.md, "BPMN diagrams").
 #
 # The command exists only in the 2.0.0 pre-releases (npm's `next`; 1.3.0, its `latest`, is a library
-# alone), so the press follows their tags (update-press.py's source walk, `tags:`) — the shape's one
+# alone), so the press follows their tags (press/rules.py's source walk, `tags:`) — the shape's one
 # number is the pre-release's, and the version is spelled around it — and reports the final 2.0.0 as the
 # successor when it is published; that hop is a change of its own.
 #

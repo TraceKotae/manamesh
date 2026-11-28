@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The suite of press-pins (pins.py, beside this file): every ending the program has, fired
 once. It runs where msa2's system is built (hosts/msa2/press.nix), on the unit's own PATH, so
-a broken ending — or an edit to the old press's rules that this program no longer fits —
+a broken ending — or an edit to the press's rules that this program no longer fits —
 fails the gate and the box's converge, never the first run that meets it. By hand:
 `python3 hosts/msa2/press/test_pins.py`.
 
-Two halves. THE RULES AS THEY ARE: the old press's own file is loaded unchanged and walks
+Two halves. THE RULES AS THEY ARE: the press's rules (rules.py) are loaded as they are and walk
 trees made here, with its surroundings replaced at the seams a walk leaves the box by — the
 registries and GitHub (the rules' two clients), the door every other request goes through,
 `manamesh-follow`, `nix` and `nix-store`, the last three as stand-ins written into a folder
@@ -34,11 +34,9 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PINS = os.path.join(HERE, "pins.py")
-# The old press's file: beside this one where the build copies the suite, and in its own
-# folder in the repo.
+# The press's rules: beside this file, in the repo and where the build copies the suite.
 RULES = next((path for path in (os.environ.get("PRESS_RULES") or "",
-                                os.path.join(HERE, "update-press.py"),
-                                os.path.join(HERE, "..", "update-press", "update-press.py"))
+                                os.path.join(HERE, "rules.py"))
               if path and os.path.exists(path)), None)
 
 
@@ -220,10 +218,10 @@ class Answer:
 
 
 class RulesAsTheyAre(unittest.TestCase):
-    """The old press's file, loaded unchanged, walking trees made here."""
+    """The press's rules, loaded as they are, walking trees made here."""
 
     def setUp(self):
-        self.assertIsNotNone(RULES, "the old press's rules were not found beside the suite")
+        self.assertIsNotNone(RULES, "the press's rules were not found beside the suite")
         # The rules read files without closing them by hand, as they always did. That is
         # their file's, which this suite leaves as it is.
         warnings.simplefilter("ignore", ResourceWarning)
@@ -507,9 +505,10 @@ class RulesAsTheyAre(unittest.TestCase):
                                             "paths": "not asked", "reason": None})
         self.assertEqual((self.calls("nix-paths"), self.calls("nix-store")), ([], []))
         self.assertIn("the images' hashes: 0 known, 2 fetched", said)
-        # The old press's record is never written, and its words are on stdout.
+        # The rules' own narration is stood in for — no line of their write_state reaches
+        # stdout — and their words are this program's.
         self.assertIn("[press-pins] gitlab: HELD", said)
-        self.assertNotIn("state not written", said)
+        self.assertNotIn("[press-rules]", said)
         self.assertIn("3 moved, 3 held, 2 current", said)
 
     def test_two_walks_that_move_the_same_write_the_same_lines(self):
@@ -1010,10 +1009,9 @@ class RulesAsTheyAre(unittest.TestCase):
         # The two repos the rules name are the ones the press's roster names.
         self.assertEqual((rules.GITLAB_RUNNER_RECIPE["repo"], rules.NIXCI_RUNNER_PIN["repo"]),
                          ("manamesh", "nixci"))
-        # Every tool the rules require is one this program has placed: the walk's, or the
-        # old press's ladder's. A tool the rules come to require reds this until it is placed.
-        self.assertEqual(sorted(pins.WALK_TOOLS + pins.LADDER_TOOLS), sorted(rules.REQUIRED_TOOLS))
-        self.assertEqual(set(pins.WALK_TOOLS) & set(pins.LADDER_TOOLS), set())
+        # Every tool the rules require is one this program has placed, and no other. A tool
+        # the rules come to require reds this until it is placed.
+        self.assertEqual(sorted(pins.WALK_TOOLS), sorted(rules.REQUIRED_TOOLS))
         self.assertLessEqual(set(pins.DRY_TOOLS), set(pins.WALK_TOOLS))
         # This program's own tool is none of the rules', so their list cannot place it.
         self.assertEqual(set(pins.OWN_TOOLS) & set(rules.REQUIRED_TOOLS), set())

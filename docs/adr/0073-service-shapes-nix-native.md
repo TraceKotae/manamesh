@@ -374,3 +374,10 @@ estate's inputs (Daniel, 2026-11-10: *"even if its 14d for example"*). The timer
 kept off behind [[boot-counting]] was the old unit's and never came; part 1 of the rebuilt
 press runs on a schedule of its own, and what its later parts need before they run by
 themselves is ADR-0102's to say.
+
+## Amendment (2026-11-28): the old program's file is gone
+
+The rules of what an update moves left the old program's file for one of their own,
+`hosts/msa2/press/rules.py`, with their checks and every rule as it was, and the rest of that file
+and its module were deleted ([[press-rules-own-file]];
+[ADR-0102](0102-the-press-in-three-parts.md), its amendment of the day).

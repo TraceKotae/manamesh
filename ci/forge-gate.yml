@@ -279,7 +279,7 @@ flake-check:
 # to app/authentik/image.nix three times — the first step below, the declared-pin lint, and the press,
 # which moves it in the recipe's commit (`lockstep` there) or holds Authentik by name. The scratch
 # database is the pod's own PostgreSQL, a SERVICE beside the job (`# tracked:`, moved by the press like
-# every image line — the one services form the lint reads, update-press.py CI_HOMES). Fence: nixci's
+# every image line — the one services form the lint reads, press/rules.py CI_HOMES). Fence: nixci's
 # allowed_images admits ghcr.io/goauthentik/server*; services ride the runner's unfenced default
 # ([[gate-runner-services-fence]]).
 #

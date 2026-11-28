@@ -11,7 +11,7 @@ WHAT IT READS. Every row's newest result on the watch-tower's Gatus, one result 
 `/api/v1/endpoints/statuses?page=1&pageSize=1`: Gatus pages a row's results, never its rows —
 at the address the module hands over (hosts/msa2/press.nix, `gatusStatuses`). From msa2's host
 that read answered 81 rows in 18.7 kB and 0.16 s (2026-11-24); it is the old press's read
-(update-press.py, `red_keys`), whose «a row with no result yet is no row» stands: a push row
+(its `red_keys`), whose «a row with no result yet is no row» stands: a push row
 exists only after its first push.
 
 THREE ANSWERS (`green`), never two — a probe that could not look reports unread, never fine:
@@ -48,7 +48,7 @@ import urllib.error
 import urllib.request
 
 GREEN, RED, UNREAD = "green", "red", "unread"
-# How long one read may take: the old press's own, for the same read (update-press.py).
+# How long one read may take: the old press's own, for the same read.
 ASK_S = 20
 # Gatus's group for a box's reboot debt, and how it keys a row of it (`<group>_<name>`).
 DEBT_GROUP = "reboot"

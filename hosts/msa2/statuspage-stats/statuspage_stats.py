@@ -134,7 +134,7 @@ def fetch_json(url: str, timeout: float = FETCH_TIMEOUT_S) -> object:
 def gatus_verdict(api: str, fetch=fetch_json) -> dict:
     """Is anything on Gatus red right now? `red`, `green` or `unread`.
 
-    The press's definition, read the same way (update-press.py `gatus_red_endpoints`): an
+    The press's definition, read the same way (the old press's `gatus_red_endpoints`): an
     endpoint is red when its LATEST result did not succeed. `pageSize=1` asks for that one
     result per endpoint (~15 kB for the estate's rows) where the press's `pageSize=100`
     would carry each row's history.
