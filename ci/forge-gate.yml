@@ -531,9 +531,9 @@ declared-pin:
         exit 1
       fi
       echo "$out"
-      echo "$out" | grep -q 'unwaived @sha256: reference' || { echo "ERROR: the seeded digest was not named"; exit 1; }
-      echo "$out" | grep -q 'bare tag' || { echo "ERROR: the seeded bare tag was not named"; exit 1; }
-      echo "$out" | grep -q 'undeclared source hash' || { echo "ERROR: the seeded source hash was not named"; exit 1; }
+      grep -q 'unwaived @sha256: reference' <<<"$out" || { echo "ERROR: the seeded digest was not named"; exit 1; }
+      grep -q 'bare tag' <<<"$out" || { echo "ERROR: the seeded bare tag was not named"; exit 1; }
+      grep -q 'undeclared source hash' <<<"$out" || { echo "ERROR: the seeded source hash was not named"; exit 1; }
       echo "fixture correctly rejected, all three teeth named"
 
 # image-ident (ADR-0065 roadmap 1, ported from .github/workflows/image-ident.yml on
@@ -819,6 +819,9 @@ private-key-guard:
 # (the config's alerting header holds the rule; >1 needs a written reason beside the
 # row — explicitness is what this gate can check, the reason is the review's job).
 # Red-on-seeded every run, the needs-lint mold: a thresholdless heartbeat row must fail.
+# A check yq could not run is UNREAD by name, and the job runs the rest before it fails —
+# the runner's errexit would otherwise end it at that read, silent on every check after
+# ([[gate-job-grep-q-pipes]]).
 gatus-config:
   extends: .gate-job
   stage: gate
@@ -831,23 +834,25 @@ gatus-config:
       fail=0
       [ "$(yq eval '.endpoints | length' "$f")" -gt 0 ] \
         || { echo "ERROR: $f — no endpoints[]: parse failure or gutted file"; fail=1; }
-      bad=$(yq eval '.endpoints[] | select((.url // "") == "" or ((.conditions // []) | length) == 0 or (.name // "") == "" or (.group // "") == "") | .name // "<unnamed>"' "$f")
+      bad=$(yq eval '.endpoints[] | select((.url // "") == "" or ((.conditions // []) | length) == 0 or (.name // "") == "" or (.group // "") == "") | .name // "<unnamed>"' "$f") || bad="UNREAD — yq failed (its error is above)"
       [ -z "$bad" ] \
         || { echo "ERROR: $f — endpoints entries missing url/conditions/name/group: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
-      bad=$(yq eval '(.external-endpoints // [])[] | select((.name // "") == "" or (.group // "") == "" or (.token // "") == "") | .name // "<unnamed>"' "$f")
+      bad=$(yq eval '(.external-endpoints // [])[] | select((.name // "") == "" or (.group // "") == "" or (.token // "") == "") | .name // "<unnamed>"' "$f") || bad="UNREAD — yq failed (its error is above)"
       [ -z "$bad" ] \
         || { echo "ERROR: $f — external-endpoints entries missing name/group/token: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
-      bad=$(yq eval '(.external-endpoints // [])[] | select(has("url") or has("conditions") or has("interval")) | .name // "<unnamed>"' "$f")
+      bad=$(yq eval '(.external-endpoints // [])[] | select(has("url") or has("conditions") or has("interval")) | .name // "<unnamed>"' "$f") || bad="UNREAD — yq failed (its error is above)"
       [ -z "$bad" ] \
         || { echo "ERROR: $f — external-endpoints entries carrying pull-probe keys (url/conditions/interval), the #714 crash shape: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
-      bad=$(yq eval "$hb_expr" "$f")
+      bad=$(yq eval "$hb_expr" "$f") || bad="UNREAD — yq failed (its error is above)"
       [ -z "$bad" ] \
         || { echo "ERROR: $f — heartbeat endpoints whose alerts omit explicit failure-threshold/success-threshold (thresholds multiply a heartbeat's interval and race past 1 — tolerance lives in the interval; see the file's alerting header): $(echo "$bad" | tr '\n' ' ')"; fail=1; }
       seed=$(mktemp)
       printf '%s\n' 'external-endpoints:' '  - name: hb' '    group: seed' '    token: "t"' '    heartbeat:' '      interval: 5m' '    alerts:' '      - type: ntfy' > "$seed"
-      seedbad=$(yq eval "$hb_expr" "$seed")
-      [ -n "$seedbad" ] \
-        || { echo "ERROR: seeded thresholdless heartbeat row PASSED the check — the gate lost its teeth"; fail=1; }
+      if ! seedbad=$(yq eval "$hb_expr" "$seed"); then
+        echo "ERROR: yq could not read the seeded heartbeat row — the gate's teeth are unread"; fail=1
+      elif [ -z "$seedbad" ]; then
+        echo "ERROR: seeded thresholdless heartbeat row PASSED the check — the gate lost its teeth"; fail=1
+      fi
       [ "$fail" = 0 ] && echo "gatus config shape OK (heartbeat thresholds explicit; seeded row correctly rejected)"
       exit "$fail"
 
