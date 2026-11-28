@@ -137,11 +137,14 @@ task when wanted — flip `EnableTonemapping` only with that proof.
 
 ## Access
 
-`acc_jellyfin → scar_jellyfin:443` (Daniel's devices, posture-gated), plus
-`srv_acc_monitor` (Gatus's `/health` probe) and `srv_acc_jellyfin` (msa2's ytqueue-prune poke +
-kestra's media-rescan flow — both authenticate above L4 with their own Jellyfin API keys, which
-are DB rows in the tree, not sops values here). Friends get a reviewed peer-append **plus** a
-Jellyfin user account each. The playback device must run NetBird.
+`acc_jellyfin → scar_jellyfin:443` (Daniel's devices and, since 2026-11-28, Robin's phone, iPad and
+PC; posture-gated), plus `srv_acc_monitor` (Gatus's `/health` probe) and `srv_acc_jellyfin` (msa2's
+ytqueue-prune poke + kestra's media-rescan flow — both authenticate above L4 with their own Jellyfin
+API keys, which are DB rows in the tree, not sops values here). A friend gets a reviewed peer-append
+**plus** a Jellyfin user account of their own, made in the app, which is where the libraries they
+see are chosen — Robin is the first ([[robin-media-exit-optin]]). The playback device must run
+NetBird, and a browser opens `https://jellyfin.manamesh.org`: `http://` hangs, since the mesh
+opens 443 alone (new-user-onboarding.md §3).
 
 ## Secrets
 

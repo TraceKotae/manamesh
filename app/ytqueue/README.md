@@ -136,9 +136,15 @@ recorded here. They agree with the registry above **by convention**.
 
 ## Access
 `acc_ytqueue -> scar_ytqueue:443` (`netbird/policies.tf`), `acc_baseline` posture-gated — ytqueue's entire
-inbound mesh surface. **Daniel-only** (nixmain + daniel-pixel6 + winmain + nixsurfer); a download portal has
-no friend audience. The mesh IS the auth gate (v1 has no app-level login — the submission path stays
-frictionless for the extension). The submitting device must run NetBird.
+inbound mesh surface. **Daniel's devices** (nixmain + daniel-pixel6 + winmain + nixsurfer) and, since
+2026-11-28, **Robin's phone, iPad and PC** (ADR-0042's amendment of that date, [[robin-media-exit-optin]]).
+The mesh IS the auth gate (v1 has no app-level login — the submission path stays frictionless for the
+extension), so everyone in `acc_ytqueue` shares the one queue and history with the same rights: submit,
+cancel, remove records, edit presets and tasks — `pipeline` among them, which the default target rests
+on. Nobody deletes a file through it: `remove_files`, the file browser's control and the console stay at
+YTPTube's off defaults (read at v2.7.7) and `compose.yaml` turns none on. The submitting device must run
+NetBird, and a browser opens `https://ytqueue.manamesh.org`: `http://` hangs, since the mesh opens 443
+alone and drops the rest without answering (new-user-onboarding.md §3; Daniel's phone, 2026-11-28).
 
 **YTPTube 2.7 has accounts, switched ON by default, and this pod switches them off** (`YTP_DISABLE_AUTH=true`
 in `compose.yaml`, ADR-0042's 2026-09-17 amendment). Without it the UI opens on "Create your account" and

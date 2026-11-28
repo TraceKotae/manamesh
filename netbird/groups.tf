@@ -470,13 +470,14 @@ resource "netbird_group" "acc_vaultwarden" {
   lifecycle { create_before_destroy = true }
 }
 
-# acc_jellyfin -> scar_jellyfin:443 (media server) — Daniel's PERSONAL media library: the Jellyfin web
-# UI + the native clients' streaming/API. Daniel's devices ONLY at birth (nixmain + daniel-pixel6 +
-# winmain + nixsurfer) — the launch-then-share cadence (n8n/vaultwarden); FRIENDS join later via a
-# reviewed peers-append here PLUS a Jellyfin account each (the acc_nextcloud/Robin pattern, ADR-0002),
-# and their playback device must run NetBird. A media server is watched per-person from any device, so
-# all of Daniel's devices are in from birth. Declarative membership (all peers enrolled long ago;
-# auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
+# acc_jellyfin -> scar_jellyfin:443 (media server) — the Jellyfin web UI + the native clients'
+# streaming/API, for Daniel's devices (nixmain + daniel-pixel6 + winmain + nixsurfer, all in from birth:
+# a media server is watched per-person from any device) and, since 2026-11-28, Robin's three — Daniel:
+# "Robins phone and pc gets access to jellyfin and ytqueue", "Robins ipad joins ytqueue and jellyfin"
+# ([[robin-media-exit-optin]]). A friend is a reviewed peers-append here PLUS a Jellyfin account of
+# their own, made in the app (ADR-0040; app/jellyfin/README.md «Access»), and their playback device
+# must run NetBird. Declarative membership (all peers enrolled long ago; auto_groups can't retag them)
+# via the data sources declared above for acc_nextcloud.
 resource "netbird_group" "acc_jellyfin" {
   name = "acc_jellyfin"
   peers = sort([
@@ -484,17 +485,21 @@ resource "netbird_group" "acc_jellyfin" {
     data.netbird_peer.daniel_pixel6.id, # Jellyfin on his phone (a key playback device)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop client)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (client from NixOS)
+    data.netbird_peer.robin_pixel6.id,   # Robin's phone (peer "oriole")
+    data.netbird_peer.robin_ipad.id,     # Robin's iPad
+    data.netbird_peer.robin_mainpc.id,   # Robin's PC (RobinsPC)
   ])
   lifecycle { create_before_destroy = true }
 }
 
-# acc_ytqueue -> scar_ytqueue:443 (the YouTube download-job portal, ADR-0042) — Daniel's PERSONAL download
-# portal: the YTPTube queue UI + REST API (job submission). Daniel's devices ONLY (nixmain + daniel-pixel6 +
-# winmain + nixsurfer) — the launch-then-share cadence (jellyfin/vaultwarden); a download portal has no friend
-# audience. The browser extension/bookmarklet that submits jobs runs ON these devices, so the mesh (this
-# group) IS the auth gate. Feeds jellyfin's libraries + nextcloud via the tank/media/<target>/ subtree.
-# Declarative membership (all peers enrolled long ago; auto_groups can't retag them) via the data sources
-# declared above for acc_nextcloud.
+# acc_ytqueue -> scar_ytqueue:443 (the YouTube download-job portal, ADR-0042) — the YTPTube queue UI +
+# REST API (job submission), for Daniel's devices (nixmain + daniel-pixel6 + winmain + nixsurfer) and,
+# since 2026-11-28, Robin's three (Daniel; ADR-0042's amendment of that date, [[robin-media-exit-optin]]).
+# YTPTube runs without a login here (YTP_DISABLE_AUTH), so the mesh (this group) IS the auth gate, and
+# every member shares the one queue and history with the same rights — submit, cancel, remove records,
+# edit presets and tasks; delete no file (app/ytqueue/README.md «Access»). Feeds jellyfin's libraries +
+# nextcloud via the tank/media/<target>/ subtree. Declarative membership (all peers enrolled long ago;
+# auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
 resource "netbird_group" "acc_ytqueue" {
   name = "acc_ytqueue"
   peers = sort([
@@ -502,6 +507,9 @@ resource "netbird_group" "acc_ytqueue" {
     data.netbird_peer.daniel_pixel6.id, # queue a video from his phone (share-to-download)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop submission)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (submission from NixOS)
+    data.netbird_peer.robin_pixel6.id,   # Robin's phone (peer "oriole")
+    data.netbird_peer.robin_ipad.id,     # Robin's iPad
+    data.netbird_peer.robin_mainpc.id,   # Robin's PC (RobinsPC)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -749,10 +757,11 @@ resource "netbird_group" "srv_acc_monitor" {
 
 # acc_exit -> the Mullvad exit node (ADR-0037) — the DISTRIBUTION group for the 0.0.0.0/0 + ::/0
 # routes (routes.tf, cycle C): its members are the devices that may OPT IN to route their internet
-# traffic out through Mullvad (NetBird's per-device exit-node toggle; account-wide Auto-Apply stays
-# OFF). NOT a service-access group — there is no scar_exit:443 surface; the only policy is the
-# NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability (policies.tf), posture-gated
-# like every human grant. Daniel's personal devices only (phone + nixsurfer hybrid); adding more
+# traffic out through Mullvad (NetBird's per-device exit-node toggle; the routes' skip_auto_apply keeps
+# the exit off until a device picks it — until 2026-11-28 the routes left it unset and NetBird switched
+# the exit on by itself, routes.tf). NOT a service-access group — there is no scar_exit:443 surface;
+# the only policy is the NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability
+# (policies.tf), posture-gated like every human grant. Daniel's personal devices only (the phone); adding more
 # of his devices is a one-line peers append — friends are NEVER added here (personal egress obfuscation, the acc_vault
 # posture); NEITHER is nixmain — the admin workstation must keep INDEPENDENT egress, since a down
 # exit pod = no internet for an exit-USING device and the pod is on msa2 (so msa2-down kills both;
@@ -864,7 +873,7 @@ resource "netbird_group" "scar_vaultwarden" {
   lifecycle { create_before_destroy = true }
 }
 # jellyfin — the media-server pod sidecar (the vaultwarden H2S class). nginx terminates the wildcard on
-# :443; Daniel-only media library, mesh-only. Hardware transcode rides the host iGPU (ADR-0039) via
+# :443; the media library of Daniel and Robin, mesh-only. Hardware transcode rides the host iGPU (ADR-0039) via
 # /dev/dri — a HOST capability the app container opts into, never a mesh surface. SQLite backend, no DB.
 resource "netbird_group" "scar_jellyfin" {
   name = "scar_jellyfin"
@@ -892,7 +901,7 @@ resource "netbird_group" "scar_kestra" {
   lifecycle { create_before_destroy = true }
 }
 # ytqueue — the YouTube download-portal pod sidecar (ADR-0042; the vaultwarden/jellyfin H2S class). nginx
-# terminates the wildcard on :443 (the YTPTube queue UI + REST API); Daniel-only download portal, mesh-only.
+# terminates the wildcard on :443 (the YTPTube queue UI + REST API); the download portal of Daniel and Robin, mesh-only.
 # The pod also carries a bgutil POT-provider sidecar (yt-dlp Proof-of-Origin backstop) on 127.0.0.1:4416,
 # pod-internal — never a mesh surface. Writes downloads to tank/media/<target>/ (NFS, gid 33) for jellyfin +
 # nextcloud to consume; egress (yt-dlp -> googlevideo) is plain through the sidecar netns. Identity-only group

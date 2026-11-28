@@ -506,8 +506,8 @@ resource "netbird_policy" "srv_acc_kestra_tcp" {
 }
 
 # acc_jellyfin -> scar_jellyfin:443 — the Jellyfin web UI + the native clients' API (streaming,
-# transcode-on-demand, the same-port WebSocket for real-time), for Daniel's devices ONLY at birth (the
-# launch-then-share cadence; friends append later, one reviewed peer + a Jellyfin account each).
+# transcode-on-demand, the same-port WebSocket for real-time), for Daniel's devices and, since
+# 2026-11-28, Robin's three (acc_jellyfin in groups.tf; each friend one reviewed peer + a Jellyfin account).
 # Human-facing => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). This one
 # rule is Jellyfin's entire INBOUND mesh surface; hardware transcode rides the host iGPU (ADR-0039), not
 # the mesh. The Pi's Gatus prober gets its own grant in cycle 3 (srv_acc_gatus_tcp), once the name exists.
@@ -527,8 +527,8 @@ resource "netbird_policy" "acc_jellyfin_tcp" {
 }
 
 # acc_ytqueue -> scar_ytqueue:443 — the YouTube download portal (ADR-0042): the YTPTube queue UI + REST API
-# (job submission), behind the pod's nginx. Daniel's devices ONLY (the launch-then-share cadence; a download
-# portal has no friend audience). Human-facing => the acc_baseline hygiene floor applies to its SOURCES
+# (job submission), behind the pod's nginx. Daniel's devices and, since 2026-11-28, Robin's three (ADR-0042's
+# amendment of that date; no app login, so the group is the gate). Human-facing => the acc_baseline hygiene floor applies to its SOURCES
 # (posture-checks.tf). This one rule is ytqueue's entire INBOUND mesh surface; the bgutil POT provider is
 # pod-internal (127.0.0.1:4416) and yt-dlp's egress is plain through the sidecar netns. The Pi's Gatus prober
 # joins srv_acc_monitor_tcp's destinations in cycle 3, once the name exists.

@@ -32,6 +32,12 @@ Only the client's **setup key** path is used — no login, ever (ADR-0013).
 - **Windows: a hardened or third-party firewall can silently refuse outbound to the mesh** — symptom: browser hangs with no error while `curl.exe -v` shows `connect … failed: Bad access` (WSAEACCES) in milliseconds, DNS resolving fine (first friend, 2026-06-12). Fix scoped, not broad: allow outbound to `100.94.0.0/16` (`New-NetFirewallRule -DisplayName "manamesh outbound" -Direction Outbound -RemoteAddress 100.94.0.0/16 -Action Allow`, or the equivalent in the third-party suite).
 - The device's **hostname becomes the peer name** — PR-2 looks the peer up by that exact name, so make sure it is unique on the mesh (rename the device first if it's a generic default; Pixel 6s enroll as the board codename `oriole` — rename the peer at registration, see `netbird/groups.tf`).
 - Services need the NetBird client *connected* to work; that is expected, not a bug to support away.
+- **Open a service as `https://<name>.manamesh.org`, never `http://`.** Every service's policy opens tcp/443
+  alone, and NetBird drops what a policy does not open without answering, so an `http://` address — a typed
+  one, an old bookmark, a browser that does not upgrade — hangs until the browser gives up, with no error
+  to read. Measured 2026-11-28 ([[robin-media-exit-optin]]): from nixmain `https://ytqueue.manamesh.org`
+  answered 200 in 0.12 s and `http://` timed out, its SYNs counted by the sidecar's final DROP; Daniel's
+  phone "did not respond" over `http://` and loaded over `https://`.
 
 Check: the peer appears in the peers API with its `frd_*` group attached (and nothing else but `All`).
 

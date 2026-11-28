@@ -36,6 +36,10 @@
   own stack (Mesa 25.0.7 radeonsi), measured on the iGPU before the move; the node goes into the
   pod under its by-path name and under its kernel name, because libdrm takes a node for a render
   node only by the latter (ADR-0039's amendment of this date).
+- Amended: 2026-11-28 ([[robin-media-exit-optin]]) — **the first friend viewer, as the Decision
+  foresaw**: Robin's phone, iPad and PC join `acc_jellyfin` (Daniel: *"Robins phone and pc gets
+  access to jellyfin and ytqueue"*, *"Robins ipad joins ytqueue and jellyfin"*) — the Decision's
+  reviewed peer-append — and she signs in with a Jellyfin account of her own, made in the app.
 
 ## Context
 

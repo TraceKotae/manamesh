@@ -45,10 +45,10 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.srv_acc_monitor.id,    # the watch-tower (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
     netbird_group.acc_status.id,         # Daniel resolves status.manamesh.org (Phase 9, ADR-0033, Increment 4; the dashboard)
     netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
-    netbird_group.acc_jellyfin.id,       # Daniel resolves jellyfin.manamesh.org (the media server; Daniel-only)
+    netbird_group.acc_jellyfin.id,       # Daniel and Robin resolve jellyfin.manamesh.org (the media server, ADR-0040)
     netbird_group.acc_kestra.id,         # Daniel resolves kestra.manamesh.org (workflow orchestration, ADR-0041; Daniel-only)
     netbird_group.acc_hub.id,            # hub.manamesh.org resolvers (ADR-0062) — current members ride hosts/admin; this future-proofs phone/laptop appends
-    netbird_group.acc_ytqueue.id,        # Daniel resolves ytqueue.manamesh.org (the YouTube download portal, ADR-0042; Daniel-only)
+    netbird_group.acc_ytqueue.id,        # Daniel and Robin resolve ytqueue.manamesh.org (the YouTube download portal, ADR-0042)
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
     netbird_group.acc_games.id,          # the gaming audience resolves games./factorio.manamesh.org (ADR-0045; friend-facing as friends join)
     netbird_group.srv_acc_nixcache.id,   # cache consumers resolve nixcache.manamesh.org (ADR-0060) — membership alone suffices, whatever other groups a fleet machine has
@@ -74,8 +74,9 @@ resource "netbird_dns_zone" "manamesh" {
 # the exit toggled OFF. A lenient resolver (Android) silently falls back; systemd-resolved does NOT →
 # dead DNS for every non-mesh name while off-exit, which is a laptop's normal state (this broke
 # nixsurfer, the 2nd exit device, 2026-07-14). So exit-node DNS privacy is a CLIENT concern, NOT a
-# mesh push: point the device's resolver at Mullvad DoT (tls://194.242.2.2#dns.mullvad.net; Android
-# Private DNS = dns.mullvad.net) — reachable on AND off exit, no dependency on the exit pod. The mesh
+# mesh push: point the device's resolver at Mullvad DoT (tls://194.242.2.2#dns.mullvad.net; NOT on
+# Android, whose Private DNS bypasses NetBird's resolver and stays Off — new-user-onboarding.md §3)
+# — reachable on AND off exit, no dependency on the exit pod. The mesh
 # does IP obfuscation; DoT does resolver privacy; the two are decoupled. acc_exit still resolves
 # manamesh.org via the zone above (a separate construct, unaffected); off-exit, non-mesh names use the
 # device's own resolver. Client recipe: app/exit/README.md "DNS". (If this is ever reconsidered: the
@@ -202,7 +203,7 @@ resource "netbird_dns_record" "kestra" {
 
 # ytqueue — the YouTube download-job portal (ADR-0042). Its sidecar enrolled at the cycle-2 pod deploy
 # (peer `ytqueue`), so this lookup resolves. Reachable on :443 via acc_ytqueue -> scar_ytqueue
-# (policies.tf); resolution distributed to acc_ytqueue (zone above). Daniel-only.
+# (policies.tf); resolution distributed to acc_ytqueue (zone above). Daniel's devices and Robin's.
 data "netbird_peer" "ytqueue" { name = "ytqueue" }
 
 resource "netbird_dns_record" "ytqueue" {

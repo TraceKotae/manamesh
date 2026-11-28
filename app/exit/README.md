@@ -75,14 +75,18 @@ toggle on the device):
 
 **Make it available to a device** (one-line PR — the approval gate, ADR-0002):
 - Append the device's enrolled peer to `acc_exit.peers` in `netbird/groups.tf` (it must already be a
-  mesh peer). After the next Pi reconcile (~30 min) it receives the `0.0.0.0/0` + `::/0` route as a
-  *selectable* exit node.
+  mesh peer). After the next reconcile on forgebee (~30 min) it receives the `0.0.0.0/0` + `::/0`
+  route as a *selectable* exit node.
 - Revoke: remove it from `acc_exit.peers` — the route drops on the next reconcile.
 
-**Use it on the device** (runtime, opt-in — account Auto-Apply is OFF, so it is NEVER automatic):
+**Use it on the device** (runtime, opt-in — both routes carry `skip_auto_apply = true`, so NetBird
+never switches the exit on; until 2026-11-28 they left it unset and NetBird did, on the phone —
+`netbird/routes.tf`, ADR-0037's amendment of that date):
 - NetBird client → *Exit nodes* / *Use exit node* → select `exit`. On Android, disconnect +
   reconnect once (the DNS-at-establishment race).
-- Stop using it: toggle the exit node **off** in the client — immediate, no config change.
+- Stop using it: toggle the exit node **off** in the client — immediate, no config change. The
+  client keeps a selection made on the device, and that outranks the routes' flag: a device that
+  picked `exit` stays on it until it is switched off there.
 
 Only `0.0.0.0/0` + `::/0` (internet) is steered; mesh traffic (`100.x`) never goes through the exit.
 
@@ -103,7 +107,8 @@ back to its own resolver). See the ADR-0037 2026-07-14 amendment.
 publicly reachable, works on and off exit, no dependency on this container:
 - NixOS (systemd-resolved): `DNS=194.242.2.2#dns.mullvad.net` + `DNSOverTLS=opportunistic`; confirm
   `manamesh.org` names still resolve on the `netbird` link before switching to strict.
-- Android: Settings → Private DNS → `dns.mullvad.net`.
+- Android: not through Private DNS. A DoT hostname there bypasses NetBird's resolver, so mesh names
+  stop resolving, and new-user-onboarding.md §3 keeps it Off (ADR-0037's amendment of 2026-11-28).
 
 ## IPv6
 

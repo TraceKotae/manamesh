@@ -1203,7 +1203,7 @@
   # backend, so NO db container + NO db secret — the ONLY secret is the NB setup key. Config on msa2 NVMe at
   # /var/lib/ytqueue/config (tmpfiles above, 33:33 — the app runs as 33:33); the download tree is the NAS
   # tank/media subtree, bind-mounted rw (app/ytqueue/compose.yaml), gid-33 group-uniform with the rest of the
-  # library. Daniel-only inbound (acc_ytqueue -> :443). yt-dlp refreshes itself at runtime (YTP_YTDLP_AUTO_UPDATE,
+  # library. Inbound from Daniel's and Robin's devices (acc_ytqueue -> :443). yt-dlp refreshes itself at runtime (YTP_YTDLP_AUTO_UPDATE,
   # kept by decision at the lane-2 migration); the images are pinned. Backup-EXEMPT
   # (tank/media mirror-protected, /config re-creatable — app/ytqueue/README.md). Images store-loaded (ADR-0075,
   # lane 2 per ADR-0080): ytptube + bgutil from app/ytqueue/image.nix — ONE file for the pair, because the

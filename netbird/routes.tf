@@ -12,6 +12,14 @@
 #   * no access_control_groups — a device's internet egress is unfiltered BY DESIGN (it IS an exit
 #                   node); the acc_exit -> scar_exit ICMP policy (policies.tf) is what makes the
 #                   routing peer usable.
+#   * skip_auto_apply = true — the exit is OFFERED, never switched on: a device in acc_exit sees it
+#                   and picks it in its NetBird app. Left unset, provider 0.0.10 sends nothing and
+#                   NetBird stores false, and a client then selects that exit by itself
+#                   (client/internal/routemanager, updateRouteSelectorFromManagement) — both routes
+#                   read false on 2026-11-28, so ADR-0037's opt-in had never held and Daniel's phone
+#                   was sent through Mullvad unasked. A pick a device saved itself outranks the flag
+#                   either way ([[robin-media-exit-optin]]). Set on BOTH routes, so the v6 half
+#                   never comes on alone.
 #
 # The peer must be ENROLLED for this data source to resolve at APPLY — the exit pod's sidecar enrolls
 # at the cycle-B deploy, BEFORE this lands (the cycle-3 DNS-record ordering of every service).
@@ -26,6 +34,8 @@ resource "netbird_route" "exit_v4" {
   masquerade  = false                       # the egress container SNATs onto mlv0 itself
   metric      = 9999
   enabled     = true
+  # Offered, never switched on (the header).
+  skip_auto_apply = true
 }
 
 # NAMING IS LB-SIGNIFICANT, DO NOT "TIDY" THIS TO exit-mullvad-6.
@@ -50,4 +60,6 @@ resource "netbird_route" "exit_v6" {
   masquerade  = false
   metric      = 9999
   enabled     = true
+  # Offered, never switched on (the header).
+  skip_auto_apply = true
 }
