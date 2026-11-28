@@ -131,6 +131,26 @@
   `manamesh`, `nixci` and `wallpi` were deleted on 2026-08-31 (Daniel: *"deleted on purpose"*), ahead of
   [[kopia-offsite-second-box]]: the free off-estate copy the Consequences count as lost is gone until
   that box exists. The read-only token of [[github-read-only-token]] joins the list when it lands.
+- Amended 2026-11-28 — **the forge protects `deploy`, not only `main`; §8's mirror carries it**
+  ([[deploy-gate-only]]; Daniel: *"D2 a"*). Every box builds what `deploy` names and only the gate
+  was meant to move it, but the forge protected `main` alone: any Developer — `image-ident`'s `api`
+  token among them, which every merge request pipeline touching a compose file holds — could push or
+  force-push `deploy`. It carries a rule of its own now: push Maintainers, merge No one, no force
+  push. Fired the same day on a throwaway project before it was set here: a pipeline's job token
+  still fast-forwards the branch when an Owner or a Maintainer started the pipeline (Daniel's or an
+  agent's merge, the press's bot) and is refused when a Developer did; a Developer token is refused
+  by git and by the commits API, `force` included; a force push is refused even to an Owner.
+  **Left open, and accepted** (*"D2 a"*, over a deploy key the rule would name alone, which needs an
+  SSH door into the forge): any job of a pipeline Daniel, an agent as Daniel or the press starts — a
+  merge request's own CI runs before review — and every Maintainer or Owner credential, the press's
+  `update-press` and the stations' logins among them; ADR-0020's hand fast-forward stays the second
+  advancer. Maintainers can still remove the rule — the free tier cannot say who unprotects — so
+  Gatus reads it every ten minutes (`forge-deploy-rule`), and the boxes keep a half of their own: a
+  `deploy` that is not a fast-forward of what a box applied is never built (ADR-0008's amendment of
+  the same day). **§8:** the push mirror carries protected branches only, so `deploy` now reaches
+  `manamesh/manamesh` on msa2's GitLab beside `main`; there it starts no job — the root CI runs
+  `landing:render` on `main` alone and its diagnostics by hand — wakes no hook, since msa2's ci-poke
+  listens to pipelines and jobs, and is read by nothing.
 
 ## Context
 

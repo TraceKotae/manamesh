@@ -293,5 +293,41 @@ check "unit shape: the word is captured" [ "$landing" = yes ]
 landing=$(landing_marker "$gitstub" "$repo" "$tmp/applied-base" "$top" "$marker" 2>/dev/null) || landing=unread
 check "unit shape: an unread range is the word unread, never no" [ "$landing" = unread ]
 
+# --- landing_forward ------------------------------------------------------------------
+# The same repository: base → older → press → top on `deploy`, and `side` off base. A git that refuses
+# merge-base stands in for a checkout that cannot answer.
+printf '%s\n' "$top" > "$tmp/applied-top"
+mbstub="$tmp/git-merge-base-refused"
+printf '#!%s\n' "$BASH" > "$mbstub"
+cat >> "$mbstub" <<'EOF'
+for a in "$@"; do if [ "$a" = merge-base ]; then echo "fatal: (stub) merge-base refused" >&2; exit 128; fi; done
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$mbstub"
+lf() { landing_forward "${LF_GIT:-git}" "$repo" "$1" "$2" 2>"$err"; }
+
+check "a landing that moves on from the applied commit: yes" [ "$(lf "$tmp/applied-base" "$top")" = yes ]
+check "  and nothing said" [ ! -s "$err" ]
+check "the applied commit itself: yes" [ "$(lf "$tmp/applied-press" "$press")" = yes ]
+check "a host's first landing has nothing to move on from: yes" [ "$(lf "$tmp/no-such-file" "$top")" = yes ]
+check "an empty applied file names no start, as an absent one: yes" [ "$(lf "$tmp/applied-empty" "$top")" = yes ]
+check "a rewind to a commit behind the applied one: no" [ "$(lf "$tmp/applied-top" "$base")" = no ]
+check "  and nothing said — the caller says it" [ ! -s "$err" ]
+check "a commit off the applied one's line: no" [ "$(lf "$tmp/applied-side" "$press")" = no ]
+check "  either way round" [ "$(lf "$tmp/applied-press" "$side")" = no ]
+check "an applied file that cannot be read: unread" [ "$(lf "$tmp/applied-dir" "$top")" = unread ]
+check "  said why" grep -q "^\[deploy-apply\] $tmp/applied-dir is there but could not be read" "$err"
+check "an applied commit the checkout does not hold: unread" [ "$(lf "$tmp/applied-unknown" "$top")" = unread ]
+check "  git's exit named" grep -q "^\[deploy-apply\] git could not say whether 0123456789abcdef.* is an ancestor of $top (exit 128)" "$err"
+check "a git that cannot answer: unread" [ "$(LF_GIT="$mbstub" lf "$tmp/applied-base" "$top")" = unread ]
+check "  git's own line kept" grep -q '^fatal: (stub) merge-base refused' "$err"
+# Exactly the line deploy-pull.nix runs.
+forward=$(landing_forward git "$repo" "$tmp/applied-base" "$top" 2>/dev/null) || forward=unread
+check "unit shape: a fast-forward is the word yes" [ "$forward" = yes ]
+forward=$(landing_forward git "$repo" "$tmp/applied-top" "$base" 2>/dev/null) || forward=unread
+check "unit shape: a rewind is the word no" [ "$forward" = no ]
+forward=$(landing_forward "$mbstub" "$repo" "$tmp/applied-base" "$top" 2>/dev/null) || forward=unread
+check "unit shape: a check that could not look is unread, never yes" [ "$forward" = unread ]
+
 echo "apply-lib harness: $pass passed, $fail failed"
 [ "$fail" = 0 ]

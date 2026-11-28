@@ -47,6 +47,16 @@
 # bash's own match — no pipe, no process, no temp file — and a landing it cannot read is `unread`,
 # never "no marker": the caller defers it (ADR-0008's amendment of 2026-11-23).
 #
+# ⭐ landing_forward — A BOX TAKES ONLY A FAST-FORWARD OF WHAT IT APPLIED. `deploy` moves one way,
+# forward through the forge's gate, and since 2026-11-28 the forge refuses the rest: a push from
+# below Maintainer and every force push ([[deploy-gate-only]], ADR-0070's amendment of that day).
+# Until then a box took whatever `deploy` named — the fetch is `--force`, the checkout detached — so
+# a force push of any commit would have been built and switched on every box. Now a TARGET that does
+# not descend from the applied commit is `no`, and the caller builds nothing (ADR-0008's amendment of
+# 2026-11-28): the box's own half of the rule, which holds where the forge's does not. A box's first
+# landing, and an empty applied file, have nothing to move on from — landing_marker reads them the
+# same way — and a file or a commit it cannot read is `unread`, never `yes`.
+#
 # Seams (env, for the harness — the unit never sets them): DEPLOY_BUILD_ATTEMPTS (attempts
 # in all, default 3), DEPLOY_BUILD_SLEEP (seconds between them, default 300),
 # DEPLOY_LOG_TAG (the journal prefix, default deploy-apply). Log lines go to STDERR so the
@@ -172,4 +182,29 @@ landing_marker() {
        return 0 ;;
   esac
   if [[ $'\n'$msgs$'\n' == *$'\n'"$marker"$'\n'* ]]; then echo yes; else echo no; fi
+}
+
+# landing_forward GIT REPO APPLIED_FILE TARGET — whether TARGET is a fast-forward of the commit
+# APPLIED_FILE names: that commit itself, or one that descends from it. Prints one word — `yes`, `no`
+# or `unread` — and returns 0; an unread says why on stderr, below git's own words. An APPLIED_FILE
+# that does not exist, or is there but empty, names no start: `yes`.
+landing_forward() {
+  local git="$1" repo="$2" afile="$3" target="$4" tag="${DEPLOY_LOG_TAG:-deploy-apply}"
+  local applied="" rc=0
+  if [ -e "$afile" ] && ! applied=$(cat "$afile"); then
+    echo "[$tag] $afile is there but could not be read, so what this landing moves on from is unknown" >&2
+    echo unread
+    return 0
+  fi
+  if [ -z "$applied" ]; then
+    echo yes
+    return 0
+  fi
+  "$git" -C "$repo" merge-base --is-ancestor "$applied" "$target" || rc=$?
+  case "$rc" in
+    0) echo yes ;;
+    1) echo no ;;
+    *) echo "[$tag] git could not say whether $applied is an ancestor of $target (exit $rc)" >&2
+       echo unread ;;
+  esac
 }

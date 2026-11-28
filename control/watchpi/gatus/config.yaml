@@ -225,6 +225,44 @@ endpoints:
         description: >-
           forge gate (manamesh) red on main — compare the same SHA on GitHub; log it in
           forge-manamesh-gate. ADR-0070 §7.
+
+  # The rule that keeps `deploy` the gate's ([[deploy-gate-only]], ADR-0070's amendment of 2026-11-28):
+  # every box builds what `deploy` names, and the forge lets only Maintainers push it (the gate's job
+  # token carries the role of whoever started main's pipeline — Daniel, an agent as Daniel, the press's
+  # Maintainer bot), nobody merge into it, nobody force-push it. A rule removed or widened by hand
+  # reopens all of that in silence — any Developer token, `image-ident`'s among them, could move what
+  # every box deploys — so the rule itself is read, not the branch's `protected` flag: a 404 is no
+  # rule, and a level, a second entry or force push are each a condition. Measured on a throwaway
+  # project the same day: a Reporter token with `read_api`, the role and scope of the group token
+  # below, reads `protected_branches/<name>` (200), and each wrong shape of the rule turned this
+  # row's conditions red on the Gatus build wallbee runs. The boxes keep their own half — a `deploy`
+  # that is not a fast-forward of what a box applied is never built (modules/deploy-pull.nix) — so a
+  # red here means "any Developer can push a fast-forward", the half the boxes cannot see.
+  # 10 min apart, ntfy's default 2: a forge dark for under 10 min (forgebee's reboot, the nightly
+  # snapshot) cannot page here; a forge dark for longer can — the rule is then unread, not fine.
+  - name: forge-deploy-rule
+    group: deploy
+    url: "https://forge.manamesh.org/api/v4/projects/1/protected_branches/deploy"  # id 1 = architecture/manamesh
+    interval: 10m
+    headers:
+      PRIVATE-TOKEN: "${FORGE_PIPELINES_TOKEN}"
+    conditions:
+      - "[STATUS] == 200"                                    # 404: no rule protects deploy
+      - "len([BODY].push_access_levels) == 1"                # one entry: nothing named beside it
+      - "[BODY].push_access_levels[0].access_level == 40"    # Maintainers push
+      - "len([BODY].merge_access_levels) == 1"
+      - "[BODY].merge_access_levels[0].access_level == 0"    # nobody merges into deploy
+      - "[BODY].allow_force_push == false"
+    alerts:
+      - type: email
+        description: >-
+          The forge's rule on manamesh's deploy branch is gone or is not the declared one: any
+          Developer could push what every box deploys. Read it, then set it back — push Maintainers,
+          merge No one, no force push (ADR-0070's amendment of 2026-11-28, deploy-gate-only).
+      - type: ntfy
+        description: >-
+          deploy's rule on the forge is gone or changed — set it back: push Maintainers, merge No
+          one, no force push (ADR-0070, 2026-11-28).
   - name: matrix
     group: services
     url: "https://matrix.manamesh.org/_matrix/client/versions"

@@ -4,7 +4,8 @@
 # ADR-0008 amendment (2026-08-09). The GitOps loop is unchanged in every respect that
 # matters: hosts remain OUTBOUND-ONLY (no inbound port, nothing listens), the pull unit
 # does all the work, and everything after the trigger — FF-only verify, build,
-# health-check, auto-rollback — is untouched. What changes is only WHEN the loop starts:
+# health-check, auto-rollback — is untouched. (The FF-only verify this line named was not
+# there until 2026-11-28: deploy-pull.nix's landing_forward, [[deploy-gate-only]].) What changes is only WHEN the loop starts:
 # a `deploy`-push webhook on the forge publishes to a mesh-only ntfy topic, and each host
 # holds a long-lived subscription that starts `manamesh-deploy-pull` on arrival. The timer
 # stays as the fallback, so a poke that never arrives costs latency and nothing else.

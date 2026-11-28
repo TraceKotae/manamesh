@@ -4,7 +4,9 @@
 # (forgepi) and `nixos-rebuild switch`es to it on a cadence — no inbound, no
 # runner→host push. `deploy` is only ever fast-forwarded by the forge gate's
 # `advance-deploy` job after `nix flake check` passes (ci/forge-gate.yml), so a host
-# only ever deploys a build-verified commit.
+# only ever deploys a build-verified commit. Since 2026-11-28 both ends hold that: the
+# forge refuses a push to `deploy` from below Maintainer and every force push (ADR-0070's
+# amendment of that day), and a box builds only a fast-forward of what it applied (below).
 #
 # The old "GitLab is deliberately NOT the source" rule died with ADR-0070: the ban was
 # always a proxy for the relationship it meant to prevent. The rule now is the
@@ -45,6 +47,16 @@
 #                       fetch + `checkout --force` split below is the shape that cannot
 #                       hide one ([[forge-away-puller-reds]]). What this does NOT cover: a
 #                       forge gone longer than 8 min still reds every puller — correctly.
+#   * fast-forward only — a box builds only a TARGET that descends from the commit it
+#                       applied; anything else is deferred, nothing built, the red named on
+#                       `deploy_<host>` (apply-lib.sh's landing_forward, its harness runs at
+#                       build; ADR-0008's amendment of 2026-11-28). Until then the box took
+#                       whatever `deploy` named — fetch `--force`, checkout detached — and the
+#                       forge protected only `main` ([[deploy-gate-only]]). The way back from a
+#                       bad landing stays a revert, which is a fast-forward; a box held by a
+#                       rewind that was meant is released by hand: remove its
+#                       `/var/lib/manamesh/state/applied`, and the next tick lands the target as
+#                       a first landing.
 #   * atomic build    — the toplevel is built BEFORE any activation, so a commit that
 #                       fails to eval/build changes nothing: the running generation is
 #                       untouched. The gate built that same toplevel, so a failure here is
@@ -110,12 +122,34 @@ let
     export PATH=/run/current-system/sw/bin:$PATH HOME=/root
     REPO="$1"; HOST="$2"; TARGET="$3"; STATE="$4"
     log() { echo "[deploy-apply] $*"; }
-    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation, switch_allowed, landing_marker — its harness runs at build
+    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation, switch_allowed, landing_marker, landing_forward — its harness runs at build
 
     # Push the final verdict (applied / staged / QUARANTINED) whatever path exits (ADR-0033).
     trap '${reportScript} "$STATE" "$TARGET"' EXIT
 
     old_gen=$(readlink -f /nix/var/nix/profiles/system)
+
+    # --- a fast-forward of what this box applied, or nothing ([[deploy-gate-only]]) -----------
+    # `deploy` moves only forward, through the forge's gate, and the forge refuses a force push to it,
+    # so a TARGET that does not descend from the commit this box applied got there some other way: a
+    # force push, a rewind, a forge that lost its history. DEFER, by the hook's route: nothing is built,
+    # staged, switched or quarantined — the sha may be fine, the way it came is not — the reporter names
+    # the red at once, and every tick asks again; a fast-forward past the applied commit lands as ever
+    # (ADR-0008's amendment of 2026-11-28). A box's first landing has nothing to move on from.
+    forward=$(landing_forward ${pkgs.git}/bin/git "$REPO" "$STATE/applied" "$TARGET") || forward=unread
+    case "$forward" in
+      yes) ;;
+      no)
+        log "$TARGET is not a fast-forward of $(cat "$STATE/applied" 2>/dev/null), the commit this box applied — deploy moved some way other than forward, so it is not built"
+        printf '%s %s %s\n' "$TARGET" "$(date +%s)" not-a-fast-forward > "$STATE/deferred"
+        exit 1
+        ;;
+      *)
+        log "whether $TARGET is a fast-forward of the commit this box applied could not be read (above) — not building it this tick"
+        printf '%s %s %s\n' "$TARGET" "$(date +%s)" fast-forward-unread > "$STATE/deferred"
+        exit 1
+        ;;
+    esac
 
     # Build the new toplevel first (cached after CI) so we can tell whether this change
     # needs a reboot WITHOUT activating it. ATOMIC: a failed build never applies. The gate
@@ -316,8 +350,8 @@ let
 
   # The apply's questions: did the build fail for this host's reasons, is this the generation
   # already running ([[press-one-run]] session 5), will the switch take it live, does the landing
-  # carry the press's marker ([[grep-q-under-pipefail]]) — sourced by applyScript above, harness
-  # at build the same way.
+  # carry the press's marker ([[grep-q-under-pipefail]]), is it a fast-forward of what this box
+  # applied ([[deploy-gate-only]]) — sourced by applyScript above, harness at build the same way.
   applyLib = import ./deploy-pull/apply-lib.nix { inherit pkgs; };
 
   # The post-switch check as a script of its own, every line counting, the drill's line first;
