@@ -142,7 +142,8 @@ PC; posture-gated), plus `srv_acc_monitor` (Gatus's `/health` probe) and `srv_ac
 ytqueue-prune poke + kestra's media-rescan flow — both authenticate above L4 with their own Jellyfin
 API keys, which are DB rows in the tree, not sops values here). A friend gets a reviewed peer-append
 **plus** a Jellyfin user account of their own, made in the app, which is where the libraries they
-see are chosen — Robin is the first ([[robin-media-exit-optin]]). The playback device must run
+see are chosen — save Robin, the first, who signs in as the existing `root` user and shares its
+watch history (Daniel, 2026-11-28; [[robin-media-exit-optin]]). The playback device must run
 NetBird, and a browser opens `https://jellyfin.manamesh.org`: `http://` hangs, since the mesh
 opens 443 alone (new-user-onboarding.md §3).
 
