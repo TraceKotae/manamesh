@@ -241,10 +241,11 @@ bridge moved alone onto network 23, which reaches nothing local (ADR-0093 #10 an
 ## Relays: how a client gets the one it uses ([[mesh-home-relay-far-away]])
 
 Two peers that cannot reach each other directly talk through one of NetBird's relay servers, and
-on this estate that is every container's path and every path of the watch-tower (ADR-0068;
-ADR-0076's amendment of 2026-11-12). Each client is handed a relay when it connects and keeps it
-until it connects again, and which server it gets depends on the DNS resolver it asks, not on the
-client. Read 2026-11-15, clients 0.71.4, 0.76.1 and 0.82.0.
+on this estate that is every container's path but the one to its own host and the CI street's
+(ADR-0068, its #3), and every path of the watch-tower (ADR-0076's amendment of 2026-11-12). Each
+client is handed a relay when it connects and keeps it until it connects again, and which server it
+gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and 2026-11-29, clients
+0.71.4, 0.76.1 and 0.82.0; upstream's 0.84.0 picks the same way.
 
 - **What hands a client its relay.** NetBird's servers give every client one URL,
   `rels://relay.netbird.io:443`, and Route 53 answers that name by where the asking resolver seems
@@ -252,13 +253,23 @@ client. Read 2026-11-15, clients 0.71.4, 0.76.1 and 0.82.0.
   do), the resolver's own address when it does not (Cloudflare's 1.1.1.1 and Quad9's 9.9.9.9) —
   and some of those addresses map to Chicago or Madrid. Asked from the house's own address it
   answers Frankfurt. An answer lives 60 s, so clients that connect together through one resolver
-  land on one server.
+  land on one server. Plain Quad9 answers Madrid every time, and systemd-resolved, after any
+  failure, walks its list and stays on whichever server answers — so draws cluster: after a blip on
+  2026-11-28, msa2 drew Madrid for a while.
+- **Which resolver a client asks.** A host's own client asks the host's resolver. A pod on msa2
+  asks msa2's: Docker asks the servers in the host's own `resolv.conf` from the host's side (Docker
+  29.9.2; the canary's `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). A pod on
+  forgebee, wallbee or nixci asks the pair its repo sets in Docker's settings, `1.1.1.1` and
+  `9.9.9.9`, from inside the container, where Docker asks an override from. A lane-1 container asks
+  a resolved of its own. What each box is to ask instead: [[boxes-stay-on-mesh]].
 - **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
   which draw again without restarting its container; or until its connection to the relay drops,
   when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).
 - **Which relay a pair uses.** Both ends use the relay of the peer whose WireGuard key sorts
   higher (`client/internal/peer/worker_relay.go`), so a path stays near only if both peers hold a
   near relay.
+- **What a far relay costs.** Two peers in the house cross the relay twice a round trip: from msa2,
+  about 22 ms through Frankfurt, 82 through Madrid and 214 through Chicago (2026-11-29).
 - **Reading it.** `netbird status -d` — in a sidecar `docker exec <sidecar> netbird status -d`, in a
   lane-1 container `nixos-container run <container> -- netbird-<container> status -d`, on a host
   `netbird-mesh status -d`. The first `rels://` line under
