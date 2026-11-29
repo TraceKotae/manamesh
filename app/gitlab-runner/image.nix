@@ -12,10 +12,10 @@
 { pkgs }:
 pkgs.dockerTools.pullImage {
   imageName = "gitlab/gitlab-runner";
-  imageDigest = "sha256:6d4cdfe23443fa5463bffa65cba9074a4517f68784756b69bcc362ca86f3d4c6";
-  hash = "sha256-HZ+MnIKRY3N6X+DRF6IoB8dsxKbMKbMfBxf5Ow9likQ=";
+  imageDigest = "sha256:d10e5671b9ab568128103a52337504e5a20ca1fa7b3978431bb4395590e5e2cf";
+  hash = "sha256-4E2s8B7ExtRAccsHfktiuve0XUrd0P0Rsmud/TAFYb0=";
   finalImageName = "gitlab-runner";
-  finalImageTag = "v19.5.2-6d4cdfe23443";
+  finalImageTag = "v19.6.1-d10e5671b9ab";
   os = "linux";
   arch = "amd64";
 }
