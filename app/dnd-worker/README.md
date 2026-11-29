@@ -123,6 +123,13 @@ of the day it was merged: the 2026-03-29 transcripts still hold Kasrak, Khazrak
 and Kassrak, which the map has fixed since 2026-09-12. A re-merge from the
 session's checkpoints (`transcripts/<s>/tracks/*.json`) would apply today's map.
 
+**A word whisper got wrong that is no name** has no rule; it is corrected by hand on the
+`-recordings` repo's main, in the transcript and in its track's checkpoint together — the
+track's `text` and the segment's, timings kept — or a re-merge brings the misheard word back.
+Merged again, the checkpoints then give the corrected transcript byte for byte. A branch that is
+not `session/*` runs no pipeline. The first: "Nega-Viper", heard as a slur, on 2026-11-29
+(pirate-campaign-recordings !4, at Daniel's word).
+
 **Adding a rule.** Never add a form that is an ordinary word in either language
 or another real name — the map cannot tell *the player said the name* from *the
 player said the word*, and a wrong rule damages correct text everywhere it

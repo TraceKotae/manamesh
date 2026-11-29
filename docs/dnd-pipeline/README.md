@@ -161,9 +161,12 @@ while it is watched), a pipeline that never leaves `pending`, and a publish that
 
 Nothing in the chain asks before it publishes: a recording made in a campaign's channel is on
 that campaign's players' site within the hour, and the entity pages its notes touch are
-rewritten with it. To keep one back — a conversation the players are not to read yet — let it
-run and take its notes back off the site, so that everything the chain makes of it is kept for
-the day it is folded in (Daniel, 2026-11-28):
+rewritten with it. What reaches those pages then travels: every later notes run reads the vault
+and can retell it — a character's secret from a 2026-04-11 recording of one player alone reached
+the session note of 2026-11-28 that way ([[session-notes-keep-secrets]]). To keep one back — a
+conversation the players are not to read yet — let it run and take its notes back off the site,
+so that everything the chain makes of it is kept for the day it is folded in (Daniel,
+2026-11-28):
 
 1. **Let the session run.** Its audio and transcript land on main of its `-recordings` repo,
    which only Daniel and the campaign bots can read (both repos, measured 2026-11-28). Its notes
