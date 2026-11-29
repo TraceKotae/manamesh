@@ -2,9 +2,9 @@
 
 The press is the estate's way of updating itself: msa2 works out what an update moves and
 builds every box's system from it, every box then stages that system, and at the end each
-box is backed up and rebooted onto it. It is being built again, in three parts, for the
+box is backed up and rebooted onto it. It was built again, in three parts, for the
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
-and this folder is its home. So far it holds part 1: a run, on its schedule or started
+and this folder is its home. It holds part 1: a run, on its schedule or started
 by hand, that decides what an update moves — every flake input once, and every pin by the
 press's rules ([`rules.py`](rules.py)) — and writes it into each repo as a commit of its own, on msa2 only,
 builds all seven boxes' systems from those commits — probepi's, a Pi 3's, under emulation
@@ -28,7 +28,9 @@ the estate's one stop, takes the snapshots, reboots every box in the roster's or
 itself through its safe stop, the run carrying itself on after msa2's boot — each read back on
 what it staged, and opens `main`, marking a staged update live. The press ran whole from the
 wall for the first time on 2026-11-27, on an update that moves nothing («Proven on msa2
-(2026-11-27): part 3's first real run, from the wall»).
+(2026-11-27): part 3's first real run, from the wall»), and its first run, in ADR-0102's
+decision 10's steps, was whole on 2026-11-29 with GitLab's hop («Proven on msa2 (2026-11-29):
+the first run's last step — GitLab's hop»).
 
 **The old press is gone** — no press was to run until all three parts were built (Daniel,
 2026-11-10). It could not land forgebee or wallbee; its units and its command left msa2 on
@@ -5092,3 +5094,49 @@ boxes and on Gatus.
   (18:12:27Z, green at 18:17:27Z), and `hosts_wallbee` from 18:15:57Z — wallbee's tick at its boot gave
   up on the forge at 18:11:21Z, `no press has said it is away`, as in #17, and went through when
   started again by hand at 18:22:14Z.
+
+## Proven on msa2 (2026-11-29): the first run's last step — GitLab's hop
+
+[[press-after-the-pis]], [[forge-gitlab-door]], [[pi-consolidation]] #13 (ADR-0102's amendment of that
+day): decision 10's last step, GitLab's hop, on Daniel's three taps. Every number below was read in the
+runs' records, on the boxes, on both GitLabs and on Gatus.
+
+- **The update**, part 1 from the wall once GitLab's hold had come out (`66e131f4`): `20261129T183453Z`,
+  prepared in 4 min 31 s — GitLab 19.5.3 → 19.6.2 on both instances, msa2's runner image 19.5.2 → 19.6.1
+  with it, nixci's runner 19.5.3 → 19.6.1, and the `nixpkgs-unstable` lock. Nothing else moved: against
+  what each box ran, msa2's closure changed by its two GitLab images, nixci's by its runner and
+  forgebee's by the forge's image, probepi's and wallbee's by no package, nas's and kopia's not at all.
+- **Part 2**, `20261129T190639Z`, his tap at 19:06:38Z: `staged` at 19:37:29Z, 30 min 50 s — `take` in
+  3 s on part 1's own commits; the five gates green in 770 s, GitLab's admission ticket in manamesh's
+  (job 54452: *"ADMISSIBLE: server 19.5.3 → 19.6.2 crosses no unvisited stop; runner 19.6.1 paired (lag
+  0 ≤ 2)"*); the five merges and `main` closed in 332 s; seven boxes staged, probepi last at its 19:37
+  tick.
+- **msa2's door at its stage**: at 19:22:42Z `preflight: gitlab image MOVES … inside a PRESS stage-only
+  landing … running the checks now anyway`, migrations drained (`batched=0`), a fresh
+  `kopia-backup-gitlab` pair — msa2's GitLab down 19:22:43–19:23:23Z — then `PASSED`, and the landing
+  staged for the boot at 19:23:25Z. Part 2's read of nixci's `main` met that window once and asked again.
+- **The forge's door at forgebee's stage** ([[forge-gitlab-door]]): at 19:25:04Z `gitlab-pin-guard:
+  gitlab-ee MOVES (19.5.3-ee.0-1f6cd94a2feb -> 19.6.2-ee.0-21a4d17cf032) in a press stage — the running
+  forge is asked for its migrations`, then `the running forge has finished its batched background
+  migrations — the press's stage may move GitLab`; staged `6488532c` at 19:27:28Z as the system part 1
+  built, 3.9 GiB from msa2's cache.
+- **Part 3**, `20261129T200147Z`, his tap at 20:01:47Z, just after the :00 ticks: `live` at 20:42:54Z,
+  41 min 7 s — the stop in 40 s, 16 snapshots in 412 s, nas back in 61 s, kopia 70 s, msa2 78 s (`btime`
+  20:12:03Z); `green` in 1,205 s and 41 asks; nixci 40 s, probepi 87 s, wallbee 55 s, forgebee 137 s, its
+  reboot unit taking the forge's three sources first (`/var/lib/gitlab` in 1 min 13 s); the update
+  marked live at 20:38:49Z, and `main` open on every repo at 20:42:54Z, 247 s of it waiting for the
+  forge's GitLab to answer on 19.6.2.
+- **Green waited on msa2's GitLab**: it started 19.6.2 at 20:14:44Z, `services_gitlab` red until
+  20:15:26Z; nixci's 20:14 tick failed while it was away, `hosts_nixci` red 20:18–20:26Z until its 20:29
+  tick.
+- **After it**: every box booted what part 2 staged (`manamesh-press boxes`); both GitLabs answer
+  `19.6.2-ee`, healthy; msa2's runner pod and nixci's runner on 19.6.1, forgebee's gate job retried on
+  nixci's runner at 20:44Z green. msa2's batched background migrations had all finished within the half
+  hour; the forge's had 6 running at 20:43Z, and its door's `--drill` refused then on the running forge's
+  own answer, as it will until they finish. wallbee's and probepi's ticks at their boot gave up on the
+  forge during forgebee's reboot (`no press has said it is away`, [[press-note-from-the-stop]]) and went
+  through when started again by hand at 20:43:51Z and 20:43:53Z; Gatus all green at 21:08Z.
+- **What it found**: msa2's runner lane for nixci's own gate pulls nothing, its runner's helper image
+  among it — nixci's gate job retried at 20:44Z failed at preparation, `gitlab-runner-helper:x86_64-v19.6.1`
+  not on msa2, which held every earlier version's — so that lane starts no job until another lane has
+  fetched the helper ([[nixci-gate-helper-image]]).

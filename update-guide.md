@@ -1,33 +1,23 @@
 # Applying Updates
 
-**Where the press stands (2026-11-27).** The estate updates by **the press**, and the press
-is being built again in three parts
-([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
-[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what is built and how to
-run and read it). **The old press can no longer run:** its two units,
+**Where the press stands (2026-11-29).** The estate updates by **the press**, built again in
+three parts ([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
+[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what it is and how to run and
+read it). Part 1 decides what an update moves in every repo — its lock and its pins — and builds
+every box's system from it on msa2, changing no repo and no box: daily at 06:45 UTC until it moves
+to Mondays and Fridays (Daniel, 2026-11-23; ADR-0102's amendment of that day;
+[[press-on-mondays-and-fridays]]), by hand, and from the first row of the press's menu on the
+wall. Part 2 takes a prepared update to every repo's gate, merges it, closes `main` and reads from
+every box that it staged; part 3 stops msa2's services through the estate's one stop, takes the
+snapshots, reboots every box in the press's order, each read back on what it staged, and opens
+`main`, marking the update live — and a run of part 3 that finds the estate red waits up to 30
+minutes for green and otherwise ends with nothing touched ([[press-refuses-on-red]]). Both are
+started from the menu's second and third rows. **The old press can no longer run:** its units,
 `manamesh-update` and `manamesh-update-resume`, and its command left msa2 on 2026-11-15
-([[pi-consolidation]] #35), and the wall's update chip opens the rebuilt press's menu
-instead of starting it. So nothing moves the estate's inputs until the rebuilt press's
-first run carries them — Daniel's rule for the meantime is two paragraphs down. What runs
-today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu. It runs
-daily while the press is built, and on Mondays and Fridays after — the cadence of the whole
-press (Daniel, 2026-11-23; ADR-0102's amendment of that day). It
-decides what an update would move in every repo — its lock, and since 2026-11-16 its pins
-— builds every box's system from that on msa2, and changes no repo and no box: its commits
-stay on msa2. Part 2 is built since 2026-11-21 — it takes a prepared update to the four
-repos' gates, merges it, closes `main` and reads from every box that it staged — and a
-start on msa2 stops at the gates, with nothing merged, but in the part's real runs, when a
-hand moves the roster's `through` to `stage` ([[press-stage]]). Part 3 is built whole since 2026-11-25 — a run stops msa2's services
-through the estate's one stop, takes the snapshots, reboots all six boxes in the press's order,
-each read back on what it staged, and opens `main`, marking a staged update live
-(`hosts/msa2/press/README.md`, «A run of part 3»; [[press-boxes-after-msa2]]) — and since
-2026-11-26 a run that finds the estate red waits up to 30 minutes for green and otherwise ends
-with nothing touched ([[press-refuses-on-red]]), where the old press's point 0, below, read the
-status page, msa2's disk and NetBird. **The press ran whole from the wall on 2026-11-27**
-([[press-backup-and-reboot]]) — on an update that moves nothing, ADR-0102's decision 10's
-second step — so the estate's inputs, unmoved since the old press's last run on 2026-11-09,
-move with the first run's next step: everything that moved during the wait, GitLab held, then
-GitLab's hop ([[press-after-the-pis]]).
+([[pi-consolidation]] #35). **The rebuilt press's first run was whole on 2026-11-29**, in
+ADR-0102's decision 10's steps ([[press-after-the-pis]]): an empty landing from the wall on
+2026-11-27, then everything that moved during the wait — the estate's inputs, unmoved since the old
+press's last run on 2026-11-09 — and then GitLab's hop, the same evening.
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the
@@ -39,8 +29,9 @@ things differ in part 1, both Daniel's calls of 2026-11-16: a subject the rules 
 nobody — a download the stall rule stopped included, which the old press paged for — and
 the NetBird sidecar is one pin estate-wide, so wallbee's recipe takes the lines manamesh's
 holds, in the same update. Its **run** — «During a press», at the end, with everything under it —
-describes units that no longer exist: it is kept as the record parts 2 and 3 are built
-from, says so at its head, and is rewritten with them.
+describes units that no longer exist: it is kept as a record, says so at its head, and is
+rewritten in [[update-guide-press-run]]; how the rebuilt press runs is
+`hosts/msa2/press/README.md`.
 
 **What a hand holds back** ([[press-holds-by-hand]]; ADR-0102, decisions 10 and 11). Part 1
 moves whatever the rules let move, and four things can be held by a line in a repo, each
@@ -76,28 +67,17 @@ pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is a
 gitlab-class path-ruled services needing more care rather than less. Read every "days
 behind" number below as a gap, not as a settled choice.
 
-**No press runs until the press is built again (Daniel, 2026-11-10).** The forge moved to forgebee on
-2026-11-09, and the press did not land that box until it was built again: forgebee is in it since
-2026-11-25 ([[forgebee-in-the-press]]), and its rules read and move the forge's GitLab pin there since
-2026-11-29 ([[press-reads-forge-pin]]). Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
-press, then design and build it again for the boxes that remain ([[press-after-the-pis]], ADR-0101's
-2026-11-10 amendment); updates wait meanwhile — *"even if its 14d for example"*. The rule is prose,
-not machinery: *"Im the only one pressing."* forgebee and wallbee take merges to their own repos by
-themselves meanwhile ([[forgebee-updates-itself]], [[wallbee-updates-itself]]). The press to be built is designed since 2026-11-11, in
-[ADR-0102](docs/adr/0102-the-press-in-three-parts.md): three parts — msa2 downloads and builds, every
-box stages, then each is backed up and rebooted — with msa2's store feeding every box and gate.
-Its first piece is built since 2026-11-14: a run, started by hand on msa2, that builds all six
-boxes' systems from their repos' `main` and keeps each run as a record. Since 2026-11-15 the run
-also reads what each of the other five boxes would build and fetch itself, fetches what msa2's
-store lacked of that and keeps it from the weekly cleanup. Since the same day it runs by itself,
-daily at 06:45 UTC — one schedule line, changed in a merge — and a Gatus row of its own,
-`services_press-prepare`, says when a run left no prepared update. Since 2026-11-16 a run
-decides the locks: every flake input once, at its branch's tip, written into each repo's lock
-as a commit of its own on msa2 that is pushed nowhere — one revision per input and release
-line across the repos, where the old press ran `nix flake update` in each repo by itself — and
-the six systems are built from those commits. The pins are not decided yet. What the rebuilt
-press is, what of it is built and how to run and read it is
-[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md). No repo and no box is changed by it yet.
+**No press ran from 2026-11-09 until the press was built again (Daniel, 2026-11-10).** The forge
+moved to forgebee on 2026-11-09, and Daniel's order was to move the Pis' jobs to the Beelinks, take
+the Pis out of the press, then design and build it again for the boxes that remain
+([[press-after-the-pis]], ADR-0101's 2026-11-10 amendment); updates waited meanwhile — *"even if its
+14d for example"* — by a rule in prose, not machinery: *"Im the only one pressing."* forgebee and
+wallbee took merges to their own repos by themselves meanwhile ([[forgebee-updates-itself]],
+[[wallbee-updates-itself]]). The rebuilt press is designed in
+[ADR-0102](docs/adr/0102-the-press-in-three-parts.md) — three parts, msa2 downloading and building,
+every box staging, then each backed up and rebooted, with msa2's store feeding every box and gate —
+and was built from 2026-11-14 to 2026-11-29, each session in an amendment of its own; what it is and
+how to run and read it is [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md).
 Since the same day its first row on the wall's menu starts a run, and the old press's units
 are gone. Everything below describes the old press: its rules, which are still the rules,
 and its run, which no longer exists.

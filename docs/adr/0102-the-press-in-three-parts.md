@@ -3622,3 +3622,28 @@ cannot read (ADR-0075's amendment of the day). No decision of this ADR changes.
   GitLab's hop — both instances, msa2's runner image and nixci's runner — as the rules pick it, and
   decision 10's last step takes it through parts 2 and 3, forgebee's door asked at its stage
   ([[forge-gitlab-door]]).
+
+## Amendment (2026-11-29): decision 10's last step is taken — GitLab's hop, and the first run is whole ([[pi-consolidation]] #13)
+
+The first run's last step went live from the wall on Daniel's calls (the goal's Briefing, in his
+words): the step alone, closing #13 (*"D0 as recommended"*); part 2 at once and part 3 after it (*"D1
+part 2 now, part 3 afterwards."*); a gate that [[press-test-ntfy-window-race]] reddens taken again on
+the same update, not fixed first (*"D2 as recommended"*); and the front doors made true in the
+closing, the update guide's run section a task of its own, [[update-guide-press-run]] (*"D3 as
+recommended"*). No decision of this ADR changes.
+
+- **What the step showed** (the press's README, «Proven on msa2 (2026-11-29): the first run's last
+  step — GitLab's hop»): part 1 prepared GitLab's hop alone — both instances 19.5.3 → 19.6.2, both
+  runners to 19.6.1, and a lock that moved no box's closure; at msa2's stage its door found the
+  migrations drained and bought a fresh backup pair; at forgebee's the forge's door asked the running
+  forge and let the stage through on its answer ([[forge-gitlab-door]]); part 3 took both GitLabs
+  through their migrating boots, each after its snapshot, and every box booted what part 2 staged.
+  Decision 10 is whole: part 1 alone, an empty landing, everything that moved during the wait, then
+  the GitLab hop.
+- **What it cost**: `green` waited 20 minutes, on msa2's GitLab coming up on 19.6.2 and on a tick of
+  nixci's that failed while it was away; `main` opened four minutes after forgebee was back, once the
+  forge's GitLab answered; wallbee's and probepi's ticks at their boot gave up on the forge during
+  forgebee's reboot ([[press-note-from-the-stop]]) and went through when started again by hand.
+- **What it found**: msa2's runner lane for nixci's own gate pulls nothing, its runner's helper image
+  among it, so with the runner on a new version its first job failed at preparation, and it starts
+  none until another lane has fetched the helper ([[nixci-gate-helper-image]]).
