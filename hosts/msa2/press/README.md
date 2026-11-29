@@ -2301,7 +2301,9 @@ is handed the same roster and reads none.
   («What each flake is evaluated from»), but nothing reads where a box takes them: a box's
   apply prints no line of what it fetched while it evaluates — nas's first apply after the
   cleanup of 2026-11-23 took 52 MB in and named no path — and msa2's cache logs no request.
-  Only the box's own Nix, asked by hand to say it, shows it.
+  Only the box's own Nix, asked by hand at `-vv`, shows it: nas was asked once, after both
+  cleanups, and took all four of the sources it lacked from msa2 («Proven on msa2 (2026-11-29):
+  what each flake is evaluated from», with the command).
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.
@@ -4967,3 +4969,46 @@ After the landing that taught the rules to read and move the forge's GitLab wher
 - **GitHub's patience.** Each walk asks api.github.com 13 times without a login, and GitHub answers
   sixty an hour: after three of the walks msa2 had 21 left and the real walk took 13 more, so part 1
   waited for the hour to turn at 02:44:31Z, as a session that walks by hand before a run should.
+
+## Proven on msa2 (2026-11-29): what each flake is evaluated from
+
+Part 1 keeps each flake's inputs since !1974 (`6387d2d5`, merged 10:09:19Z, on msa2 by 10:22:03Z;
+[[press-keeps-flake-inputs]], [[pi-consolidation]] #46). Measured beforehand by evaluation against
+its base: nas's and kopia's systems the same derivations, and on msa2 seven units changed — the five
+press units, `update-control` and `dbus-broker`. Then, by hand, as Daniel called it (D4):
+
+- **Part 1, `20261129T102842Z`** (10:28:42–10:40:20Z): `prepared`, 26 moves and 2 held. It kept the
+  inputs of the four repos whose boxes evaluate here — manamesh 10 paths, nixci, wallbee and forgebee
+  8 each, `main`'s and the commit's — and none of probepi's (`none`, ready-built). Eight archives,
+  each exit 0 and each 0 s: the builds had fetched every input already. The views' station said
+  `5 of 5` in 15 s, as on any morning.
+- **msa2's cleanup**, `estate-gc` started by hand (10:41:10–10:43:36Z): `ok`, 9,410 paths and
+  48,947 MiB. Every path the run's four links keep was held after it. That morning's prepared
+  `nixpkgs-unstable`, `4q90qzyf…`, held before it with no root — kept by no run, since that run's
+  program kept no inputs and the branch had moved since — was gone. All 74 `needs/` and `inputs/`
+  links of the kept runs were whole. The links keep 816 MiB, 421 MiB of it by nothing else: `main`'s
+  and the commit's `nixpkgs-unstable`, 207 and 210 MiB.
+- **nas's cleanup**, the same unit by hand (10:43:59–10:44:27Z): `ok`, 875 paths and 5,939 MiB.
+  Before it nas held all five of its flake's sources; `nixpkgs` was kept by its own generations' 23
+  systems and `disko`, `estate-lib`, `nixpkgs-unstable` and `sops-nix` by nothing. After it those four
+  were gone and `nixpkgs` held.
+- **nas's evaluation**, as root, from the checkout it updates from (`70612a27`), with Nix asked to say
+  what it fetches (D5) — `nix eval -vv --no-eval-cache --raw
+  "/var/lib/manamesh/repo#nixosConfigurations.nas.config.system.build.toplevel.drvPath"` — 10 s, the
+  very system nas runs (`haqc0b3k…`). For each of the four: `copying path '/nix/store/…-source' from
+  'http://100.94.12.253:5000'…` and `substitution of path … succeeded`. Its only downloads were
+  those four from msa2's cache; no line named github.com or cache.nixos.org.
+
+What it rests on, read the same day:
+- msa2's cache serves these sources with `CA: fixed:r:sha256:…`, read from nas; `sops-nix`'s carries
+  msa2's signature alone, which nas does not trust, so nas takes it by its content.
+- On NixMain, nix 2.34.9 asks a cache for a **locked** input first, before its own Git cache —
+  `querying info about '…-source' on '…'`, `copying path … from '…'`, `substitution … succeeded` —
+  and says so at `-vv` only: at `-v` and below it prints nothing, which is why a box's apply names
+  no fetch (nas's of 2026-11-23 took 52 MB in and said nothing). A bare `builtins.fetchTree` is no
+  locked input: it never asked the cache and took the tree from the Git cache.
+
+  Where a box takes its flake's inputs from, read on the box any day:
+
+      nix eval -vv --no-eval-cache --raw "<checkout>#nixosConfigurations.<box>.config.system.build.toplevel.drvPath" 2>&1 \
+        | grep -E "copying path '/nix/store/[^']*-source' from|downloading 'https"

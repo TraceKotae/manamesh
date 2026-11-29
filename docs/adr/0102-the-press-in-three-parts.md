@@ -3538,3 +3538,13 @@ Said to him beside the calls and not asked, so the agent's: the record is a `pre
 repo's `kept_inputs` saying `kept` (the link, how many paths, the commits read), `unkept` or `skipped`
 with the reason, or `none` with why; and the archive refuses a lock it would have to write
 (`--no-update-lock-file`), as each box's build does.
+
+Proven on 2026-11-29 (D4), after !1974 (`6387d2d5`, on msa2 by 10:22:03Z): part 1 by hand,
+`20261129T102842Z`, `prepared`, kept manamesh's inputs — 10 paths, `main`'s and the commit's — and
+nixci's, wallbee's and forgebee's — 8 each — and none of probepi's; msa2's `estate-gc`, started by hand,
+deleted 9,410 paths and left every kept one held, while the morning's prepared `nixpkgs-unstable`, which
+no run kept, went; nas's own cleanup took `disko`, `estate-lib`, `nixpkgs-unstable` and `sops-nix`; and
+nas's evaluation by hand at `-vv` took each of the four from msa2's cache by its content, nothing from
+GitHub or cache.nixos.org. What the links keep that nothing else does is the run's two
+`nixpkgs-unstable` trees, 421 MiB. The proof is the press's README, «Proven on msa2 (2026-11-29): what
+each flake is evaluated from».
