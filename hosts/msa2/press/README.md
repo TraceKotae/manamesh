@@ -1778,11 +1778,23 @@ The program itself:
   reason: GitLab, nixci's runner, the sidecar, every recipe that declares a tracked tag,
   every tracked image line, every source pin. **A subject that cannot be read is held by
   name and the rest go on** — the rules' own way, unchanged (ADR-0102, decision 11).
-- **GitLab is held whole today, and nixci's runner with it**: the rules do not read the
-  forge's version where forgebee keeps it, so they hold both instances by name until they
-  do ([[forgebee-in-the-press]]), and the runner has nothing to pair with. That hold is
-  the rules' own and goes the day they can read the pin; a hand's hold of GitLab is a line
-  of the roster and stays until a merge takes it out («What a hand holds back», below).
+- **GitLab is decided once for both instances** (since 2026-11-29,
+  [[press-reads-forge-pin]]). The rules read msa2's version in manamesh's tree and the
+  forge's in forgebee's, pick one legal hop from the lower of the two, and write each
+  instance's recipe in its own repo. The forge's half is the very image msa2's is, x86_64
+  both, so it is downloaded once. GitLab stays one subject, in manamesh, counted once
+  whichever instance moves; manamesh's commit says msa2's move, forgebee's commit the
+  forge's, and the forge's file is among forgebee's paths. A walk with no tree of forgebee,
+  or a forge recipe that breaks the contract, holds GitLab whole by name, as any input the
+  rules cannot read does. Before a hop they ask the forge's API for nixci's runner's
+  running version, the floor the hop is held to, with a read-only token of its own:
+  `msa2-press-runner-read`, `read_api`, the file the wrapper's `PRESS_RUNNER_TOKEN_FILE`
+  names, expiring 2027-11-29. A token that cannot be had, or that the forge refuses, holds
+  GitLab by name and says which. From 2026-11-13 until then the rules held GitLab by
+  themselves, the forge's pin read nowhere. forgebee's own guard still refuses every move
+  of the forge's GitLab until its door is built ([[forge-gitlab-door]]), so a staged move
+  would hold the press at forgebee's stage, by name. A hand's hold of GitLab is a line of
+  the roster and stays until a merge takes it out («What a hand holds back», below).
   **A hand holds GitLab since 2026-11-21** (Daniel: landed and left standing): the record
   says of `gitlab` and `runner` `held by hand — GitLab's hop is a step of its own in the
   rebuilt press's first run (ADR-0102, decision 10)`, the picker is not asked, and the
@@ -2264,8 +2276,10 @@ is handed the same roster and reads none.
   declares its ref, GitLab, the sidecar, nixci's runner. A recipe with no tracked tag —
   minecraft, the two card engines, Kestra's engine — moves by hand, by decision
   ([`update-guide.md`](../../../update-guide.md)), and is in no record.
-- **GitLab.** Both instances and both runners are held by name at every run until the
-  rules read the forge's version where forgebee keeps it ([[forgebee-in-the-press]]).
+- **What a GitLab runs.** The rules read each instance's version in its recipe, in the tree
+  of the repo that carries it, and not what the instance runs: a box that has not taken
+  its repo's `main` is read as if it had. nixci's runner alone is read as it runs, through
+  the forge's API.
 - **A hold that never ends.** A held subject reds nothing, so one that is held every
   morning for the same reason is seen only by whoever reads the count on the wall or the
   record. Nothing compares a morning's holds with the morning before.

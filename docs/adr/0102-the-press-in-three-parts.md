@@ -3403,3 +3403,36 @@ hand"* — the proof on msa2 is a run of part 1 he starts.
   the morning's 31 pin subjects, each decided as the old file had decided it — 19 moved, 2 held, 10
   current.
 
+
+## Amendment (2026-11-29): the press reads and moves the forge's GitLab where forgebee keeps it ([[pi-consolidation]] #60)
+
+Decision 10's last step, GitLab's hop, needs both instances read. Since the forge moved to forgebee
+the rules read the forge's pin nowhere and held the whole hop by name ([[press-reads-forge-pin]]).
+Daniel's calls (the goal's Briefing, in his words): *"D1 B, 60 only"* — this session takes #60 alone,
+and [[forge-gitlab-door]] (#63) stays a session of its own; *"D2 A"* — the proof is a dry walk by hand
+with GitLab's hold out that reads both pins, a real walk in a scratch folder that downloads the
+target image once and moves the forge's recipe there, the failure paths fired there, and a run of
+part 1 by hand with the hold on; *"D3 C"* — forgebee's gate gets GitLab's admission ticket in a task
+of its own after this goal ([[forgebee-gitlab-ticket]]). And, asked once the build found that the
+rebuilt press asks the forge's API for nixci's runner's running version with no token at all: a new
+read-only token for that read (*"New read-only token"*), against the token that merges, which the
+old press handed it, or deferring the read.
+
+- **The rules read the forge's version in forgebee's tree** — the plan's tree of that repo, which
+  part 1 lays out like every other — and write the forge's recipe there when it moves: x86_64, the
+  very image msa2's is, so msa2's download serves both. A walk without forgebee's tree, or with a
+  forge recipe that breaks the contract, holds GitLab whole by name, as decision 11's rule for an
+  input that cannot be read has it.
+- **GitLab stays one subject**, in the rules' own repo, counted once whichever instance moves. Each
+  repo's commit carries its own instance's move — manamesh's msa2's, forgebee's the forge's — and the
+  forge's file is among forgebee's paths, which part 1 holds every changed file to.
+- **A dry walk reads both pins**, where it read msa2's alone, and names the target from the lower of
+  the two; the runner's floor and the downloads stay a real walk's.
+- **The runner's floor is read with a token of the press's own**: `msa2-press-runner-read`,
+  `read_api` with Maintainer on architecture/manamesh, expiring 2027-11-29, so part 1 holds no token
+  that writes. Measured from msa2 that day: no token, 401; the read-only Reporter token msa2 holds for
+  CI statistics, 403 on the project's runners; Maintainer, nixci's runner read at 19.5.3. A token that
+  cannot be had, or that the forge refuses, holds GitLab by name and says which.
+- **Nothing moves on any box by this change.** The roster's hold keeps GitLab out of every morning's
+  update until the first run's GitLab step takes it out, and forgebee's guard refuses every move of
+  the forge's GitLab until its door is built (#63).

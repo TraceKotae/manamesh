@@ -23,8 +23,9 @@ decides, and records every subject's outcome in `_state`, a hold with its reason
     resolve_images      every marked image line in the CI, runner and Kestra homes
     resolve_sources     every build that fetches upstream source at a declared ref
                         ([[craig-upstream-on-press]])
-prefetch_pins runs the five over one tree. nixci_runner_write takes GitLab's decision to
-nixci's runner binary, on GitLab's signed checksum, in nixci's tree.
+prefetch_pins runs the five over one tree. resolve_gitlab also reads the forge's recipe in
+forgebee's tree and writes the forge's move there (GITLAB_SERVER_RECIPES). nixci_runner_write
+takes GitLab's decision to nixci's runner binary, on GitLab's signed checksum, in nixci's tree.
 
 WHAT THEY STILL NAME OF THE PRESS THEY CAME FROM — the seams their caller stands in for
 (press/pins.py, WHAT IT STANDS IN FOR):
@@ -34,6 +35,11 @@ WHAT THEY STILL NAME OF THE PRESS THEY CAME FROM — the seams their caller stan
     red           that press's exit. No rule calls it; here it ends the process by name and
                   pages nobody
     WORK_DIR      the one tree the rules walk, which their caller names
+    SIBLING_DIRS  the other repos' trees a rule reads or writes beside it, by repo: forgebee's,
+                  where the forge's GitLab recipe lives
+    the token     the forge's API, asked once a walk for nixci's runner's running version
+                  (nixci_runner_version): what prefetch_pins is handed, a read-only token
+                  since 2026-11-29 ([[press-reads-forge-pin]])
 `[update-press]` at the head of a rule's own lines is that press's name, kept with the rules.
 
 Until 2026-11-28 the rules lived in the old press's file, hosts/msa2/update-press/
@@ -66,6 +72,11 @@ PROJECT = os.environ.get("FORGE_PROJECT", "architecture/manamesh")
 # repo the rules call their own (`GITLAB_RUNNER_RECIPE["repo"]`) — and the self-test's blocks
 # name their scratch trees; nothing is walked before one has.
 WORK_DIR = os.environ.get("WORK_DIR", "")
+# The other repos' trees a rule reads or writes beside WORK_DIR, by repo name: forgebee's, where
+# the forge's GitLab recipe lives (GITLAB_SERVER_RECIPES). Their caller names them — press/pins.py,
+# the plan's trees — and the self-test its scratch trees. A repo named here by no tree is a pin
+# nobody can read, which holds its subject by name.
+SIBLING_DIRS = {}
 
 # What the rules found, subject by subject, and the line each wrote last. The resolvers fill
 # their own keys: `gitlab`, `nixci_runner`, `netbird`, `recipes`, `images`, `sources`, and
@@ -266,25 +277,26 @@ UPGRADE_PATH_URL = os.environ.get(
 HUB_TAGS_URL = "https://hub.docker.com/v2/repositories/%s/tags?page_size=100&name=%s"
 
 
-RUNNER_MINOR_LAG_MAX = 2  # lockstep with ci/gitlab-upgrade-ticket.sh + forgepi's ticket
+RUNNER_MINOR_LAG_MAX = 2  # lockstep with ci/gitlab-upgrade-ticket.sh
 
-# The gitlab pair's recipes. manamesh paths are relative to WORK_DIR and written by
-# resolve_gitlab; the forgepi one is written by resolve_siblings into that sibling's
-# checkout (its workspace does not exist yet when the decision is computed).
+# The gitlab pair's recipes, both read and written by resolve_gitlab: manamesh's in WORK_DIR,
+# the forge's in forgebee's tree (SIBLING_DIRS), where the forge runs since 2026-11-09 — x86_64,
+# as msa2 is, so its half is the very image msa2's is ([[press-reads-forge-pin]]).
 GITLAB_SERVER_RECIPES = [
     {"repo": "manamesh", "path": "app/gitlab/image.nix", "arch": "amd64"},
-    {"repo": "forgepi", "path": "app/forge/image.nix", "arch": "arm64"},
+    {"repo": "forgebee", "path": "app/forge/image.nix", "arch": "amd64"},
 ]
+FORGE_RECIPE = GITLAB_SERVER_RECIPES[1]
 
 
 GITLAB_RUNNER_RECIPE = {"repo": "manamesh", "path": "app/gitlab-runner/image.nix",
                         "arch": "amd64"}
 
-# nixci's runner pin (nixci modules/gitlab-runner-release.nix), written by resolve_siblings into
-# that sibling's checkout like the forge's recipe. Its contract is two lines, `version` and
-# `hash`, each exactly once. The hash is GitLab's own, from the release's release.sha256, taken
-# only when GitLab's signature on that file checks out against the pinned release key, and
-# written only when the downloaded bytes hash to it.
+# nixci's runner pin (nixci modules/gitlab-runner-release.nix), written by nixci_runner_write into
+# nixci's tree, as resolve_gitlab writes the forge's recipe into forgebee's. Its contract is two
+# lines, `version` and `hash`, each exactly once. The hash is GitLab's own, from the release's
+# release.sha256, taken only when GitLab's signature on that file checks out against the pinned
+# release key, and written only when the downloaded bytes hash to it.
 NIXCI_RUNNER_PIN = {"repo": "nixci", "path": "modules/gitlab-runner-release.nix"}
 
 
@@ -530,18 +542,25 @@ def _pin_tag(vendor_tag: str, digest: str) -> str:
 
 
 def gitlab_title_suffix() -> str:
-    """A title names what its MR carries: msa2's GitLab move. No MR carries a forge half
-    since forgepi retired ([[forgebee-in-the-press]]), so that adds nothing here."""
+    """A title names what its MR carries: here msa2's GitLab move, which manamesh's carries.
+    The forge's move is forgebee's to name (sibling_title_suffix)."""
     g = _state.get("gitlab") or {}
     if g.get("outcome") != "hop" or not (g.get("moves") or {}).get("msa2"):
         return ""
     return "; gitlab %s → %s" % (g["current"], g["target"])
 
 
+def forge_title_suffix() -> str:
+    """forgebee's half of the same: the forge's GitLab move, which forgebee's MR carries."""
+    g = _state.get("gitlab") or {}
+    if g.get("outcome") != "hop" or not (g.get("moves") or {}).get("forge"):
+        return ""
+    return "; gitlab %s → %s" % (g["forge_current"], g["target"])
+
+
 def gitlab_summary() -> str:
-    """Instance-honest: says which instance actually moves THIS run — a forge half named
-    as parked, since no repo in the press carries the forge's recipe until forgebee joins
-    it ([[forgebee-in-the-press]]) — and closes on nixci's runner clause."""
+    """Instance-honest: says which instance actually moves THIS run — msa2's in manamesh,
+    the forge's in forgebee — and closes on nixci's runner clause."""
     g = _state.get("gitlab") or {}
     o = g.get("outcome")
     if o == "hop":
@@ -550,9 +569,7 @@ def gitlab_summary() -> str:
             parts.append("msa2 %s → %s (runner %s)"
                          % (g["current"], g["target"], g["runner"]))
         if mv.get("forge"):
-            parts.append("forge %s → %s PARKED — no repo in the press carries the forge's "
-                         "recipe ([[forgebee-in-the-press]])"
-                         % (g["forge_current"], g["target"]))
+            parts.append("forge %s → %s" % (g["forge_current"], g["target"]))
         if g.get("waits"):
             parts.append(g["waits"])
         out = "gitlab: " + "; ".join(parts)
@@ -729,15 +746,22 @@ def prefetch_image(image: str, digest: str, arch: str,
 
 
 def forge_current_version() -> str:
-    """The forge instance's CURRENT pin — which this press no longer reads. It read it from
-    `manamesh/forgepi`'s main (`app/forge/image.nix`) until forgepi retired on 2026-11-11;
-    the forge runs on forgebee since 2026-11-09, whose repo the press does not move yet.
-    Raising holds the whole GitLab hop by name (resolve_gitlab: every unreadable input is
-    the same hold), so msa2's half never moves without the forge's and the pair stays one
-    version, until the rebuilt press reads the forge's pin where forgebee keeps it
-    ([[forgebee-in-the-press]]; Daniel, 2026-11-13)."""
-    raise ValueError("the forge's GitLab pin is not read — it lives in forgebee's repo, "
-                     "which the press does not move yet ([[forgebee-in-the-press]])")
+    """The forge instance's CURRENT pin, read in forgebee's tree (SIBLING_DIRS), where the
+    forge runs since 2026-11-09: its recipe's tag, by the contract both GitLabs' recipes keep
+    (parse_recipe). Raises with the reason when it cannot be read — no tree of forgebee in
+    this walk, or a recipe that breaks the contract — and resolve_gitlab holds the whole hop
+    by name on any unreadable input, so msa2's half never moves without the forge's and the
+    pair stays one version (Daniel, 2026-11-13; [[press-reads-forge-pin]])."""
+    tree = SIBLING_DIRS.get(FORGE_RECIPE["repo"])
+    if not tree:
+        raise ValueError("the forge's GitLab pin is unread: this walk has no tree of %s"
+                         % FORGE_RECIPE["repo"])
+    try:
+        with open(os.path.join(tree, FORGE_RECIPE["path"])) as f:
+            return recipe_version(parse_recipe(f.read())["finalImageTag"])
+    except (OSError, ValueError) as e:
+        raise ValueError("the forge's GitLab pin is unread in %s's %s: %s"
+                         % (FORGE_RECIPE["repo"], FORGE_RECIPE["path"], e))
 
 
 def instance_moves(msa2_cur: str, forge_cur: str, target: str) -> dict:
@@ -758,13 +782,15 @@ def _write_recipe(full_path: str, tag: str, digest: str, hash_: str):
 
 
 def resolve_gitlab(token: str, dry: bool = False):
-    """The run's ONE gitlab decision: read BOTH instances' current versions (msa2
-    from the workspace recipe, the forge from the repo that carries it — none since
-    forgepi retired, so `forge_current_version` holds the whole hop by name), pick the target from the lower one among the versions nixci's runner
+    """The run's ONE gitlab decision: read BOTH instances' current versions (msa2's
+    from the workspace recipe, the forge's from forgebee's tree — `forge_current_version`),
+    pick the target from the lower one among the versions nixci's runner
     pairs with and whose own runner GitLab has published (`floor_cap`), plan nixci's
-    runner for the same press (`runner_plan`; resolve_siblings writes it into nixci's
-    checkout), prefetch everything — and only then write (all-or-nothing: a failed
-    prefetch leaves every recipe untouched). Each instance behind the target moves
+    runner for the same press (`runner_plan`; nixci_runner_write writes it into nixci's
+    tree), prefetch everything — and only then write, msa2's recipes in WORK_DIR and the
+    forge's in forgebee's tree (all-or-nothing: a failed prefetch leaves every recipe
+    untouched). A dry walk reads both pins and names the target, and asks neither the
+    runner nor a registry for an image. Each instance behind the target moves
     independently, so a hop held on one side heals on the next unheld press. A version
     kept out is named as `waits` — beside the hop, or as the hold when nothing inside
     is newer. Every exit names its outcome in state (the which-exit rule): hop |
@@ -784,20 +810,20 @@ def resolve_gitlab(token: str, dry: bool = False):
         stops = parse_stops(_http_get(UPGRADE_PATH_URL))
         server_avail = hub_versions("gitlab/gitlab-ee", "-ee.0",
                                     r"\d+\.\d+\.\d+-ee\.0")
-        if dry:
-            target, reason = pick_target(msa2_cur, stops, sorted(server_avail))
-            _state["gitlab"] = {"outcome": "dry", "current": msa2_cur,
-                                "target": target,
-                                "reason": ("would target %s (msa2-only view; the "
-                                           "forge read, floor and prefetch run only "
-                                           "in a real press)" % target)}
-            plan(None, "dry run — nixci's runner is resolved only in a real press")
-            write_state("2-resolve", "gitlab (dry): msa2 %s, target %s"
-                        % (msa2_cur, target))
-            return
         forge_cur = forge_current_version()
         base = min((msa2_cur, forge_cur), key=_vt)
         free, reason = pick_target(base, stops, sorted(server_avail))
+        if dry:
+            _state["gitlab"] = {"outcome": "dry", "current": msa2_cur,
+                                "forge_current": forge_cur, "target": free,
+                                "moves": instance_moves(msa2_cur, forge_cur, free),
+                                "reason": ("would target %s (msa2 %s, forge %s; the runner's "
+                                           "floor and the prefetch run only in a real walk)"
+                                           % (free, msa2_cur, forge_cur))}
+            plan(None, "dry run — nixci's runner is resolved only in a real press")
+            write_state("2-resolve", "gitlab (dry): msa2 %s, forge %s, target %s"
+                        % (msa2_cur, forge_cur, free))
+            return
         runner_avail = hub_versions("gitlab/gitlab-runner", "v", r"v\d+\.\d+\.\d+")
     except Exception as e:  # noqa: BLE001 — every unreadable input is the same hold
         held("inputs unreadable: %s" % e)
@@ -852,14 +878,19 @@ def resolve_gitlab(token: str, dry: bool = False):
                                "gitlab-runner", run_pin))
         forge_recipe = None
         if moves["forge"]:
-            # forgepi's arch and path; the forge runs on forgebee (x86_64) since 2026-11-09,
-            # and [[forgebee-in-the-press]] re-points both when the press reads it again.
-            write_state("2-resolve", "gitlab: prefetching %s (arm64)…" % pin)
+            # The forge's half in forgebee's tree. Where msa2's moves too it is the very
+            # image msa2's is — digest, arch, final name and tag, the five a hash is made of —
+            # so msa2's hash is its hash, and nothing is downloaded twice.
+            twin = moves["msa2"] and FORGE_RECIPE["arch"] == "amd64"
+            if not twin:
+                write_state("2-resolve", "gitlab: prefetching %s (%s) for the forge…"
+                            % (pin, FORGE_RECIPE["arch"]))
             forge_recipe = {
-                "path": "app/forge/image.nix", "tag": pin,
+                "path": FORGE_RECIPE["path"], "tag": pin,
                 "digest": srv_info["digest"],
-                "hash": prefetch_image("gitlab/gitlab-ee", srv_info["digest"],
-                                       "arm64", "gitlab-ee", pin)}
+                "hash": (writes["app/gitlab/image.nix"][2] if twin else
+                         prefetch_image("gitlab/gitlab-ee", srv_info["digest"],
+                                        FORGE_RECIPE["arch"], "gitlab-ee", pin))}
     except Exception as e:  # noqa: BLE001 — hold, never cancel the press
         held(e, current=msa2_cur, forge_current=forge_cur, target=target)
         # GitLab stays where it stands this run, so nixci's runner pairs with THAT — or
@@ -868,6 +899,9 @@ def resolve_gitlab(token: str, dry: bool = False):
         return
     for path, (t, d, h) in writes.items():
         _write_recipe(os.path.join(WORK_DIR, path), t, d, h)
+    if forge_recipe:
+        _write_recipe(os.path.join(SIBLING_DIRS[FORGE_RECIPE["repo"]], FORGE_RECIPE["path"]),
+                      forge_recipe["tag"], forge_recipe["digest"], forge_recipe["hash"])
     _state["gitlab"] = {
         "outcome": "hop", "current": msa2_cur, "forge_current": forge_cur,
         "target": target, "moves": moves, "runner": runner_target,
@@ -2594,12 +2628,15 @@ def nixci_runner_write(repo: dict) -> list:
 
 def sibling_title_suffix(name: str) -> str:
     """Pure over the state: a sibling MR title's suffix for what the picker wrote in it —
-    nixci's runner move (the forge's GitLab hop rode forgepi's MR until forgepi retired)."""
+    nixci's runner move in nixci's, the forge's GitLab move in forgebee's, nothing in any
+    other repo."""
     if name == NIXCI_RUNNER_PIN["repo"]:
         r = _state.get("nixci_runner") or {}
         return ("; gitlab-runner %s → %s" % (r.get("from"), r.get("to"))
                 if r.get("outcome") == "moved" else "")
-    return gitlab_title_suffix()
+    if name == FORGE_RECIPE["repo"]:
+        return forge_title_suffix()
+    return ""
 
 
 def _self_test():
@@ -2952,18 +2989,17 @@ def _self_test():
                         "forge_current": "19.2.2", "target": "19.3.0",
                         "runner": "19.3.2",
                         "moves": {"msa2": True, "forge": True}}
-    # No repo in the press carries the forge's recipe since forgepi retired
-    # ([[forgebee-in-the-press]]): a forge half is named parked and rides no title.
-    check("gitlab summary is instance-honest: msa2's half moves, the forge's is parked",
-          (gitlab_title_suffix(), gitlab_summary()),
-          ("; gitlab 19.2.2 → 19.3.0",
-           "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge 19.2.2 → 19.3.0 "
-           "PARKED — no repo in the press carries the forge's recipe ([[forgebee-in-the-press]])"))
-    _state["gitlab"]["moves"] = {"msa2": False, "forge": True}
-    check("forge-only catch-up hop: parked, and no title claims it",
-          (gitlab_title_suffix(), gitlab_summary()),
-          ("", "gitlab: forge 19.2.2 → 19.3.0 PARKED — no repo in the press carries the "
-               "forge's recipe ([[forgebee-in-the-press]])"))
+    # Each half rides the title of the repo that carries it: msa2's manamesh's, the forge's
+    # forgebee's ([[press-reads-forge-pin]]).
+    check("gitlab summary is instance-honest: both halves move, each titled in its own repo",
+          (gitlab_title_suffix(), sibling_title_suffix("forgebee"), gitlab_summary()),
+          ("; gitlab 19.2.2 → 19.3.0", "; gitlab 19.2.2 → 19.3.0",
+           "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge 19.2.2 → 19.3.0"))
+    _state["gitlab"].update(current="19.3.0", moves={"msa2": False, "forge": True})
+    check("forge-only catch-up hop: forgebee's title claims it, no other repo's does",
+          (gitlab_title_suffix(), sibling_title_suffix("forgebee"),
+           sibling_title_suffix("wallbee"), gitlab_summary()),
+          ("", "; gitlab 19.2.2 → 19.3.0", "", "gitlab: forge 19.2.2 → 19.3.0"))
     _state["gitlab"] = saved_g
     if saved_r is not None:
         _state["nixci_runner"] = saved_r
@@ -2993,57 +3029,105 @@ def _self_test():
             f.write('{ pkgs }:\npkgs.dockerTools.pullImage {\n  imageName = "%s";\n'
                     '  imageDigest = "%s";\n  hash = "sha256-old=";\n'
                     '  finalImageTag = "%s";\n}\n' % (image, digest, tag))
+    # The forge's recipe in a forgebee tree of its own, beside the workspace, as a walk hands
+    # it the plan's trees: read and written for real ([[press-reads-forge-pin]]).
+    fws = os.path.join(gws, "forgebee")
+    fpath = os.path.join(fws, FORGE_RECIPE["path"])
+    os.makedirs(os.path.dirname(fpath))
+    forge_text = ('{ pkgs }:\npkgs.dockerTools.pullImage {\n  imageName = "gitlab/gitlab-ee";\n'
+                  '  imageDigest = "%s";\n  hash = "sha256-old=";\n  finalImageName = "gitlab-ee";\n'
+                  '  finalImageTag = "19.4.2-ee.0-222222222222";\n  arch = "amd64";\n}\n'
+                  % D["19.4.2"])
+    with open(fpath, "w") as f:
+        f.write(forge_text)
+    fetched = []
+
+    def _prefetch_stub(*a, **k):
+        fetched.append(a)
+        return "sha256-new="
     real_g = (WORK_DIR, _http_get, hub_versions, forge_current_version,
               nixci_runner_version, prefetch_image, verify_runner_release,
-              prefetch_runner_binary)
+              prefetch_runner_binary, SIBLING_DIRS)
     saved_gstate = json.dumps(_state)
     globals().update(
         WORK_DIR=gws,
+        SIBLING_DIRS={},
         _http_get=lambda url: seeded_yml,
         hub_versions=lambda image, *a: pub[image],
-        forge_current_version=lambda: seen["forge"],
         nixci_runner_version=_runner_stub,
-        prefetch_image=lambda *a, **k: "sha256-new=")
+        prefetch_image=_prefetch_stub)
     try:
-        # The real read first: no repo carries the forge's pin, so the whole hop holds by
-        # name and nothing is written — msa2's half never moves without the forge's.
-        globals()["forge_current_version"] = real_g[3]
+        # No tree of forgebee in the walk: the forge's pin is unread, so the whole hop holds
+        # by name and nothing is written — msa2's half never moves without the forge's. A dry
+        # walk reads both pins too, and holds alike.
         before_real = open(os.path.join(gws, "app/gitlab/image.nix")).read()
+        for dry in (False, True):
+            resolve_gitlab("t", dry=dry)
+            check("gitlab e2e%s: no tree of forgebee holds the whole hop by name, nothing "
+                  "written" % (" (dry)" if dry else ""),
+                  (_state["gitlab"]["outcome"],
+                   "this walk has no tree of forgebee" in _state["gitlab"]["reason"],
+                   open(os.path.join(gws, "app/gitlab/image.nix")).read() == before_real,
+                   _state["nixci_runner"]["target"]),
+                  ("held", True, True, None))
+        globals()["SIBLING_DIRS"] = {"forgebee": fws}
+        with open(fpath, "w") as f:
+            f.write(forge_text.replace("  finalImageTag", "  # finalImageTag"))
         resolve_gitlab("t")
-        check("gitlab e2e: the forge's pin unread holds the whole hop by name, nothing written",
+        check("gitlab e2e: a forge recipe that breaks the contract holds the whole hop by name",
               (_state["gitlab"]["outcome"],
-               "forgebee-in-the-press" in _state["gitlab"]["reason"],
+               "the forge's GitLab pin is unread in forgebee's app/forge/image.nix: recipe "
+               "finalImageTag: 0 matches" in _state["gitlab"]["reason"],
+               open(os.path.join(gws, "app/gitlab/image.nix")).read() == before_real),
+              ("held", True, True))
+        with open(fpath, "w") as f:
+            f.write(forge_text)
+        free_1942 = pick_target("19.4.2", parse_stops(seeded_yml),
+                                sorted(pub["gitlab/gitlab-ee"]))[0]
+        seen["asked"] = 0
+        resolve_gitlab("t", dry=True)
+        g = _state["gitlab"]
+        check("gitlab e2e (dry): reads both pins in their trees, names the target, asks no "
+              "runner, downloads and writes nothing",
+              (g.get("outcome"), g.get("current"), g.get("forge_current"), g.get("target"),
+               g.get("moves"), seen["asked"], fetched,
                open(os.path.join(gws, "app/gitlab/image.nix")).read() == before_real,
-               _state["nixci_runner"]["target"]),
-              ("held", True, True, None))
-        globals()["forge_current_version"] = lambda: seen["forge"]
-        _state["siblings"] = {}
+               open(fpath).read() == forge_text),
+              ("dry", "19.4.2", "19.4.2", free_1942, {"msa2": True, "forge": True}, 0, [],
+               True, True))
         resolve_gitlab("t")
         g = _state["gitlab"]
-        check("gitlab e2e: the 2026-10-22 shape takes 19.4.3, names the forge's half parked "
-              "and the wait",
+        forge_now = open(fpath).read()
+        check("gitlab e2e: the 2026-10-22 shape takes 19.4.3 on both instances — the forge's "
+              "recipe in forgebee's tree, as amd64, its hash msa2's with nothing fetched twice "
+              "— and names the wait",
               (g.get("outcome"), g.get("target"), g.get("moves"), g.get("runner"),
                parse_recipe(open(os.path.join(gws, "app/gitlab/image.nix")).read())
-               ["finalImageTag"], (g.get("forge_recipe") or {}).get("tag"),
-               gitlab_summary()),
+               ["finalImageTag"], parse_recipe(forge_now)["finalImageTag"],
+               '  hash = "sha256-new=";' in forge_now, '  arch = "amd64";' in forge_now,
+               (g.get("forge_recipe") or {}).get("tag"),
+               [(a[0], a[2]) for a in fetched], gitlab_summary(),
+               sibling_title_suffix("forgebee")),
               ("hop", "19.4.3", {"msa2": True, "forge": True}, "19.4.1",
-               "19.4.3-ee.0-333333333333", "19.4.3-ee.0-333333333333",
-               "gitlab: msa2 19.4.2 → 19.4.3 (runner 19.4.1); forge 19.4.2 → 19.4.3 "
-               "PARKED — no repo in the press carries the forge's recipe "
-               "([[forgebee-in-the-press]]); " + wait_195))
+               "19.4.3-ee.0-333333333333", "19.4.3-ee.0-333333333333", True, True,
+               "19.4.3-ee.0-333333333333",
+               [("gitlab/gitlab-ee", "amd64"), ("gitlab/gitlab-runner", "amd64")],
+               "gitlab: msa2 19.4.2 → 19.4.3 (runner 19.4.1); forge 19.4.2 → 19.4.3; "
+               + wait_195, "; gitlab 19.4.2 → 19.4.3"))
         pair_1943 = {"target": "19.4.1", "why": "pairs with GitLab 19.4.3"}
         check("gitlab e2e: nixci's runner planned to pair with that 19.4.3",
               _state["nixci_runner"], pair_1943)
-        seen["forge"] = "19.4.3"
         before = open(os.path.join(gws, "app/gitlab/image.nix")).read()
         resolve_gitlab("t")
-        check("gitlab e2e: the next press holds at 19.4.3 with the wait as its reason, "
-              "writing nothing — and the stuck runner is planned to pair with where GitLab "
-              "stays, so the press after finds the floor open",
-              (_state["gitlab"]["outcome"], gitlab_summary(),
+        check("gitlab e2e: the next press reads the forge at 19.4.3 in its tree and holds "
+              "there with the wait as its reason, writing nothing — and the stuck runner is "
+              "planned to pair with where GitLab stays, so the press after finds the floor open",
+              (_state["gitlab"]["outcome"], _state["gitlab"].get("forge_current"),
+               gitlab_summary(),
                open(os.path.join(gws, "app/gitlab/image.nix")).read() == before,
-               _state["nixci_runner"]),
-              ("held", "gitlab: HELD — at 19.4.3; " + wait_195, True, pair_1943))
+               open(fpath).read() == forge_now, _state["nixci_runner"]),
+              ("held", "19.4.3", "gitlab: HELD — at 19.4.3; " + wait_195, True, True,
+               pair_1943))
         seen["runner"] = None
         resolve_gitlab("t")
         check("gitlab e2e: a runner that reports no version holds by name, and nixci's "
@@ -3063,8 +3147,7 @@ def _self_test():
 
         # The press this change exists for ([[gitlab-runner-floor]] part 2): nixci's runner on
         # 19.4.1, both GitLabs on 19.4.3, 19.5.1 and its runner published — GitLab and nixci's
-        # runner move to 19.5.1 as a pair in one press, and the receipt says the forge's half
-        # is parked.
+        # runner move to 19.5.1 as a pair in one press, the forge's recipe with them.
         pub["gitlab/gitlab-ee"] = {v: {"tag": v + "-ee.0", "digest": d} for v, d in D.items()}
         seen["runner"] = "19.4.1"
         resolve_gitlab("t")
@@ -3079,15 +3162,14 @@ def _self_test():
         wrote = nixci_runner_write(nixci)
         check("gitlab e2e: the pair — both GitLabs and nixci's runner to 19.5.1 in one press",
               (_state["gitlab"]["outcome"], _state["gitlab"]["target"], wrote,
-               parse_runner_pin(open(npath).read()), gitlab_summary(),
-               sibling_title_suffix("nixci")),
+               parse_runner_pin(open(npath).read()),
+               parse_recipe(open(fpath).read())["finalImageTag"], gitlab_summary(),
+               sibling_title_suffix("nixci"), sibling_title_suffix("forgebee")),
               ("hop", "19.5.1", [NIXCI_RUNNER_PIN["path"]],
-               {"version": "19.5.1", "hash": "sha256-good="},
-               "gitlab: msa2 19.4.3 → 19.5.1 (runner 19.5.1); forge 19.4.3 → 19.5.1 "
-               "PARKED — no repo in the press carries the forge's recipe "
-               "([[forgebee-in-the-press]]); nixci's runner 19.4.1 → 19.5.1 (pairs with "
-               "GitLab 19.5.1)",
-               "; gitlab-runner 19.4.1 → 19.5.1"))
+               {"version": "19.5.1", "hash": "sha256-good="}, "19.5.1-ee.0-666666666666",
+               "gitlab: msa2 19.4.3 → 19.5.1 (runner 19.5.1); forge 19.4.3 → 19.5.1; "
+               "nixci's runner 19.4.1 → 19.5.1 (pairs with GitLab 19.5.1)",
+               "; gitlab-runner 19.4.1 → 19.5.1", "; gitlab 19.4.3 → 19.5.1"))
         check("runner write: the pin already there — current, nothing written",
               (nixci_runner_write(nixci), _state["nixci_runner"]["outcome"]),
               ([], "current"))
@@ -3139,7 +3221,8 @@ def _self_test():
         (globals()["WORK_DIR"], globals()["_http_get"],
          globals()["hub_versions"], globals()["forge_current_version"],
          globals()["nixci_runner_version"], globals()["prefetch_image"],
-         globals()["verify_runner_release"], globals()["prefetch_runner_binary"]) = real_g
+         globals()["verify_runner_release"], globals()["prefetch_runner_binary"],
+         globals()["SIBLING_DIRS"]) = real_g
         _state.clear()
         _state.update(json.loads(saved_gstate))
         shutil.rmtree(gws, ignore_errors=True)
@@ -4607,8 +4690,10 @@ def _self_test():
           "signature verdicts, gpgv on a signed fixture — good, one changed byte, another key — "
           "and the shipped keyring's fingerprint; and resolve_gitlab end to end: the hop under "
           "the floor, the hold at it, an unreadable runner, the runner unasked when nothing is "
-          "newer, the pair moved in one press with the forge's half named as parked, the forge's "
-          "unread pin holding the whole hop by name, and the runner's write current, never "
+          "newer, the pair moved in one press with the forge's recipe written in forgebee's tree "
+          "as amd64 on msa2's hash, the forge's pin read there — no tree of forgebee or a recipe "
+          "that breaks the contract holding the whole hop by name — a dry walk reading both "
+          "pins and fetching nothing, and the runner's write current, never "
           "down, held by name on a refused signature, a byte mismatch, an unreadable pin or no "
           "plan), the walker (registry split + token challenge, the version routes incl. the "
           "Debian suffix and a non-numeric label, label composition incl. the kept v, the "

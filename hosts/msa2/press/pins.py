@@ -46,6 +46,16 @@ WHAT IT STANDS IN FOR — and it touches nothing else of the rules' file:
     resolve_gitlab     the rules' picker for GitLab and its runners — ONLY while a hand holds
                        GitLab (`holds` in the plan; A HAND HOLDS GITLAB, below). With no hold
                        the rules' own picker runs, untouched
+    SIBLING_DIRS       the other repos' trees the rules read or write beside WORK_DIR: here the
+                       plan's trees of every repo but their own. They read the forge's GitLab
+                       version in forgebee's and write the forge's move there (THE FORGE'S
+                       GITLAB, below)
+    the forge's token  the rules ask the forge's API once a walk for nixci's runner's running
+                       version, the floor GitLab's hop is held to (`nixci_runner_version`): here
+                       the token in the file PRESS_RUNNER_TOKEN_FILE names, read-only (read_api),
+                       which msa2's system hands the wrapper. A token that cannot be had, or
+                       that the forge refuses, holds GitLab by name — the file and why — never
+                       by the forge's bare 401
 Everything else runs as it ran under the old press: the registries and GitHub are asked
 without a login, every download runs under manamesh-follow, GitLab's signature on a runner
 release is checked by gpgv against the keyring RUNNER_KEYRING names, and the host agent's
@@ -93,6 +103,16 @@ path, a registry or a runner for it, and the rules are left the two words their 
 leaves — GitLab `held`, and no version for nixci's runner to pair with, which the rules' own
 `nixci_runner_write` then holds by name. So the subjects `gitlab` and `runner` are `held`
 with the hand's reason, in a dry walk too, and every other subject is decided as on any day.
+
+THE FORGE'S GITLAB (since 2026-11-29, [[press-reads-forge-pin]]). The rules decide GitLab once
+for both instances: msa2's in their own repo, the forge's in forgebee's, where the forge runs.
+They read the forge's version in forgebee's tree and, when the forge moves, write its recipe
+there — the very image msa2's is, x86_64 both. A walk with no tree of forgebee leaves the forge's
+version unread, which holds GitLab whole by name, as any input the rules cannot read does.
+GitLab stays ONE subject, in the rules' own repo, counted once whichever instance moves; each
+repo's commit says its own instance's move — manamesh's msa2's, forgebee's the forge's — and the
+forge's file is among forgebee's `paths`, or part 1 would refuse forgebee's commit as a change
+no rule accounts for.
 
 THE PLAN (`press-pins-plan/v3`):
     trees   {repo: {"tree": DIR, "lock_before": FILE or null}} — every repo this walk has a
@@ -154,6 +174,7 @@ import shutil
 import subprocess
 import sys
 import traceback
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -189,7 +210,7 @@ NEEDS = ("prefetch_pins", "nixci_runner_write", "_state", "WORK_DIR", "write_sta
          "rewrite_recipe", "_recipe_attr", "recipe_version", "recipe_label", "_vt",
          "GITLAB_RUNNER_RECIPE", "GITLAB_SERVER_RECIPES", "NIXCI_RUNNER_PIN", "SIDECAR_RECIPE",
          "REQUIRED_TOOLS", "prefetch_image", "find_recipes", "split_recipes",
-         "resolve_gitlab")
+         "resolve_gitlab", "SIBLING_DIRS", "FORGE_RECIPE", "nixci_runner_version")
 
 # What a row of the rules says beside its outcome that could differ between two runs which
 # move the same: a warning about what else a registry holds. In the result's `notes`, never
@@ -460,6 +481,51 @@ def hold_gitlab(rules, reason):
     rules.resolve_gitlab = resolve_gitlab
 
 
+# ---------------------------------------------------------------- the forge's token
+
+TOKEN_ENV = "PRESS_RUNNER_TOKEN_FILE"
+
+
+def runner_token(rules):
+    """The token the rules ask the forge's API with, once a walk, for nixci's runner's running
+    version (the header, WHAT IT STANDS IN FOR): the content of the file TOKEN_ENV names. One
+    that cannot be had is said where the rules hold by it: their read of the runner raises
+    with the file's name and why, and GitLab is held by name. So is one the forge refuses —
+    the token expires on a date — where the rules would say only the forge's 401. Returns the
+    token, or ""."""
+    path, why = os.environ.get(TOKEN_ENV), None
+    if not path:
+        why = "no file names the forge's token for nixci's runner (%s is unset)" % TOKEN_ENV
+    else:
+        try:
+            with open(path) as f:
+                token = f.read().strip()
+            if token:
+                asks = rules.nixci_runner_version
+
+                def refused_by_name(token):
+                    try:
+                        return asks(token)
+                    except urllib.error.HTTPError as e:
+                        if e.code not in (401, 403):
+                            raise
+                        raise ValueError("the forge refused the token for nixci's runner at %s "
+                                         "(HTTP %d): expired or revoked?" % (path, e.code))
+
+                rules.nixci_runner_version = refused_by_name
+                return token
+            why = "the forge's token for nixci's runner is empty at %s" % path
+        except OSError as e:
+            why = "the forge's token for nixci's runner is unreadable at %s: %s" % (
+                path, e.strerror or e)
+
+    def nixci_runner_version(_token):
+        raise ValueError(why)
+
+    rules.nixci_runner_version = nixci_runner_version
+    return ""
+
+
 # ---------------------------------------------------------------- what a run remembers
 
 def nix_string(text):
@@ -641,6 +707,14 @@ def _subject(key, kind, repo, name, outcome, files, detail, **more):
     return row
 
 
+def forge_line(rules):
+    """The forge's GitLab move, as forgebee's commit says it — or None where it does not move."""
+    gitlab = rules._state.get("gitlab") or {}
+    if gitlab.get("outcome") != "hop" or not (gitlab.get("moves") or {}).get("forge"):
+        return None
+    return "gitlab %s → %s" % (gitlab.get("forge_current"), gitlab.get("target"))
+
+
 def rows_of(rules, own, runner, trees):
     """Every subject the rules decided, once, out of the state they keep (`_state`). A
     subject the rules left no word of is held by name: a rule that did not speak is never a
@@ -657,20 +731,26 @@ def rows_of(rules, own, runner, trees):
     else:
         outcome = {"hop": "moved"}.get(gitlab.get("outcome"), gitlab.get("outcome"))
         moves = gitlab.get("moves") or {}
+        # msa2's move is manamesh's commit's line; the forge's is forgebee's (forge_line).
         line = None
-        if outcome == "moved":
+        if outcome == "moved" and moves.get("msa2"):
             line = "gitlab %s → %s%s" % (
                 gitlab.get("current"), gitlab.get("target"),
                 " (runner %s)" % gitlab["runner"] if gitlab.get("runner") else "")
+        # From where the lower instance stands: the hop is picked from there.
+        low = [v for v in (gitlab.get("current"), gitlab.get("forge_current")) if v]
+        forge_moves = ("the forge's GitLab %s %s → %s, in %s's repo" % (
+            "moves" if outcome == "moved" else "would move", gitlab.get("forge_current"),
+            gitlab.get("target"), rules.FORGE_RECIPE["repo"])
+                       if outcome in ("moved", "dry") and moves.get("forge") else None)
         rows.append(_subject(
             "gitlab", "gitlab", own, "gitlab", outcome, homes, gitlab,
-            **{"from": gitlab.get("current"),
+            **{"from": min(low, key=rules._vt) if low else None,
                "to": gitlab.get("target") if outcome in ("moved", "dry") else None,
                "reason": gitlab.get("reason") if outcome == "held" else None,
                "notes": [note for note in (
                    gitlab.get("waits"), gitlab.get("floor"),
-                   gitlab.get("reason") if outcome != "held" else None,
-                   "the forge's half is not moved by this run" if moves.get("forge") else None)
+                   gitlab.get("reason") if outcome != "held" else None, forge_moves)
                          if note],
                "line": line}))
 
@@ -823,11 +903,16 @@ def walk(rules, plan):
         say("GitLab is %s: its picker is not asked" % (BY_HAND % plan["holds"]["gitlab"]))
 
     kernels = None
+    forge = rules.FORGE_RECIPE
+    rules.SIBLING_DIRS = {name: entry["tree"] for name, entry in trees.items() if name != own}
+    token = runner_token(rules)
     if own in trees:
         rules.WORK_DIR = trees[own]["tree"]
         say("walking %s by the rules%s" % (own, " — dry: nothing is downloaded or written"
                                            if dry else ""))
-        paths[own].update(rules.prefetch_pins("", dry=dry))
+        paths[own].update(rules.prefetch_pins(token, dry=dry))
+        if (rules._state.get("gitlab") or {}).get("forge_recipe") and forge["repo"] in paths:
+            paths[forge["repo"]].add(forge["path"])
         kernels = kernel_moves(rules, trees[own])
         rules._state["kernels"] = kernels
     else:
@@ -861,17 +946,19 @@ def walk(rules, plan):
                          + rules.recipes_title_suffix(compact)
                          + rules.images_title_suffix(compact)
                          + rules.sources_title_suffix(compact))
-            if name == runner:
-                text += rules.sibling_title_suffix(runner)
+            if name in (runner, forge["repo"]):
+                text += rules.sibling_title_suffix(name)
             for row in followers:
                 if row["repo"] == name and row["outcome"] == "moved":
                     text += "; %s %s" % (row["name"], "%s → %s" % (row["from"], row["to"])
                                          if row["from"] != row["to"] else "digest refresh")
             suffix[compact] = text
+        lines = [row["line"] for row in rows
+                 if row["repo"] == name and row["outcome"] == "moved" and row["line"]]
+        if name == forge["repo"] and forge_line(rules):
+            lines.append(forge_line(rules))
         repos[name] = {"paths": sorted(paths[name]), "suffix": suffix[False],
-                       "suffix_compact": suffix[True],
-                       "lines": [row["line"] for row in rows
-                                 if row["repo"] == name and row["outcome"] == "moved"]}
+                       "suffix_compact": suffix[True], "lines": lines}
 
     moved = {row["follows"] or row["key"] for row in rows if row["outcome"] == "moved"}
     counts = {word: sum(1 for row in rows if row["outcome"] == word)

@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 import warnings
 from unittest import mock
@@ -244,6 +245,8 @@ class RulesAsTheyAre(unittest.TestCase):
         }
         self.forge = {"acme/tool": {"tags": ["v1.2.3", "v1.2.2"], "commits": {"v1.2.3": "1" * 40}}}
         self.asked_of_door = []
+        # What else the door answers, for a test that plans it: {url prefix: answer(request)}.
+        self.doors = {}
 
         bin_dir = os.path.join(self.tmp, "bin")
         os.makedirs(bin_dir)
@@ -419,6 +422,9 @@ class RulesAsTheyAre(unittest.TestCase):
                 return Answer(json.dumps({"next": None, "results": [
                     {"name": "19.5.3-ee.0", "digest": digest("1")},
                     {"name": "19.5.5-ee.0", "digest": digest("3")}]}))
+            for prefix, answer in test.doors.items():
+                if url.startswith(prefix):
+                    return answer(req)
             raise AssertionError("the walk asked %s, which no test plans" % url)
 
         rules.Registry, rules.Forge = Registry, Forge
@@ -447,10 +453,10 @@ class RulesAsTheyAre(unittest.TestCase):
             "recipe:modules/redis-image.nix": "moved", "image:python:3.12-alpine": "moved",
             "source:app/tool/default.nix": "current", "runner": "held",
             "same:wallbee:app/gatus/sidecar-image.nix": "moved"})
-        # GitLab is held by the rules' own word, and nixci's runner with it: the forge's pin
-        # is in a repo the rules do not read yet.
+        # GitLab is held by the rules' own word, and nixci's runner with it: this walk has no
+        # tree of forgebee, so the forge's pin is unread.
         gitlab = self.subject(result, "gitlab")
-        self.assertIn("forgebee-in-the-press", gitlab["reason"])
+        self.assertIn("this walk has no tree of forgebee", gitlab["reason"])
         self.assertEqual(gitlab["repo"], "manamesh")
         runner = self.subject(result, "runner")
         self.assertEqual((runner["repo"], runner["from"]), ("nixci", "19.5.3"))
@@ -534,7 +540,9 @@ class RulesAsTheyAre(unittest.TestCase):
         result, _ = self.walk(self.plan(dry=True))
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(result["downloads"], [])
-        self.assertEqual((result["moved"], result["would_move"]), (0, 5))
+        self.assertEqual((result["moved"], result["would_move"]), (0, 4))
+        # A dry walk reads the forge's pin too, and holds GitLab where it cannot.
+        self.assertIn("this walk has no tree of forgebee", self.subject(result, "gitlab")["reason"])
         self.assertEqual(self.subject(result, "sidecar")["outcome"], "dry")
         self.assertEqual(self.subject(result, "recipe:modules/redis-image.nix")["to"], "8.10.4")
         # A follower of something that would move would move with it.
@@ -579,7 +587,7 @@ class RulesAsTheyAre(unittest.TestCase):
         # its registry before they hold it themselves; under it nobody is asked for GitLab.
         self.assertEqual(len(asked_unheld), 2)
         self.assertEqual((self.asked_of_door, result["asked"]), ([], {}))
-        self.assertIn("forgebee-in-the-press", self.subject(unheld, "gitlab")["reason"])
+        self.assertIn("this walk has no tree of forgebee", self.subject(unheld, "gitlab")["reason"])
         # Nothing of GitLab's is written: both recipes and nixci's pin are as main has them.
         after = self.snapshot()
         for name, path in (("manamesh", "app/gitlab/image.nix"),
@@ -646,6 +654,137 @@ class RulesAsTheyAre(unittest.TestCase):
         self.assertEqual((runner["outcome"], runner["to"]), ("held", None))
         self.assertIn("nothing to pair with", runner["reason"])
         self.assertEqual(self.asked_of_door, [])
+
+    # -- the forge's GitLab, in forgebee's tree ([[press-reads-forge-pin]])
+
+    FORGE = "app/forge/image.nix"
+    TOKEN = "tok-read"
+
+    def with_forgebee(self, token=TOKEN):
+        """forgebee's tree as its repo holds it — the forge's recipe, the very pin msa2's is —
+        and what the rules' own picker asks beyond GitLab's path and registry: the runner's
+        tags, and the forge's API for nixci's runner's running version, with the token the
+        file names. Returns the forge's recipe as written."""
+        self.trees["forgebee"] = os.path.join(self.tmp, "trees", "forgebee")
+        text = recipe("gitlab/gitlab-ee", "gitlab-ee", "19.5.3-ee.0", "1")
+        self.put(self.trees["forgebee"], self.FORGE, text)
+        token_file = os.path.join(self.tmp, "runner-token")
+        if token is not None:
+            with open(token_file, "w") as f:
+                f.write(token + "\n")
+        env = mock.patch.dict(os.environ, {pins.TOKEN_ENV: token_file})
+        env.start()
+        self.addCleanup(env.stop)
+        self.forge_tokens = []
+
+        def forge_api(body):
+            def answer(req):
+                self.forge_tokens.append(req.get_header("Private-token"))
+                return Answer(json.dumps(body))
+            return answer
+        self.doors.update({
+            "https://hub.docker.com/v2/repositories/gitlab/gitlab-runner/tags":
+                lambda req: Answer(json.dumps({"next": None, "results": [
+                    {"name": "v19.5.3", "digest": digest("2")}]})),
+            "https://forge.manamesh.org/api/v4/projects/architecture%2Fmanamesh/runners":
+                forge_api([{"id": 1}]),
+            "https://forge.manamesh.org/api/v4/runners/1/managers":
+                forge_api([{"version": "19.5.3", "contacted_at": "2026-11-29T00:00:00Z"},
+                           {"version": None, "contacted_at": "2026-11-29T00:01:00Z"}])})
+        return text
+
+    def forge_plan(self, **kwargs):
+        return self.plan(trees=("manamesh", "nixci", "wallbee", "forgebee"), **kwargs)
+
+    def test_the_forges_gitlab_is_read_and_moved_in_forgebees_tree(self):
+        self.with_forgebee()
+        result, said = self.walk(self.forge_plan())
+        gitlab = self.subject(result, "gitlab")
+        # ONE subject, in the rules' own repo, counted once, whichever instance moves.
+        self.assertEqual((gitlab["outcome"], gitlab["repo"], gitlab["from"], gitlab["to"],
+                          gitlab["line"]),
+                         ("moved", "manamesh", "19.5.3", "19.5.5",
+                          "gitlab 19.5.3 → 19.5.5 (runner 19.5.3)"))
+        self.assertIn("the forge's GitLab moves 19.5.3 → 19.5.5, in forgebee's repo",
+                      gitlab["notes"])
+        # The forge's recipe moved in forgebee's tree as x86_64 — its pin lines msa2's, its arch
+        # line as the repo has it — and it is among forgebee's paths, with forgebee's own words.
+        forge = self.read("forgebee", self.FORGE)
+        self.assertIn('finalImageTag = "19.5.5-ee.0-333333333333";', forge)
+        self.assertIn('imageDigest = "%s";' % digest("3"), forge)
+        self.assertIn('hash = "%s";' % sri("3"), forge)
+        self.assertIn('arch = "amd64";', forge)
+        for line in ("imageDigest", "hash", "finalImageTag"):
+            mine = [l for l in forge.splitlines() if l.strip().startswith(line)]
+            msa2 = [l for l in self.read("manamesh", "app/gitlab/image.nix").splitlines()
+                    if l.strip().startswith(line)]
+            self.assertEqual(mine, msa2)
+        self.assertEqual(result["repos"]["forgebee"],
+                         {"paths": [self.FORGE], "suffix": "; gitlab 19.5.3 → 19.5.5",
+                          "suffix_compact": "; gitlab 19.5.3 → 19.5.5",
+                          "lines": ["gitlab 19.5.3 → 19.5.5"]})
+        self.assertIn("app/gitlab/image.nix", result["repos"]["manamesh"]["paths"])
+        self.assertIn("gitlab 19.5.3 → 19.5.5 (runner 19.5.3)", result["repos"]["manamesh"]["lines"])
+        self.assertNotIn(self.FORGE, result["repos"]["manamesh"]["paths"])
+        # One image for both instances: downloaded once, as amd64.
+        image = self.image(result, "gitlab-ee")
+        self.assertEqual((image["arch"], image["how"], image["tag"]),
+                         ("amd64", "fetched", "19.5.5-ee.0-333333333333"))
+        # The runner's version was read with the token the file names, and nothing else.
+        self.assertEqual(self.forge_tokens, [self.TOKEN, self.TOKEN])
+        self.assertEqual(self.subject(result, "runner")["outcome"], "current")
+        self.assertIn("[press-pins] gitlab: msa2 19.5.3 → 19.5.5 (runner 19.5.3); forge 19.5.3 → 19.5.5",
+                      said)
+
+    def test_a_token_that_cannot_be_had_holds_gitlab_by_the_files_name(self):
+        main = self.with_forgebee(token=None)
+        result, _ = self.walk(self.forge_plan())
+        gitlab = self.subject(result, "gitlab")
+        self.assertEqual(gitlab["outcome"], "held")
+        self.assertIn("the forge's token for nixci's runner is unreadable at %s"
+                      % os.path.join(self.tmp, "runner-token"), gitlab["reason"])
+        self.assertEqual(self.forge_tokens, [])
+        self.assertEqual(self.read("forgebee", self.FORGE), main)
+        self.assertEqual(result["repos"]["forgebee"]["paths"], [])
+        self.assertNotIn("app/gitlab/image.nix", result["repos"]["manamesh"]["paths"])
+
+    def test_a_token_the_forge_refuses_holds_gitlab_saying_so(self):
+        main = self.with_forgebee()
+
+        def refused(req):
+            self.forge_tokens.append(req.get_header("Private-token"))
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {},
+                                         io.BytesIO(b'{"message":"401 Unauthorized"}'))
+        self.doors["https://forge.manamesh.org/api/v4/projects/architecture%2Fmanamesh/runners"] = refused
+        result, _ = self.walk(self.forge_plan())
+        gitlab = self.subject(result, "gitlab")
+        self.assertEqual(gitlab["outcome"], "held")
+        self.assertIn("the forge refused the token for nixci's runner at %s (HTTP 401): expired "
+                      "or revoked?" % os.path.join(self.tmp, "runner-token"), gitlab["reason"])
+        self.assertEqual(self.forge_tokens, [self.TOKEN])
+        self.assertEqual(self.read("forgebee", self.FORGE), main)
+        self.assertEqual(result["repos"]["forgebee"]["paths"], [])
+
+    def test_a_hand_that_holds_gitlab_leaves_the_forges_recipe_alone(self):
+        main = self.with_forgebee()
+        result, _ = self.walk(self.forge_plan(hold=self.HOLD), tweak=self.hopping)
+        self.assertEqual(self.subject(result, "gitlab")["outcome"], "held")
+        self.assertEqual(self.read("forgebee", self.FORGE), main)
+        self.assertEqual(result["repos"]["forgebee"],
+                         {"paths": [], "suffix": "", "suffix_compact": "", "lines": []})
+        self.assertEqual(self.forge_tokens, [])
+
+    def test_a_dry_walk_names_the_forges_move_and_writes_nothing(self):
+        main = self.with_forgebee()
+        result, _ = self.walk(self.forge_plan(dry=True))
+        gitlab = self.subject(result, "gitlab")
+        self.assertEqual((gitlab["outcome"], gitlab["from"], gitlab["to"]),
+                         ("dry", "19.5.3", "19.5.5"))
+        self.assertIn("the forge's GitLab would move 19.5.3 → 19.5.5, in forgebee's repo",
+                      gitlab["notes"])
+        self.assertEqual(self.read("forgebee", self.FORGE), main)
+        self.assertEqual(result["repos"]["forgebee"]["paths"], [])
+        self.assertEqual(self.forge_tokens, [])
 
     def test_a_download_the_stall_rule_stopped_is_a_hold_and_pages_nobody(self):
         self.tools["stall"] = ["redis"]
@@ -1045,7 +1184,10 @@ WORK_DIR = ""
 MODE = os.environ.get("FAKE_RULES_MODE", "ok")
 _state = {"gitlab": None, "netbird": None, "recipes": None, "images": None, "sources": None}
 GITLAB_RUNNER_RECIPE = {"repo": "own", "path": "runner.nix"}
-GITLAB_SERVER_RECIPES = [{"repo": "own", "path": "gitlab.nix"}]
+GITLAB_SERVER_RECIPES = [{"repo": "own", "path": "gitlab.nix"},
+                         {"repo": "forge", "path": "forge.nix"}]
+FORGE_RECIPE = GITLAB_SERVER_RECIPES[1]
+SIBLING_DIRS = {}
 NIXCI_RUNNER_PIN = {"repo": "ci", "path": "pin.nix"}
 SIDECAR_RECIPE = "sidecar.nix"
 REQUIRED_TOOLS = {"nix": "evaluating", "tar": "yarn's git branch"}
@@ -1080,6 +1222,10 @@ def resolve_gitlab(token, dry=False):
     write_state("2-resolve", "gitlab: current — newest")
     _state.update(gitlab={"outcome": "current", "current": "1.0.0", "reason": "newest"},
                   nixci_runner={"target": None, "why": "nothing planned"})
+
+
+def nixci_runner_version(token):
+    raise AssertionError("the forge's API was asked")
 
 
 def nixci_runner_write(repo):

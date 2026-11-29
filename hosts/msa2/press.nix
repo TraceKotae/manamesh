@@ -748,6 +748,7 @@ let
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-pins \
         --add-flags "$out/lib/press/pins.py --rules $out/lib/press/rules.py" \
         --set RUNNER_KEYRING ${runnerKeyring} \
+        --set PRESS_RUNNER_TOKEN_FILE ${config.sops.secrets.press_runner_read_token.path} \
         --prefix PATH : ${lib.makeBinPath pinsTools}
     '';
 
@@ -1049,6 +1050,16 @@ in
     # name and the file it was minted under, since a new name is a YubiKey touch for nothing.
     sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
+    # The forge's API, asked once a walk of the pins for nixci's runner's running version, the
+    # floor GitLab's hop is held to (press/rules.py, `nixci_runner_version`; press/pins.py, the
+    # forge's token). `msa2-press-runner-read`, a project access token on architecture/manamesh:
+    # `read_api`, which writes nothing, with Maintainer, since listing a project's runners wants it
+    # (Reporter's read-only token is refused, 403, measured 2026-11-29); expires 2027-11-29 — a
+    # walk then holds GitLab by name, saying the forge refused this token. Minted 2026-11-29 over
+    # the API from NixMain into a file of its own, a plain encrypt with no YubiKey touch (Daniel,
+    # that day: a new read-only token, where the old press handed this read the token that
+    # merges; [[press-reads-forge-pin]]).
+    sops.secrets.press_runner_read_token.sopsFile = ../../secrets/hosts/msa2-press-runner-read.yaml;
 
     # The tokens part 2 MERGES with (press/roster.nix, `merge_token`). The old press's two came
     # first, declared by its module until its file went (2026-11-28): `update-press`,

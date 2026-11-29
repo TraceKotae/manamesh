@@ -118,9 +118,9 @@
   #            built from them — for a later part to take. The rebuilt press's first runs
   #            are proven on one (decision 10).
   #   gitlab   GitLab whole: both instances, msa2's runner image and nixci's runner stay
-  #            where they are, and everything else moves as on any day. Until the press
-  #            reads the forge's pin in forgebee's repo the rules hold GitLab by themselves
-  #            ([[forgebee-in-the-press]]); this line holds it whatever they can read.
+  #            where they are, and everything else moves as on any day. The rules read both
+  #            instances' pins, the forge's in forgebee's repo (since 2026-11-29,
+  #            [[press-reads-forge-pin]]); this line holds GitLab whatever they read.
   #
   # Neither reds a row nor pages anyone: a hold is a decision, not a fault. The wall says a
   # held update — `held by hand` on its chip, where a quiet morning reads `nothing to move`
@@ -130,10 +130,10 @@
   #
   # GITLAB IS HELD since 2026-11-21 (Daniel: landed and left standing; [[pi-consolidation]]
   # #44). The rebuilt press's first run takes GitLab's hop as its last step, by itself
-  # (ADR-0102, decision 10), and the day the press can read the forge's pin
-  # ([[forgebee-in-the-press]]) the rules stop holding GitLab themselves: this line then
-  # keeps the hop out of every morning's update until that step takes the line out again —
-  # a merge that sets it back to `null` ([[press-after-the-pis]]).
+  # (ADR-0102, decision 10). The rules read the forge's pin since 2026-11-29 and no longer hold
+  # GitLab themselves ([[press-reads-forge-pin]]): this line keeps the hop out of every
+  # morning's update until that step takes the line out again — a merge that sets it back to
+  # `null` ([[press-after-the-pis]]).
   holds = {
     update = null;
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";

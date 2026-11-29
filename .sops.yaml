@@ -352,6 +352,15 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-press-(forgebee|wallbee)\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # The press's part 1 asks the forge's API once a walk for nixci's runner's running version, the
+  # floor GitLab's hop is held to: `msa2-press-runner-read`, a project access token on
+  # architecture/manamesh, `read_api` with Maintainer (listing a project's runners wants it),
+  # expires 2027-11-29, minted 2026-11-29 ([[press-reads-forge-pin]]). Read-only by scope, so
+  # part 1 holds no token that writes. A file of its own and a plain encrypt, no YubiKey touch.
+  # msa2 decrypts unattended; the admin set recovers. ⚠ Must stay matched here, above the catch-all.
+  - path_regex: secrets/hosts/msa2-press-runner-read\.yaml$
+    key_groups:
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The press's part 2 (ADR-0102's amendment of 2026-11-17 on the merge requests and their
   # gates; hosts/msa2/press.nix): the tokens that push the press's branch, open its merge
   # request and, once the merge is built, merge it, in the two repos the old press never

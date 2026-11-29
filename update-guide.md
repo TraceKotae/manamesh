@@ -77,8 +77,9 @@ gitlab-class path-ruled services needing more care rather than less. Read every 
 behind" number below as a gap, not as a settled choice.
 
 **No press runs until the press is built again (Daniel, 2026-11-10).** The forge moved to forgebee on
-2026-11-09, and the press does not land that box: it reads no forge pin — since 2026-11-13 that read
-holds the whole GitLab hop by name ([[forgebee-in-the-press]]) — and never stages forgebee. Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
+2026-11-09, and the press did not land that box until it was built again: forgebee is in it since
+2026-11-25 ([[forgebee-in-the-press]]), and its rules read and move the forge's GitLab pin there since
+2026-11-29 ([[press-reads-forge-pin]]). Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
 press, then design and build it again for the boxes that remain ([[press-after-the-pis]], ADR-0101's
 2026-11-10 amendment); updates wait meanwhile — *"even if its 14d for example"*. The rule is prose,
 not machinery: *"Im the only one pressing."* forgebee and wallbee take merges to their own repos by
@@ -157,27 +158,28 @@ and its run, which no longer exists.
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
 Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
-(`forge.manamesh.org`) on forgebee — on forgepi until 2026-11-09 ([[forge-on-beelink]]). ⚠ Until
-[[forgebee-in-the-press]] lands, the press reads no forge pin: it read and wrote it in
-`manamesh/forgepi`, archived since forgepi retired on 2026-11-11 ([[forgepi-retired]]), and since
-2026-11-13 that read raises a named hold instead, holding the **whole** GitLab hop so msa2's half
-never moves without the forge's; forgepi's sibling entry, its `5.5-forgepi` station and its
-`update-press` token left the press that day ([[pi-round-retired]]; Daniel). No press runs before
-then (Daniel, 2026-11-09). **Since 2026-11-21 a hand holds GitLab as well** — `holds.gitlab` in
+(`forge.manamesh.org`) on forgebee — on forgepi until 2026-11-09 ([[forge-on-beelink]]). The press
+reads the forge's pin in forgebee's repo and writes the forge's recipe there, x86_64 as msa2's,
+since 2026-11-29 ([[press-reads-forge-pin]]); from 2026-11-13 until then that read raised a named
+hold, holding the **whole** GitLab hop so msa2's half never moved without the forge's. forgebee's
+own guard still refuses every move of the forge's GitLab until its door is built
+([[forge-gitlab-door]]). **Since 2026-11-21 a hand holds GitLab as well** — `holds.gitlab` in
 the press's roster, both instances and both runners (Daniel; [[press-holds-by-hand]]): the
 rebuilt press's first run takes GitLab's hop as a step of its own, last (ADR-0102, decision 10),
 and that step is the merge that takes the line out. Until then nothing moves GitLab, whatever
 the rules can read.
 Since 2026-08-21 their pins live as **pullImage
 recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
-`app/forge/image.nix` in `manamesh/forgepi` until it retired (the forge's own pin is
-forgebee's since 2026-11-09) — not in compose; the pod loads the
+`app/forge/image.nix` in forgebee's repo (`manamesh/forgebee` on msa2's GitLab), where the
+forge runs since 2026-11-09 — not in compose; the pod loads the
 image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 `finalImageTag` is *vendor tag + digest's first 12 hex* — the tag IS the pin.
 
 - **GitLab and nixci's runner move as a pair** (`press/rules.py` `resolve_gitlab`,
   Daniel 2026-10-27, [[gitlab-runner-floor]]). The picker reads BOTH instances' current
-  pins (the forge's from its repo's `main`) and takes the highest version reachable in
+  pins (the forge's in forgebee's repo, at the `main` part 1 read) and the running
+  runner's version (through the forge's API, with a read-only token of the press's own,
+  `msa2-press-runner-read`, since 2026-11-29), and takes the highest version reachable in
   **one legal hop** (never past an unvisited required stop; landing on one is legal)
   **among the versions whose runner GitLab has published and that the running runner
   allows** (the floor: same major, the runner ≤2 minors behind, ahead OK). In the same
@@ -187,8 +189,8 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
   published yet"* — beside the hop, or as the hold when nothing inside is newer.
   Anything unreadable **holds gitlab by name** — the rest of the press proceeds.
   Instances behind the target move independently, so a held side heals on the next
-  unheld press; a forge half reads *"forge … PARKED"* — no repo in the press carries the
-  forge's recipe until [[forgebee-in-the-press]].
+  unheld press. Each instance's move is in the commit of the repo that carries it: msa2's
+  in manamesh's, the forge's in forgebee's ([[press-reads-forge-pin]]).
 - **nixci's runner is GitLab's own release binary**, pinned in nixci's
   `modules/gitlab-runner-release.nix` (`version` + GitLab's `hash`) and written by the
   press into nixci's press MR, beside its lock. nixpkgs' source build, its home until
@@ -1260,7 +1262,8 @@ sops-nix moved on all four repos, nothing else did.
 ### 9 · Infrastructure-as-code providers — ⊘ never covered — 2 boxes
 
 Renovate's `terraform` manager was not enabled. OpenTofu itself is a nixpkgs package on
-forgebee, the applier since 2026-11-11, which the press does not move yet ([[forgebee-in-the-press]]).
+forgebee, the applier since 2026-11-11, and moves with forgebee's lock, which part 1 decides with
+every repo's since forgebee joined the press on 2026-11-25 ([[forgebee-in-the-press]]).
 
 - [ ] **`netbirdio/netbird`** — locked **0.0.9** exactly (`netbird/provider.tf` +
       `.terraform.lock.hcl`, 2026-08-09) → **v0.0.10**. The mesh's entire declarative surface
