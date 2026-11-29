@@ -3590,3 +3590,11 @@ that never ran again after the boot still read green ([[press-landing-bar-unread
   code; and the real wait is the first run's step 3 (#13), for which [[press-landing-bar-unread]] stays
   open. Put beside it: a whole part 3 by hand with a drill bar before #13, an outage more; and the
   build alone.
+
+Proven on 2026-11-29 (D3, A), after !1981 (`c0405ca4`, on msa2 by 12:18:06Z): msa2's system built
+from the branch on msa2, the suites passing inside the build, and `dry-activate` there would restart
+`update-control` and reload `dbus-broker` alone, which the landing did; both real rows asked through the
+installed code — each met from just before its newest result and not yet from that result's own moment,
+both met counted from msa2's boot — and Authentik's drill red of 2026-09-28, as Gatus serves it, judged
+failed in its own words. The real wait is the first run's step 3 (#13). The proof is the press's
+README, «Proven on msa2 (2026-11-29): the landing bars».

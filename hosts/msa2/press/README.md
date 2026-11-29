@@ -5031,3 +5031,28 @@ What it rests on, read the same day:
 
       nix eval -vv --no-eval-cache --raw "<checkout>#nixosConfigurations.<box>.config.system.build.toplevel.drvPath" 2>&1 \
         | grep -E "copying path '/nix/store/[^']*-source' from|downloading 'https"
+
+## Proven on msa2 (2026-11-29): the landing bars
+
+Part 3 reads a recipe's landing bar again since !1981 (`c0405ca4`, merged 12:15:28Z, on msa2 by
+12:18:06Z; [[press-landing-bar-unread]], [[pi-consolidation]] #65), on Daniel's calls (D3, A: every
+branch in the gate, both real rows read after the landing, the real wait at the first run's step 3).
+
+- **Before the merge**, msa2's system built from the branch on msa2 itself, the press's suites passing
+  inside the build, and `switch-to-configuration dry-activate` there would restart `update-control`
+  and reload `dbus-broker`, nothing else — no pod, nothing of imagegen's. The landing switched msa2 to
+  that very system, `i6pffwgj…`, and did just that: `update-control` back with its self-test at 16/16,
+  `dbus-broker` reloaded, no unit failed.
+- **After it**, both real rows asked through the installed `estate.py` with the press's own Python,
+  read-only, at 12:18:35Z: msa2's boot, `btime`, 2026-11-28T04:10:45Z; Authentik's walk pushed at
+  04:13:33Z, 2 min 48 s after it, and nothing since, there having been no move; SilverBullet's look at
+  12:16:53Z. Each row is `met` for a moment just before its newest result and `not yet` for that
+  result's own moment; `landing()` with both bars counted from the boot says the estate green and both
+  met.
+- **The row's own red, as Gatus serves it** — Authentik's drill of 2026-09-28, kept among its results,
+  `flow-walk: 1 failure(s): drill: this walk fails on purpose (FLOW_WALK_DRILL='1')` — judged `failed`
+  in its own words.
+
+What no read by hand shows — a run waiting at `green` after a real move, and Gatus's own red for
+SilverBullet's silence while part 3 has its pod stopped — is the first run's step 3 (#13), which
+moves both recipes that name a bar.
