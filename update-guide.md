@@ -111,7 +111,15 @@ and its run, which no longer exists.
 - **The imagegen engine's image**, with ComfyUI's source and its wheel tree (ADR-0088 §3;
   the imagegen entry below).
 - **The Kestra engine**, held on 1.x until Kestra retires ([[kestra-retire]]; ADR-0065's
-  2026-09-13 amendment; the kestra entry below).
+  2026-09-13 amendment; the kestra entry below), **and its sandbox image**, held on podman
+  5.8 since 2026-11-29 for the same end: podman 6's image mounts its own /proc into every
+  script task, and Kestra is not kept current (Daniel, D2 of [[pi-consolidation]] #13;
+  `app/kestra/exec-image.nix`, its header).
+- **SilverBullet's image**, held on 2.12.1 since 2026-11-29 until [[silverbullet-3]] teaches the
+  gate's checks 3.0 (Daniel, at [[pi-consolidation]] #13: *"Hold it entirely"*; ADR-0075's
+  amendment of that day): 3.0 runs scripts, styles and plugs only from pages under `Library/`, and
+  `checks.silverbullet-code` and `checks.silverbullet-fetch` went red on it, built on msa2
+  (`app/silverbullet/image.nix`, its header).
 - **Quartz**, which builds the published sites (`app/quartz/image.nix`), pinned to one commit
   since 2026-11-21: three heads of its branch in thirteen days each stopped a press at its gate
   (Daniel, 2026-11-21: *"lets pin quartz -> in its own session and making sure it gets added to
@@ -268,7 +276,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below; ADR-0088 §3 — the imagegen
   entry below), and, held since 2026-09-13 until Kestra
   retires, the Kestra engine ([[kestra-retire]] — the kestra entry below),
-  and since 2026-11-21 Craig's image (ADR-0075's amendment of that day — the craig entry below).
+  and since 2026-11-21 Craig's image (ADR-0075's amendment of that day — the craig entry below),
+  and since 2026-11-29, until Kestra retires too, its sandbox image (the kestra / exec sandbox entry below),
+  and SilverBullet's image, until [[silverbullet-3]] (the list at the top).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
   current; a new one IS the version move: read the version from the config blob, prefetch by
@@ -302,7 +312,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   is a one-way database migration — so the walker refreshes inside 12 and REPORTS
   `jellyfin/jellyfin:13 exists` the day it does; the major is a hand move, the list at the top —
   [[jellyfin-12]]); redis `alpine` / `latest` (majors too: both instances are
-  ephemeral); the kestra sandbox quay `latest`; factorio `stable` (the channel tag IS the pin
+  ephemeral); the kestra sandbox quay `latest` until its hold of 2026-11-29; factorio `stable` (the channel tag IS the pin
   rule, ADR-0045); foundryvtt felddy's `release` (majors too — kopia is the net, Daniel
   2026-09-02, superseding the 14.x hold); nextcloud `<major>-fpm` (bounded like postgres
   INSIDE the major, and across it by the `majors = "hop"` rider — [[nextcloud-major-picker]],
@@ -338,7 +348,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `3-gate` with nothing touched ([[authentik-walk-in-gate]]; holding Authentik is its opt-out). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
-  — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out
+  — their vendors' tags carry no `v`), and silverbullet until its hold of 2026-11-29 ([[silverbullet-3]]; `*.*.*-slim` — the full match leaves out
   `latest-slim`, `edge-slim` and the Chromium variant; the git-lfs its pod binds in is not in the image
   and has no pin — one static file built from the package set, so it moves with nixpkgs,
   `app/silverbullet/git-lfs.nix`; since 2026-10-11 its `landingBar` is `services_silverbullet-spaces`,
@@ -783,7 +793,7 @@ sidecar's pairing, (since 2026-09-03) the walker over every recipe that declares
 and (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
 Kestra homes (§Vendor recipes above) — and a fifth, the source walk, which moves builds and no
 image. A recipe with no tracked tag is a readable version nothing moves:
-today that is minecraft, the Higgs engine image, the imagegen engine image and Craig's image (each by decision), and the Kestra engine held until Kestra retires ([[kestra-retire]]). Discovery in the gitlab sense is needed only
+today that is minecraft, the Higgs engine image, the imagegen engine image and Craig's image (each by decision), and the Kestra engine and its sandbox image held until Kestra retires ([[kestra-retire]]), and since 2026-11-29 SilverBullet's image ([[silverbullet-3]]). Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
 re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
@@ -893,7 +903,10 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       three hand-synced literals. Behind: **v1.3.34** (2026-08-18 snapshot; re-measure).
       Coverage unchanged until [[press-recipe-versions]] (a named exact-tag customer) — and
       a kestra landing stays **attended** either way (ADR-0065's standing policy).
-- [x] **kestra / exec sandbox** — **SETTLED 2026-09-03 by the walker**: tracked quay `latest`, version from the OCI label (5.8.4 rides the next press). History: **recipe-fed as of 2026-09-01**:
+- [x] **kestra / exec sandbox** — **HELD on podman 5.8.9 since 2026-11-29** until Kestra retires
+  ([[kestra-retire]]; Daniel, D2 of [[pi-consolidation]] #13): its recipe dropped the tracked
+  tag when 6.2.0's image put `volumes = ["/proc:/proc"]` in a drop-in every rootless uid
+  reads (`app/kestra/exec-image.nix`, its header). Before that, **SETTLED 2026-09-03 by the walker**: tracked quay `latest`, version from the OCI label (5.8.4 rides the next press). History: **recipe-fed as of 2026-09-01**:
       `app/kestra/exec-image.nix`, tag `5.8.2-663e0dbf4079` — the version entered the
       reference for the first time, resolved from the image's OCI label (the lk-jwt
       precedent; the digest-only pin of 2026-06-27 carried no version at all). The runtime

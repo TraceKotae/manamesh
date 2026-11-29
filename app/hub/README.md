@@ -478,8 +478,8 @@ ADR-0102's amendments of those days.)
   update the row showed when the first tap armed it, so a run of part 1 between the look and
   the tap cannot change what is staged; the part takes that update or refuses it. It would
   start only where the press's roster lets a run walk the part whole (`through = "stage"`,
-  [`hosts/msa2/press/roster.nix`](../../hosts/msa2/press/roster.nix)); between the part's
-  real runs msa2's says `gates` until the press runs whole from the wall, and the row says `the roster stops
+  [`hosts/msa2/press/roster.nix`](../../hosts/msa2/press/roster.nix)); msa2's says `stage`
+  since the press's first run (D3 of [[pi-consolidation]] #13); where a roster says otherwise, the row says `the roster stops
   part 2 at its gates, so the wall does not start it` — save while the newest prepared
   update is the one the estate last went live on, when the part's own refusal comes first,
   `the update run … prepared went live at … — part 1 prepares the next`, until part 1

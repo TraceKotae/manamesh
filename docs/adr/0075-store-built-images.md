@@ -662,3 +662,20 @@ nginx (ADR-0080's amendment of 2026-11-23). obsidianai's own app follows in its 
   are untouched by an image-source swap, so a migration is the image derivation, the
   compose interpolation line, the `images` entry, and the same-change deletion of the old
   build machinery — with probe continuity intact (rule 8).
+
+## Amendment (2026-11-29): SilverBullet's image is held on 2.12.1 until its checks speak 3.0
+
+The rebuilt press's first run ([[pi-consolidation]] #13) carried SilverBullet 2.12.1 → 3.0.1, and its
+gate checks, built on msa2 against 3.0.1 before anything was merged, went red in two places that 3.0's
+own release notes explain: 3.0 runs scripts, styles and plugs only from pages under `Library/`, so
+`checks.silverbullet-code` could not look — its plain forms, written outside `Library/`, did not run —
+and it moved Libraries into its Workbench, where `checks.silverbullet-fetch` lost its socket at
+«Library: Update All». Main's gate passes both on 2.12.1.
+
+**The decision** (Daniel, 2026-11-29: *"Hold it entirely"* — against bounding the tracked shape to
+`2.*.*-slim`, which would have kept 2.x's patches, the agent's recommendation, and against teaching
+the checks 3.0 before the run). `app/silverbullet/image.nix` declares no tracked tag, the walker's
+opt-out, as Craig's image does (above), and `update-guide.md`'s list of what is moved by hand names it
+until [[silverbullet-3]] teaches the checks 3.0's rules and the recipe tracks again. **What it costs**:
+no SilverBullet release reaches msa2 meanwhile, its patches included, and nothing says when one ships
+([[press-hand-moved-upstream]] is where such a receipt line would go).

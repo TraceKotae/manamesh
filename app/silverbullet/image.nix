@@ -21,12 +21,19 @@
 #     --final-image-name silverbullet --final-image-tag <X.Y.Z>-slim-<first 12 hex of the digest>
 { pkgs }:
 let
-  # MOVED BY THE PRESS — the version-tag class (update-guide.md §Vendor recipes): the walker keeps the
-  # tags that FULLY match the shape, takes the highest and HEADs it for the digest; the version is the
-  # tag. `*.*.*-slim` matches `2.11.1-slim` and never `2.11.1`, `latest-slim` or `edge-slim`
-  # (pick_version_tag on the live tag list, 2026-09-27). SilverBullet releases carry no `v`.
-  trackedTag = "*.*.*-slim";
-  versionFrom = "tag";
+  # HELD ON 2.12.1, MOVED BY NOTHING (Daniel, 2026-11-29, at [[pi-consolidation]] #13: "Hold it
+  # entirely"; update-guide.md, «Moved by hand»; ADR-0075's amendment of that day) until
+  # [[silverbullet-3]] teaches the gate's checks 3.0. 3.0 runs scripts, styles and plugs only from
+  # pages under Library/ and moved Libraries into its Workbench, and built on msa2 against 3.0.1
+  # two checks went red: `checks.silverbullet-code` could not look, its plain forms outside
+  # Library/ not running, and `checks.silverbullet-fetch` lost its socket at «Library: Update All».
+  # With no `trackedTag` the walker never touches this file (press/rules.py, `parse_tracking`: the
+  # opt-out), so the line below is read by nothing until it does. Until the hold the two contract
+  # lines were here: the version-tag class (update-guide.md §Vendor recipes), the tracked shape
+  # `*.*.*-slim` — the tags that FULLY match it, which leaves out `2.11.1`, `latest-slim` and
+  # `edge-slim` (pick_version_tag on the live tag list, 2026-09-27) — and the version from `tag`.
+  # SilverBullet releases carry no `v`.
+  #
   # After every move the press lands, it waits for this row — msa2's look at the synced spaces, pushed
   # every five minutes from the boot that brings the move up — to go green, and reds at once when it goes
   # red (ADR-0065's 2026-09-28 amendment; hosts/msa2/silverbullet-users.nix). The look signs in to the

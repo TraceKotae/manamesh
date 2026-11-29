@@ -16,8 +16,8 @@ run is at, and the wall's menu, which draws that entry and starts a run. And it 
 four stations of part 2: a run, started by hand, that takes a prepared update, puts its
 moves onto each repo's `main` as it stands that hour and builds the seven systems once more
 — then pushes each repo's commit, opens a merge request in each of the five repos and
-waits for their gates. There a run on msa2 stops, with nothing merged, but in the part's
-real runs. The two stations
+waits for their gates. There a run stopped, with nothing merged, between the part's first
+real runs; since the first run (2026-11-29) msa2's walks on. The two stations
 after it — the merge, which makes each commit its repo's `main` and closes `main`, and the
 read of every box, which ends the run `staged` once each of the six has staged the system
 msa2 built — are built and proven on two drill projects, and stay behind one line of the
@@ -43,7 +43,7 @@ the two older merge tokens, the lane's key, kopia's and nixci's host keys — is
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs msa2's says `gates` and the row says so, until the first run takes what moved during the wait (Daniel, D3 of [[pi-consolidation]] #17). Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
+| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). A hold is paged once, by name and with its lift («A hold's page»; [[press-hold-page]]). **A run on msa2 walks the part whole since the first run**, where it stopped after `gates` between the part's earlier real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); msa2's has said `stage` since the first run took what moved during the wait, and stays so (Daniel, D3 of [[pi-consolidation]] #13), where it said `gates` between the part's earlier real runs (D3 of #17). Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | built whole since 2026-11-25: a run stops msa2's services through the estate's one stop, takes the snapshots, reboots nas and then kopia through their safe stop, each read back on a new boot, its system and its pool, then msa2 itself through its safe stop — msa2's shutdown ends the run, and once msa2 is back a trigger at its boot starts the unit again, which carries the same run on, reads msa2 back, waits for every Gatus row to turn green, reboots nixci, wallbee — after a beat that lets the wall say it goes dark — and forgebee, each read back as the others, and opens `main` by the lift's own work, which marks a staged update live ([[press-boxes-after-msa2]]). Since 2026-11-25 a run asks every box before anything stops, and a box that does not come back as it was to, or an estate that does not turn green, holds the press by name until a hand lifts it; part 3 then walks again from its start on the same update ([[press-holds-at-a-box]]). Since 2026-11-29 the estate's green waits too for the landing bar of every recipe the update moves, a row that must go through again after msa2's boot ([[press-landing-bar-unread]]). Its unit's stop step starts the services again where a run ended before msa2's reboot, once no snapshot runs and every box it sent a reboot is back; after msa2's reboot its boot has started them ([[press-stops-the-services]], [[press-takes-its-snapshots]], [[press-reboots-nas-and-kopia]], [[press-carries-on-after-msa2]], [[forgebee-in-the-press]]; «A run of part 3», below). The wall's third row starts it on an update every box has staged, and says why not otherwise; its first real run went through from the wall on 2026-11-27, on an update that moves nothing — every box booted what it staged, the run marked the update live and opened `main` («Proven on msa2 (2026-11-27): part 3's first real run, from the wall»; [[press-backup-and-reboot]]). |
 
 ## A run of part 1
@@ -128,30 +128,30 @@ No timer runs it.
 
 ### How far a run walks
 
-**On msa2 a run stops after `gates`, but in the part's real runs.** One line of the roster
-says the station a run stops
+**On msa2 a run walks the part whole, since the first run** (Daniel, D3 of
+[[pi-consolidation]] #13: *"A"*). One line of the roster says the station a run stops
 after — `through` in [`roster.nix`](roster.nix): `gates`, `merge`, or `stage`, the part
-whole — and msa2's says `gates` between those runs (Daniel, 2026-11-18 and 2026-11-21): a
-real run lands with the line moved to `stage` and the landing after it moves it back, for
-as long as part 3 is not built. From the merge on every box stages,
-and a stage ends only in a reboot; so the merge and the read of the boxes are proven on
-two drill projects, one on each GitLab, with a roster of the drill's own that says `merge`
-or `stage` and lanes of the drill's own («Firing its sad paths», *part 2's merge* and
-*part 2's boxes*). The part's first real run moves that one line to `stage`
-([[press-stage]]). The program refuses a word that is no station it is built to stop
-after, where msa2's system is built. **The wall follows this line** (Daniel, 2026-11-21):
-its second row starts part 2 only where the line says `stage`, the part whole, and says
-`the roster stops part 2 at its gates, so the wall does not start it` otherwise — a run
-that stops halfway is a hand's, never a tap's. Between the part's real runs the line says
-`gates`, until the first run takes what moved during the wait (Daniel, D3 of [[pi-consolidation]]
-#17: the press ran whole from the wall on 2026-11-27). Every program of the press is handed the line's word by the
+whole. msa2's said `gates` between the part's real runs (Daniel, 2026-11-18 and
+2026-11-21), each of which landed with the line moved to `stage` and the landing after it
+moved it back — #16's, #17's and probepi's first — so that no tap staged a morning's update
+with moves before the first run took what moved during the wait (D3 of #17); it says
+`stage` from that run on, and stays so. From the merge on every box stages, and a stage
+ends only in a reboot; so the merge and the read of the boxes were first proven on two
+drill projects, one on each GitLab, with a roster of the drill's own that says `merge` or
+`stage` and lanes of the drill's own («Firing its sad paths», *part 2's merge* and *part
+2's boxes*). The program refuses a word that is no station it is built to stop after,
+where msa2's system is built. **The wall follows this line** (Daniel, 2026-11-21): its
+second row starts part 2 only where the line says `stage`, the part whole, and says `the
+roster stops part 2 at its gates, so the wall does not start it` otherwise — a run that
+stops halfway is a hand's, never a tap's (the press ran whole from the wall on 2026-11-27). Every program of the press is handed the line's word by the
 module, as `PRESS_THROUGH`. What the unit on msa2 is held to, read on the box:
 
     jq -r .through "$(systemctl show manamesh-press-prepare -p ExecStart --value \
       | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)"
 
-**A start opens four merge requests on the real repos, and closes them again.** Nothing is
-merged, so no box is touched (ADR-0102's amendments of 2026-11-17). What a run costs while
+**A run that stops at its gates opens four merge requests on the real repos, and closes them
+again** — msa2's did, between the part's first real runs. Nothing is merged, so no box is
+touched (ADR-0102's amendments of 2026-11-17). What a run costs while
 it runs: every landing through `tools/merge-watch.sh` waits behind it, for as long as
 manamesh's gate takes — 4 to 88 minutes for the old press's updates, 78 for this
 station's first — and a run in flight at 06:45 UTC turns part 1's morning run away («What
@@ -1543,8 +1543,8 @@ box's stage», «The lift»). A write changes the keys it names and leaves the o
 file that could not be read is never written over. Beside the entry and part 2's check,
 the reporter reads it at every pass and pages a hold it finds («A hold's page»). On msa2
 part 2's first real run wrote it on 2026-11-21 and the lift took that update live
-(«Proven on msa2 (2026-11-21): part 2's first real run»); between the part's real runs a
-run there stops at its gates («How far a run walks»).
+(«Proven on msa2 (2026-11-21): part 2's first real run»); a run there walks the part whole
+since the first run («How far a run walks»).
 
 **When the estate last went live** was seeded once by msa2's module with the old press's
 last run, which ended green on 2026-11-09 at 00:27:50 UTC ([`../press.nix`](../press.nix),
@@ -2390,8 +2390,8 @@ is handed the same roster and reads none.
   part 1's row turns red an hour later and pages («The row»). A run waits for manamesh's
   gate, which took the old press's updates 4 to 88 minutes: it is a hand's, and is started
   with hours to spare before 06:45 UTC.
-- **A `main` that moves after the gates.** On msa2 a run stops at its gates, and nothing
-  holds `main` still once it has ended: a gated update is merged by nothing there yet. The
+- **A `main` that moves after the gates.** Where a run stops at its gates, as msa2's did
+  before the first run, nothing holds `main` still once it has ended: a gated update is merged by nothing there yet. The
   merge is the one that cannot be raced: pinned to the gated commit, and refused by GitLab
   when `main` has moved.
 - **Six real boxes after a real merge.** The read of the boxes is proven on the drill

@@ -606,7 +606,10 @@ when the pod is back. Restore: stop the pod, restore the source, start the pod.
 
 ## Image and updates
 
-`app/silverbullet/image.nix` tracks `*.*.*-slim`, so the press takes every release. A new release that
+`app/silverbullet/image.nix` is held on 2.12.1 since 2026-11-29 (Daniel, at [[pi-consolidation]] #13),
+and nothing moves it until [[silverbullet-3]] teaches the gate's checks 3.0: 3.0 runs scripts, styles and
+plugs only from pages under `Library/`, and two of the checks below went red on it. Until then the recipe
+tracked `*.*.*-slim`, so the press took every release, and what follows is how such a move is judged. A new release that
 changes the data folder's shape under the setup seat's checks stops the pod rather than starting it on
 something it does not recognise.
 

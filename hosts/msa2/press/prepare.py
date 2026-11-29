@@ -314,9 +314,9 @@ ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fe
 GATES_KEYS = {"branch", "poll_s", "quiet_s", "ceiling_s", "rounds"}
 # How far a run of part 2 walks on this roster (stage.py; this program reads none of it): the
 # station it stops after. The stations part 2 is built to stop after, in their order — the
-# roster msa2 renders says `gates` until the part has run whole on the estate's own repos
-# ([[press-stage]]); a drill's says `merge`, or `stage`, the part's last: every box read as
-# staged.
+# roster msa2 renders says `stage`, the part's last — every box read as staged — since the
+# first run (D3 of [[pi-consolidation]] #13), `gates` before it; a drill's says `merge` or
+# `stage`.
 THROUGH = ("gates", "merge", "stage")
 # Part 2's merge (stage.py): how long, in all, it waits for a GitLab that does not answer
 # between its first call and its last, and the command a hand opens `main` with again — the

@@ -484,3 +484,18 @@ now (`hosts/msa2/press/live.py` and `estate.py`, THE LANDING BARS; ADR-0102's am
   past, and holds by name at the bound if the row's own push never comes.
 - **The bound** is the station's own, 50 minutes (ADR-0102, D3 of [[pi-consolidation]] #56), where it
   was 25.
+
+## Amendment (2026-11-29): kestra's sandbox image holds too, until Kestra retires
+
+Decider: Daniel, D2 of [[pi-consolidation]] #13 — shown that the press's prepared update moved the
+sandbox, `quay.io/podman/stable`'s `latest`, from podman 5.8.9 to 6.2.0, and what the 6.2.0 image
+brings: *"we can hold kestra. we already decided it will be decomissioned - keeping it updated is not
+something id like to spend time on."* What was read that day, on msa2: the live sandbox already runs
+on SQLite, netavark and pasta, so 6.0's removals miss it; but the 6.2.0 build of 2026-11-27 carries
+`/etc/containers/containers.rootless.conf.d/20-image_build.conf`, `volumes = ["/proc:/proc"]`, which
+applies to every rootless uid, the sandbox's 1100 among them, where 5.8.9 kept that line in
+`/home/podman/.config`, which uid 1100 neither looks in nor may read — so every script task would
+have been handed the sandbox's own `/proc`, where `app/kestra/config/exec/containers.conf` keeps it
+masked. The recipe declares no tracked tag, the walker's opt-out, as the engine's has since this ADR's
+2026-09-13 amendment; it stays on 5.8.9 until Kestra retires ([[kestra-retire]]), and is in
+`update-guide.md`'s «Moved by hand» list beside the engine.

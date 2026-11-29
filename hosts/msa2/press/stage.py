@@ -34,9 +34,9 @@ HOW FAR A RUN WALKS is its roster's word, `through`: the station it stops after 
 `merge`, or `stage`, the part whole (Daniel, 2026-11-18). The merge and the read of the
 boxes are proven on drill projects, one on each GitLab, with lanes of the drill's own, and
 not on the estate's repos: from the merge on every box stages, and a stage ends only in a
-reboot. So the roster msa2 renders says `gates`, and a start by hand there merges nothing;
-a drill's roster says `merge` or `stage`. The first real run of the part moves that one
-line ([[press-stage]]).
+reboot. So the roster msa2 renders said `gates` between the part's first real runs, and a
+start by hand there merged nothing; a drill's roster says `merge` or `stage`. Since the
+first run msa2's says `stage`, and stays so (Daniel, D3 of [[pi-consolidation]] #13).
 
 THE UPDATE IS TAKEN, NEVER DECIDED AGAIN (Daniel, 2026-11-14: «We explicitly use what part
 1 delivered and not more»). A prepared update is one commit per repo, kept in msa2's bare

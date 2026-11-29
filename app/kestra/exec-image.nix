@@ -22,11 +22,19 @@
 # built 2026-05-31 (org.opencontainers.image.version, read via skopeo 2026-09-01) — so
 # "behind" is now legible in the ref (quay `stable` was 5.8.4 on 2026-08-21).
 #
-# MOVED BY THE PRESS since 2026-09-03 (the `let` below): quay's `latest` is a FLOATING
-# tag, so re-resolving its digest IS the version move — the cheapest class there is
-# (nginx/postgres/redis), version via the OCI label.
+# HELD ON PODMAN 5.8 UNTIL KESTRA RETIRES (Daniel, 2026-11-29, D2 of [[pi-consolidation]] #13;
+# update-guide.md, «Moved by hand»). The press moved this recipe from 2026-09-03, quay's
+# floating `latest` re-resolved on every run, until the 6.2.0 build of 2026-11-27: it adds
+# /etc/containers/containers.rootless.conf.d/20-image_build.conf, `volumes = ["/proc:/proc"]`,
+# which applies to every rootless uid — this sandbox's 1100 too — where 5.8.9 kept that line
+# in /home/podman/.config, which uid 1100 neither looks in nor may read (both read on msa2
+# that day). Every script task would get the sandbox's own /proc, where
+# config/exec/containers.conf keeps it masked. Kestra retires ([[kestra-retire]]) and is not
+# kept current — Daniel: "we already decided it will be decomissioned - keeping it updated is
+# not something id like to spend time on." — so this recipe declares no tracked tag, the
+# walker's opt-out, as the engine's does (./image.nix).
 #
-# TO BUMP BY HAND (the press does this on every run now): re-resolve the tag, then prefetch WITH the final name/tag (they land in the
+# TO BUMP BY HAND: re-resolve the tag, then prefetch WITH the final name/tag (they land in the
 # tarball's RepoTags and change the FOD hash — the kokoro lesson):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name quay.io/podman/stable \
@@ -37,22 +45,11 @@
 # image's org.opencontainers.image.version label). This file has ONE consumer: compose's
 # ${KESTRA_EXEC_IMAGE} — no CLI, no gate job, no lockstep.
 { pkgs }:
-let
-  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
-  # amendment). The walker in press/rules.py re-resolves `trackedTag`'s digest on every
-  # press — the same digest is "current", a new one IS the version move — reads the version
-  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
-  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
-  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
-  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
-  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
-  # is why they sit above the call.
-  # quay's `latest` (== `v5` == `v5.8.4` on 2026-09-03) — majors too, by the 2026-09-02
-  # policy. The OCI version label measured on the tag's config (`5.8.4`); no version env
-  # exists on this image.
-  trackedTag = "latest";
-  versionFrom = "label:org.opencontainers.image.version";
-in
+# NO CONTRACT LINES, SO THE PRESS NEVER TOUCHES THIS FILE (press/rules.py, `parse_tracking`:
+# no `trackedTag` is the opt-out). Until the hold above it carried two, in a `let` above the
+# call ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02 amendment): the
+# tracked tag `latest` and the version from `label:org.opencontainers.image.version`. A
+# podman 6 image restored to them would bring the rootless drop-in above with it.
 pkgs.dockerTools.pullImage {
   imageName = "quay.io/podman/stable";
   imageDigest = "sha256:f7a17ef911a2b9b866ada8a9426a07e29a6e4f8109ef8c0e0b7010c2541b4e49";

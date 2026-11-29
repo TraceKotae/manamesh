@@ -58,27 +58,26 @@
     rounds = 3;
   };
 
-  # HOW FAR PART 2 WALKS ON THIS BOX — the one line that keeps a start by hand from merging
-  # (Daniel, 2026-11-18; press/stage.py, HOW FAR A RUN WALKS). The station a run stops after:
-  # `gates`, `merge`, or `stage` — the part whole: merged, `main` closed, every box read as
-  # staged. Part 2's merge and its read of the boxes are proven on the two drill projects,
-  # one on each GitLab, with lanes of the drill's own, and not on the repos below: from the
-  # merge on every box stages, and a stage ends only in a reboot. So a run started here —
-  # `systemctl start manamesh-press-stage@newest` — opens its four merge requests, reads
-  # their gates and stops, with nothing merged. A drill's roster says `merge` or `stage`
-  # (press/README.md, «Firing its sad paths»). The part's first real run moves this line to
-  # `stage` ([[press-stage]]); the program refuses a word that is no station it is built to
-  # stop after, where msa2's system is built. The wall's menu follows this line too: its
-  # second row starts part 2 only where it says `stage`, and says the roster stops the part
-  # otherwise (Daniel, 2026-11-21; press/feed.py, PART 2'S ANSWER) — a hand's start is not
-  # held to that. Between the part's real runs it says `gates`, until the first run takes what
-  # moved during the wait (ADR-0102, decision 10's third step; [[press-after-the-pis]]): the
-  # press ran whole from the wall on 2026-11-27, on an update that moves nothing, and the line
-  # keeps a tap from staging a morning's update with moves before then (Daniel, D3 of
-  # [[pi-consolidation]] #17). It said `stage` for probepi's first ladder, beside the `update`
-  # hold below, so that part 2 walked whole on an update that moved nothing (Daniel, D3 of
-  # [[pi-consolidation]] #28: "B"), and `gates` again once that run was read back.
-  through = "gates";
+  # HOW FAR PART 2 WALKS ON THIS BOX — the one line that keeps a start from merging, by hand
+  # or from the wall (Daniel, 2026-11-18; press/stage.py, HOW FAR A RUN WALKS). The station a
+  # run stops after: `gates`, `merge`, or `stage` — the part whole: merged, `main` closed,
+  # every box read as staged, which only part 3's reboots end. Part 2's merge and its read of
+  # the boxes were proven on the two drill projects, one on each GitLab, with lanes of the
+  # drill's own, before the repos below; a drill's roster says `merge` or `stage`
+  # (press/README.md, «Firing its sad paths»). The program refuses a word that is no station
+  # it is built to stop after, where msa2's system is built. The wall's menu follows this line
+  # too: its second row starts part 2 only where it says `stage`, and says the roster stops
+  # the part otherwise (Daniel, 2026-11-21; press/feed.py, PART 2'S ANSWER) — a hand's start
+  # is not held to that.
+  #   It said `gates` between the part's real runs, each of which moved it to `stage` and
+  # back — #16's, #17's ladder on an update that moves nothing (the press whole from the
+  # wall, 2026-11-27) and probepi's first (D3 of [[pi-consolidation]] #28: "B") — so that no
+  # tap staged a morning's update with moves before the first run took what moved during the
+  # wait (ADR-0102, decision 10's third step; Daniel, D3 of [[pi-consolidation]] #17). It says
+  # `stage` from that first run on, and stays so: the press is built, and the wall runs it
+  # whole (Daniel, D3 of [[pi-consolidation]] #13: "A"). So a start by hand —
+  # `systemctl start manamesh-press-stage@newest` — merges and stages too.
+  through = "stage";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
