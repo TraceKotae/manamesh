@@ -75,7 +75,8 @@ watcher that asks `systemctl is-active --quiet` takes a running run for one that
    takes ([[probepi-in-the-press]]);
 5. **reads each box's own view** — what that box would build and fetch itself — fetches
    what msa2's store lacked of it and keeps the list from the weekly cleanup
-   («Each box's own view», below);
+   («Each box's own view», below), and keeps what each flake is evaluated from
+   («What each flake is evaluated from», below);
 6. **writes its record** after every step, and at the end deletes the runs older than
    seven days;
 7. **writes the press's entry on the hub's feed** when it starts, at every station of its
@@ -85,8 +86,8 @@ It touches no other box and writes to no repo: its four tokens are `read_reposit
 deploy tokens, and each of the two minted for it was proven to be refused a push.
 
 A repo it cannot read, an input it cannot decide, pins that could not be decided, a lock
-it cannot write, a commit it cannot make, a box that will not build and a view that is not
-whole are each named in the record. Whatever can still be done is done, and the unit still
+it cannot write, a commit it cannot make, a box that will not build, a view that is not
+whole and a flake's inputs that could not be kept are each named in the record. Whatever can still be done is done, and the unit still
 ends clean: nothing is broken on msa2 that day, and a failed unit would page through
 `hosts_msa2`. A pin the rules hold where it stands is none of these: it is named in the
 record too, and the update is prepared without it («What moves: the pins»). A run that never had the build lock reads and
@@ -1217,10 +1218,13 @@ page's side).
       runs/<run>/systems/<box>        the system built for that box — a link into the store
       runs/<run>/needs/<box>          what that box would fetch, which msa2 holds for it —
                                       a link to one store file that lists the paths
+      runs/<run>/inputs/<repo>        what that repo's flake is evaluated from, which msa2
+                                      holds — a link to one store file that lists the paths
       runs/<run>/logs/moves.log       what nix said while the inputs were decided and the locks written
       runs/<run>/logs/pins.log        what the pins' program said while it walked
       runs/<run>/logs/<box>.log       what nix said while it built
       runs/<run>/logs/<box>.view.log  what nix said while the box's view was read
+      runs/<run>/logs/inputs.log      what nix said while the flakes' inputs were fetched and kept
       repos/<repo>.git                msa2's bare copy of that repo
       runs-2/<run>/…                  a run of part 2 («A run of part 2, as far as it is built»)
       status.json                     where part 1 stands, in one file («Where part 1 stands»)
@@ -1236,6 +1240,7 @@ A run is named by its start in UTC, `20261115T064500Z`, since a day can hold sev
     jq '{id, outcome, why}' "$(ls | tail -1)"/record.json              # the newest run
     jq -r '.boxes | to_entries[] | "\(.key)\t\(.value.state)\t\(.value.system)"' <run>/record.json
     jq '.repos | map_values({base, commit, read, lock, moved})' <run>/record.json
+    jq '.repos | map_values(.kept_inputs | {state, paths, kept, reason})' <run>/record.json   # each flake's inputs, kept
     jq -r '.decided[] | "\(.state)\t\(.moves)\t\(.rev[0:12])\t\(.source) \(.ref // "")\t\([.named_by[].repo] | join(","))"' <run>/record.json   # each input, once
     jq -r '.pins.subjects[] | [.outcome, .kind, .repo, .name, (.from // "-"), (.to // "-"), (.reason // "")] | @tsv' <run>/record.json   # each pin, once
     jq '{moves, counts, pins: (.pins | {state, reason, seconds, asked})}' <run>/record.json   # what moves, counted
@@ -1430,7 +1435,8 @@ none.
 - **A run that goes on past a fault leaves the station bad and walks the next:** a repo
   that was not read (`repos`, with which ones), an input or the pins that were not
   decided, a lock that was not written or a commit that was not made (`moves`, with which
-  ones), a box that will not build, a view that is not whole (`views`, with how many).
+  ones), a box that will not build, a view that is not whole (`views`, with how many), a
+  flake's inputs that could not be kept (`views`, with whose).
 - **`take` is one station for all part 2 does on msa2.** It says what it is doing as it
   goes — reading the repos, putting the update onto today's `main`, building each box by
   name — counts the systems built, and says what it did when it is done: `6 built`. The
@@ -2072,6 +2078,46 @@ reach over with a warning and still ends well, and then plans to build everythin
 source. So anything Nix says beside its two lists ends the read, and so does a plan with
 nothing to fetch. One line is let through: Nix saying it asks again.
 
+## What each flake is evaluated from
+
+A box evaluates its flake before it builds anything, and for that it needs the flake's
+inputs: the nixpkgs trees, sops-nix, disko and estate-lib. A view starts where Nix plans the
+build, after the evaluation, so no view lists them. Each is a source named by its own
+content, which a box takes from msa2's cache with no key, as it takes a vendored source.
+Until 2026-11-29 nothing kept them on msa2 but a system's own closure, which holds the
+nixpkgs tree that system was built from and nothing else. Read that morning, msa2 held every
+input of the five repos, and `sops-nix`, `disko`, `estate-lib` and manamesh's
+`nixpkgs-unstable` (207 MiB) had no root at all. Every box collects at the same hour as msa2
+(Monday night, [`estate-gc`](../../../modules/estate-gc.nix)), so a box that evaluated after
+it fetched those from GitHub, cache.nixos.org and the forge again
+([[press-keeps-flake-inputs]]).
+
+So after the views a run keeps, for every repo with a box that evaluates its flake from
+msa2's store, every input its lock holds — at the `main` it read, which the boxes evaluate
+today, and at its own commit, which they evaluate once the update lands. `nix flake archive`
+fetches any msa2 lacked and names them all, and one link per repo keeps the list,
+`inputs/<repo>`, made as a view's is; it goes with the run's folder. The flake's own source
+is not kept: a box reads that from its own checkout. A repo whose boxes are all msa2 or take
+their system ready-built — probepi's — has none kept, and says why. On the walk this is the
+views' station, which still counts the boxes; while it keeps a repo's inputs, the wall says
+whose.
+
+**What it says**, per repo, under `.repos.<repo>.kept_inputs`:
+
+| `state` | What happened | The run |
+|---|---|---|
+| `kept` | every input at both commits is held and kept: `kept` is the link, `paths` how many, `at` the commits | can be prepared |
+| `unkept` | Nix could not fetch them, said what is no tree of inputs, or the list could not be kept; `reason` says which, in Nix's own words where Nix said it | `not prepared` |
+| `none` | no box of the repo evaluates its flake from msa2's store; `reason` says why | — |
+| `skipped` | the repo was not read | `not prepared` already |
+
+That inputs which could not be kept make the run `not prepared` is Daniel's call of
+2026-11-29, as a view that is not whole does.
+
+    readlink -f <run>/inputs/manamesh                 # the one file that keeps the list
+    cat <run>/inputs/manamesh                         # the list itself
+    less <run>/logs/inputs.log                        # what nix said
+
 ## What is kept
 
 A run is kept seven days; then its folder goes, and with it the links that kept its six
@@ -2096,9 +2142,11 @@ where the update's moves are listed, subject by subject. (The agent's answer to 
 [[press-takes-prepared]] left open, 2026-11-18; not asked of Daniel.)
 
 What a box would fetch — its packages and the tools it needs only to build its own
-glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
-folder like the systems. msa2's own build tools are not kept, nor the sources its flakes
-are evaluated from: msa2 fetches them again when a build of its own needs them.
+glue — is kept by the run's `needs/<box>` links, one per box, and what each flake is
+evaluated from by its `inputs/<repo>` links, one per repo whose boxes evaluate it here
+(«What each flake is evaluated from»); both go with the run's folder like the systems.
+msa2's own build tools are not kept: msa2 fetches them again when a build of its own needs
+them.
 
 What the kept runs hold in msa2's store is counted from their links, by Nix's own size of
 each path — on msa2, as root. It deletes no store path, but it is not a pure read: Nix's
@@ -2109,7 +2157,7 @@ twelve run folders of 2026-11-15, and 19 files):
 
     cd /var/lib/manamesh-press/runs && t=$(mktemp -d)
     size() { nix path-info --stdin --json --json-format 1 < "$1" | jq -r '[.[] | .narSize] | "\(length) paths, \(add // 0) bytes"'; }
-    nix-store -qR */systems/* */needs/* | sort -u > $t/kept
+    nix-store -qR */systems/* */needs/* */inputs/* | sort -u > $t/kept
     nix-store --gc --print-roots | awk -v p="$PWD/" '{gsub(/"/, "", $1)} index($1, p) != 1 && $NF ~ /^\/nix\/store\// {print $NF}' \
       | sort -u | comm -12 - <(nix path-info --all | sort -u) | xargs -r nix-store -qR | sort -u > $t/other
     comm -23 $t/kept $t/other > $t/alone
@@ -2249,12 +2297,11 @@ is handed the same roster and reads none.
   the wire.
 - **Whether a box takes it.** The view asks msa2's own store what a box would accept; it
   does not ask the box. A box was asked once, kopia («Proven on msa2 (2026-11-15)»).
-- **What a box needs to evaluate its system.** A flake's inputs — the nixpkgs tree among
-  them — are fetched before Nix plans anything, and a view starts at the plan. No list
-  holds them and nothing keeps them on msa2: the cleanup of 2026-11-15 deleted the 207 MiB
-  tree manamesh's flake reads `nixpkgs-unstable` from, and the next run fetched it again
-  from cache.nixos.org. A box that evaluates after its own cleanup fetches its inputs the
-  same way, from msa2 when msa2 holds them ([[press-keeps-flake-inputs]]).
+- **Where a box takes its flake's inputs from.** Since 2026-11-29 a run keeps them on msa2
+  («What each flake is evaluated from»), but nothing reads where a box takes them: a box's
+  apply prints no line of what it fetched while it evaluates — nas's first apply after the
+  cleanup of 2026-11-23 took 52 MB in and named no path — and msa2's cache logs no request.
+  Only the box's own Nix, asked by hand to say it, shows it.
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.

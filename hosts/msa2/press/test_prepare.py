@@ -116,7 +116,7 @@ sys.stdout.write(said)
 '''
 
 FAKE_NIX = r'''#!%s
-import base64, hashlib, json, os, re, sys, time
+import base64, hashlib, json, os, re, subprocess, sys, time, urllib.parse
 plan = json.load(open(os.environ["FAKE_NIX_PLAN"]))
 tool = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
@@ -319,6 +319,39 @@ if args[:2] == ["flake", "lock"]:
             f.write("\n")
     sys.exit(0)
 
+if args[:2] == ["flake", "archive"]:
+    # What a flake at a commit is evaluated from, as nix 2.34.9's `nix flake archive --json`
+    # says it (read on NixMain and msa2 on 2026-11-29): the flake's own source as `path`, and
+    # every input its lock holds under `inputs`, each with its `path` and its own `inputs` — an
+    # input that follows another is no input of its own and has no entry. A path is named by
+    # the revision the lock holds the input at, so two commits whose locks differ name two.
+    ref = args[-1]
+    if "--json" not in args or "--no-update-lock-file" not in args:
+        die("the stand-in archives a flake only with --json and --no-update-lock-file: %%r\n" %% (args,), 99)
+    m = re.match(r"^git\+file://(.+)\?rev=([0-9a-f]{40})$", ref)
+    if not m:
+        die("the stand-in archives a commit out of a mirror, and was handed: %%s\n" %% ref, 99)
+    mirror, rev = urllib.parse.unquote(m.group(1)), m.group(2)
+    repo = os.path.basename(mirror)[:-len(".git")]
+    time.sleep(plan.get("sleep_archive", {}).get(repo, 0))
+    if repo in plan.get("archive_fail", {}):
+        # nix 2.34.9's words for an input it could not fetch, as read on 2026-11-16.
+        die("error:\n       … while fetching the input '%%s'\n\n       error: %%s\n"
+            %% (ref, plan["archive_fail"][repo]))
+    if repo in plan.get("archive_says", {}):
+        print(plan["archive_says"][repo])
+        sys.exit(0)
+    lock = json.loads(subprocess.run(["git", "--git-dir", mirror, "show", rev + ":flake.lock"],
+                                     capture_output=True, text=True, check=True).stdout)
+    nodes = lock["nodes"]
+
+    def tree(node):
+        return {name: {"path": sp("source-" + nodes[target]["locked"]["rev"][:12]),
+                       "inputs": tree(nodes[target])}
+                for name, target in node.get("inputs", {}).items() if isinstance(target, str)}
+    print(json.dumps({"path": sp("self-%%s-%%s" %% (repo, rev[:12])), "inputs": tree(nodes[lock["root"]])}))
+    sys.exit(0)
+
 if args[0] == "copy":
     scratch, drv = args[args.index("--to") + 1], args[-1]
     box = re.search(r"nixos-system-(.+)\.drv$", drv).group(1)
@@ -382,7 +415,8 @@ if args[0] == "build" and "--dry-run" in args:
 if args[0] == "build" and "--expr" in args:
     expr, link = args[args.index("--expr") + 1], args[args.index("--out-link") + 1]
     name = re.search(r'builtins\.toFile "([^"]+)"', expr).group(1)
-    box = name[len("press-needs-"):]
+    # A box's list (needs) or a repo's inputs: keep_fail and keep_lies name either.
+    box = re.sub(r"^press-(needs|inputs)-", "", name)
     with open(re.search(r"builtins\.readFile (\S+?)\)", expr).group(1)) as f:
         paths = json.load(f)
     for path in paths:
@@ -833,9 +867,10 @@ class Rig:
     def view(self, box, run_id=None):
         return self.record(run_id)["boxes"][box]["view"]
 
-    def kept(self, box):
-        """What the link of a box's list leads to: (the file's lines, its references)."""
-        link = os.path.join(self.state, "runs", self.runs()[-1], "needs", box)
+    def kept(self, name, folder="needs"):
+        """What the link of a box's list leads to — or, with folder `inputs`, the link of a
+        repo's inputs: (the file's lines, its references)."""
+        link = os.path.join(self.state, "runs", self.runs()[-1], folder, name)
         with open(link) as f:
             lines = f.read().split()
         with open(os.path.realpath(link) + ".refs") as f:
@@ -911,7 +946,7 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v8")
+        self.assertEqual(rec["schema"], "press-prepared/v9")
         # No hand holds anything back, and the record says so, not nothing.
         self.assertEqual(rec["holds"], {"update": None, "gitlab": None})
         self.assertEqual(rec["outcome"], "prepared")
@@ -1419,6 +1454,156 @@ class Suite(unittest.TestCase):
         views = rig.walk()["views"]
         self.assertEqual((views["st"], views["failed"], views["k"]), ("bad", "stopped", 1))
         self.assertNotIn("doing", views)
+
+    # -- what each flake is evaluated from ---------------------------------------------
+
+    def test_a_flake_a_box_evaluates_here_has_its_inputs_kept_at_main_and_at_the_commit(self):
+        rig = self.rig
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS})
+        p = rig.start(rig.roster(boxes=rig.taking("a")))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        kept = one["kept_inputs"]
+        self.assertEqual({key: kept[key] for key in ("state", "reason", "kept", "paths", "at")},
+                         {"state": "kept", "reason": None, "kept": "inputs/one", "paths": 4,
+                          "at": [one["base"], one["commit"]]})
+        self.assertIsInstance(kept["seconds"], int)
+        # `two`'s one box is the store: nothing of it is evaluated here, and it says why.
+        self.assertEqual((two["kept_inputs"]["state"], two["kept_inputs"]["reason"]),
+                         ("none", "no box of two evaluates its flake from this store: c is the store"))
+        # One archive at each commit, out of msa2's copy, refusing a lock it would have to write…
+        self.assertEqual(rig.flake_calls("archive"), [
+            ["--json", "--no-update-lock-file", "git+file://%s?rev=%s" % (rig.mirror("one"), rev)]
+            for rev in (one["base"], one["commit"])])
+        # …and one link keeps both: nixpkgs at each commit, estate-lib and disko once — never the
+        # flake's own source, and nothing for an input that only follows another.
+        wanted = sorted(sp("source-" + rev[:12])
+                        for rev in (HELD[NIXPKGS], NEW_NIXPKGS, HELD[ESTATE_LIB], HELD[DISKO]))
+        self.assertEqual(rig.kept("one", folder="inputs"), (wanted, wanted))
+        run_dir = os.path.join(rig.state, "runs", rec["id"])
+        self.assertEqual(os.listdir(os.path.join(run_dir, "inputs")), ["one"])
+        with open(os.path.join(run_dir, "logs", "inputs.log")) as f:
+            log = f.read()
+        self.assertIn("$ nix flake archive --json --no-update-lock-file 'git+file://%s?rev=%s'"
+                      % (rig.mirror("one"), one["commit"]), log)
+        # The tree the program reads back is not copied into the log: the question and the exit.
+        self.assertNotIn('"inputs"', log)
+        self.assertIn("one: 4 inputs at %s and %s kept by inputs/one"
+                      % (one["base"][:12], one["commit"][:12]), p.stdout)
+        # The views' station still counts the boxes, and its words are what they were.
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["k"], views["n"], views["did"]), ("done", 1, 1, "1 of 1"))
+        self.assertNotIn("doing", views)
+
+    def test_a_repo_whose_boxes_take_msa2s_build_whole_has_no_inputs_kept(self):
+        # probepi (ADR-0078) evaluates nothing: it takes the system this run built for it.
+        rig = self.rig
+        boxes = rig.taking("a", "c")
+        boxes[2]["prebuilt"] = True
+        p = rig.start(rig.roster(boxes=boxes))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        self.assertEqual((rec["repos"]["two"]["kept_inputs"]["state"], rec["repos"]["two"]["kept_inputs"]["reason"]),
+                         ("none", "no box of two evaluates its flake from this store: "
+                                  "c takes its system ready-built"))
+        self.assertEqual(rec["repos"]["one"]["kept_inputs"]["state"], "kept")
+        self.assertEqual({call[-1].split("?")[0] for call in rig.flake_calls("archive")},
+                         {"git+file://" + rig.mirror("one")})
+
+    def test_inputs_nix_cannot_fetch_are_unkept_by_name_and_the_run_is_not_prepared(self):
+        rig = self.rig
+        rig.plan(archive_fail={"one": "Failed to fetch git repository 'https://forge.example/estate-lib'"})
+        p = rig.start(rig.roster(boxes=rig.taking("a")))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        one = rec["repos"]["one"]
+        kept = one["kept_inputs"]
+        self.assertEqual((kept["state"], kept["kept"], kept["paths"], kept["at"]),
+                         ("unkept", None, None, [one["base"], one["commit"]]))
+        reason = ("nix flake archive at %s: error: Failed to fetch git repository "
+                  "'https://forge.example/estate-lib'" % one["base"][:12])
+        self.assertEqual(kept["reason"], reason)
+        self.assertEqual((rec["outcome"], rec["why"]),
+                         ("not prepared", ["one: its flake's inputs are unkept — " + reason]))
+        # The box's own view is whole: what is bad is said apart, on the station and in the log.
+        self.assertEqual(rec["boxes"]["a"]["view"]["state"], "read")
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["failed"]), ("bad", "the inputs of one not kept"))
+        self.assertEqual(os.listdir(os.path.join(rig.state, "runs", rec["id"], "inputs")), [])
+        with open(os.path.join(rig.state, "runs", rec["id"], "logs", "inputs.log")) as f:
+            self.assertIn("error: Failed to fetch git repository", f.read())
+        self.assertIn("one: its inputs are unkept — " + reason, p.stdout)
+
+    def test_what_the_archive_says_that_is_no_tree_of_inputs_is_unkept_by_name(self):
+        rig = self.rig
+        rig.plan(archive_says={
+            "one": "warning: not what was asked",
+            "two": json.dumps({"path": sp("self"), "inputs": {"nixpkgs": {"path": "/tmp/x", "inputs": {}}}})})
+        rig.start(rig.roster(boxes=rig.taking("a", "c")))
+        rec = rig.record()
+        one, two = (rec["repos"][name]["kept_inputs"] for name in ("one", "two"))
+        self.assertEqual(one["state"], "unkept")
+        self.assertRegex(one["reason"], r"^nix flake archive at [0-9a-f]{12} said what is no tree of inputs: ")
+        self.assertEqual(two["state"], "unkept")
+        self.assertIn("the input nixpkgs has no store path: {'path': '/tmp/x'", two["reason"])
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual([line.split(" — ")[0] for line in rec["why"]],
+                         ["one: its flake's inputs are unkept", "two: its flake's inputs are unkept"])
+        self.assertEqual(rig.walk()["views"]["failed"], "the inputs of one, two not kept")
+
+    def test_inputs_whose_list_cannot_be_kept_are_unkept_and_a_broken_view_is_said_beside_them(self):
+        rig = self.rig
+        rig.plan(keep_fail=["one"], keep_lies=["two"], view_fail={"a": "plan"})
+        rig.start(rig.roster(boxes=rig.taking("a", "c")))
+        rec = rig.record()
+        one, two = (rec["repos"][name]["kept_inputs"] for name in ("one", "two"))
+        self.assertEqual((one["state"], one["reason"], one["kept"]),
+                         ("unkept", "error: writing to file: No space left on device", None))
+        self.assertEqual((two["state"], two["kept"]), ("unkept", None))
+        self.assertIn("has 2 references where the list has 3 paths", two["reason"])
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual([line.split(" — ")[0] for line in rec["why"]],
+                         ["a: its view is unread", "one: its flake's inputs are unkept",
+                          "two: its flake's inputs are unkept"])
+        self.assertEqual(rig.walk()["views"]["failed"], "1 of 2 not whole; the inputs of one, two not kept")
+        inputs = os.path.join(rig.state, "runs", rec["id"], "inputs")
+        self.assertFalse(any(name.endswith(".list") for name in os.listdir(inputs)))
+
+    def test_a_stop_while_the_inputs_are_kept_ends_nix_and_the_run(self):
+        rig = self.rig
+        rig.plan(sleep_archive={"one": 60})
+        proc = subprocess.Popen([sys.executable, PREPARE, "--roster", rig.roster(boxes=rig.taking("a"))],
+                                env=rig.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        rig.wait_for(lambda: len(rig.flake_calls("archive")) == 1)
+        # While it keeps them: the box's view is done, and the station says whose inputs it keeps.
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["k"], views["n"], views["doing"]),
+                         ("on", 1, 1, "keeping one's inputs"))
+        began = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        self.assertLess(time.monotonic() - began, 20)
+        rec = rig.record()
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
+        self.assertEqual(rec["repos"]["one"]["kept_inputs"]["state"], "pending")
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["failed"]), ("bad", "stopped"))
+
+    def test_the_inputs_in_the_archives_tree_are_every_input_however_deep_and_never_the_flake(self):
+        mod = load_program()
+        tree = {"path": sp("self"), "inputs": {
+            "nixpkgs": {"path": sp("nixpkgs"), "inputs": {}},
+            "sops-nix": {"path": sp("sops-nix"), "inputs": {"utils": {"path": sp("utils"), "inputs": {}}}}}}
+        self.assertEqual(mod.input_paths(tree), {sp("nixpkgs"), sp("sops-nix"), sp("utils")})
+        self.assertEqual(mod.input_paths({"path": sp("self"), "inputs": {}}), set())
+        for bad in ([], {"path": sp("self")}, {"inputs": {"x": "/nix/store/short"}},
+                    {"inputs": {"x": {"inputs": {}}}}, {"inputs": {"x": {"path": sp("x")}}}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                mod.input_paths(bad)
 
     def test_a_scratch_store_a_dead_run_left_is_deleted_before_anything_is_read(self):
         rig = self.rig

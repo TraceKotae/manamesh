@@ -18,10 +18,14 @@ WHAT A RUN LEAVES. One folder per run under <state>/runs, named by the run's sta
     needs/<box>          what that box would fetch and this store holds for it: a link to one
                          store file that lists those paths and so has them as its
                          references — the one link keeps them all from the collector
+    inputs/<repo>        what that repo's flake is evaluated from — every input its lock holds,
+                         at the `main` that was read and at the run's own commit — kept by one
+                         link the same way (WHAT A FLAKE IS EVALUATED FROM)
     logs/moves.log       what nix said while the inputs were decided and the locks written
     logs/pins.log        what the pins' program said while it walked
     logs/<box>.log       what nix said while it built
     logs/<box>.view.log  what nix said while the box's view was read and fetched
+    logs/inputs.log      what nix said while the flakes' inputs were fetched and kept
 and under <state>/repos one bare mirror per repo, where refs/prepared/<run> keeps the commit a
 run made and built from for as long as the run is kept — and with it the `main` it sits on. Beside the two folders, <state>/status.json says
 where part 1 stands without a reader listing the runs (THE STATUS, below), and
@@ -88,7 +92,11 @@ and handed each repo's files with the lock just written). The record says it so:
               `inputs`, what the run's commit locks, `pins`, the files the walk changed in
               this repo and the lines its commit's message carries for them, and `changed`,
               every file the commit changes. A repo whose lock stands and that still has no
-              commit says why in `commit_reason`.
+              commit says why in `commit_reason`. `kept_inputs` is what its flake is
+              evaluated from (WHAT A FLAKE IS EVALUATED FROM): `state` `kept`, with the link
+              (`kept`), how many `paths` and the commits it was read `at`; `unkept` or
+              `skipped`, with the `reason`; `none`, with why, where no box of the repo
+              evaluates its flake from this store.
 WHAT A RUN REMEMBERS (Daniel, 2026-11-16: a run fetches an image once). The rules learn an
 image's hash by downloading the image, and an image that moved stays moved, morning after
 morning, until a later part merges it. The newest prepared update has that image already:
@@ -174,11 +182,13 @@ A view ends as its `state`:
 
 HOW A RUN ENDS — each ending is the record's `outcome`:
     prepared      every repo read, every system built, every view read with this
-                  store holding all a box would fetch, and each list kept          exit 0
+                  store holding all a box would fetch, each list kept, and every
+                  flake's inputs kept where a box evaluates it from this store      exit 0
     not prepared  a repo was not read, an input or the pins were not decided, a lock
                   was not read or written, a commit was not made, a system did not
-                  build, or a view is short, unkept or unread (Daniel, 2026-11-15
-                  and 2026-11-16): `why` names each one, and whatever could still be
+                  build, a view is short, unkept or unread (Daniel, 2026-11-15 and
+                  2026-11-16), or a flake's inputs are unkept (Daniel, 2026-11-29):
+                  `why` names each one, and whatever could still be
                   done was done — or the run never had msa2's build lock, and then
                   nothing was read or built                                        exit 0
     crashed       the program met something it has no name for                    exit 1
@@ -253,7 +263,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
-SCHEMA = "press-prepared/v8"
+SCHEMA = "press-prepared/v9"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
 ROSTER_SCHEMA = "press-roster/v11"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
@@ -1878,6 +1888,7 @@ BUILD_HEAD = re.compile(r"^(?:this derivation|these (\d+) derivations) will be b
 FETCH_HEAD = re.compile(r"^(?:this path|these (\d+) paths) will be fetched "
                         r"\((.+) download, (.+) unpacked\):$")
 LISTED = re.compile(r"^  (/nix/store/[0-9a-z]{32}-\S+)$")
+STORE_PATH_RE = re.compile(r"^/nix/store/[0-9a-z]{32}-[^/]+$")
 UNTRUSTED = re.compile(r"^path '(/nix/store/[^']+)' is untrusted$")
 # Nix saying it will ask once more. What it ends on is what counts: its last word on a cache it
 # gave up on has no "retrying" in it, and is caught as something beside the lists.
@@ -2117,19 +2128,21 @@ def fetch_lacking(found, child, log):
     return not_run
 
 
-def keep(run_dir, name, paths, child, log):
+def keep(run_dir, name, paths, child, log, folder="needs"):
     """Step 4: keep these paths, all held here, from the weekly collection with ONE root — a
     store file that lists them and so has them as its references, which the collector
     follows. Nix writes the file while it evaluates, with no build, and refuses a list that
     names a path this store does not hold; the same call makes the link, so the file is never
-    without a root. Read back from the root itself: its references are the list."""
-    listing = os.path.join(run_dir, "needs", name + ".list")
-    link = os.path.join(run_dir, "needs", name)
+    without a root. Read back from the root itself: its references are the list. The link is
+    `folder`/`name`: needs/<box> for a box's view, inputs/<repo> for what a repo's flake is
+    evaluated from (WHAT A FLAKE IS EVALUATED FROM, below)."""
+    listing = os.path.join(run_dir, folder, name + ".list")
+    link = os.path.join(run_dir, folder, name)
     with open(listing, "w") as f:
         json.dump(sorted(paths), f)
     try:
         rc, _, err = tool(["nix", "build", "--impure", "--out-link", link, "--expr",
-                           KEEP_EXPR % ("press-needs-" + name, listing)], child, log)
+                           KEEP_EXPR % ("press-%s-%s" % (folder, name), listing)], child, log)
         if rc != 0 or not os.path.islink(link):
             raise Unkept(clip(first_error(err, "nix build exited %d and left no link" % rc), 300))
         rc, out, err = tool(["nix-store", "--query", "--references", link], child, log, quiet=True)
@@ -2139,7 +2152,95 @@ def keep(run_dir, name, paths, child, log):
                             clip(first_error(err, "nix-store ended well"), 200)))
     finally:
         os.unlink(listing)
-    return "needs/" + name
+    return "%s/%s" % (folder, name)
+
+
+# WHAT A FLAKE IS EVALUATED FROM ([[press-keeps-flake-inputs]], ADR-0102's amendment of
+# 2026-11-29). A box evaluates its flake before it builds anything, and for that it needs the
+# flake's inputs — the nixpkgs trees, sops-nix, disko, estate-lib — which a box's view never
+# lists: the view starts where Nix plans the build, after the evaluation. Each input is a source
+# named by its own content (`fixed:r:sha256` in msa2's store, read 2026-11-29), so a box can take
+# it from this store with no key. The store held them only until the weekly collection after the
+# build of its own that fetched them, and every box collects at the same hour as msa2 does
+# (estate-gc, Monday night): a box that evaluated after it fetched them from the internet again.
+# So the run keeps them, as it keeps the lists: for every repo with a box that evaluates its
+# flake from this store, every input its lock holds at the `main` that was read — what the boxes
+# evaluate today — and at the run's own commit — what they evaluate once the update lands —
+# fetched where this store lacked one and kept by one root, inputs/<repo>. The flake's own
+# source is not kept: a box reads that from its own checkout. A repo whose boxes are all the
+# store itself or take their system ready-built (probepi) has none kept: no box of it evaluates
+# anything here. Inputs that could not be kept make the run `not prepared`, by name, as a view
+# that is not whole does (Daniel, 2026-11-29: "D3 as recommended").
+
+def input_paths(tree):
+    """Every input's store path in what `nix flake archive --json` says — the inputs' own
+    inputs among them, however deep — and never the flake's own: a box reads that from its own
+    checkout. Raises ValueError for anything that is no such tree."""
+    inputs = tree.get("inputs") if isinstance(tree, dict) else None
+    if not isinstance(inputs, dict):
+        raise ValueError("no inputs in %s" % clip(repr(tree), 120))
+    found = set()
+    for name, node in sorted(inputs.items()):
+        path = node.get("path") if isinstance(node, dict) else None
+        if not (isinstance(path, str) and STORE_PATH_RE.match(path)):
+            raise ValueError("the input %s has no store path: %s" % (name, clip(repr(node), 120)))
+        found.add(path)
+        found |= input_paths(node)
+    return found
+
+
+def flake_inputs(mirror, rev, child, log):
+    """What a repo's flake at one commit is evaluated from: every input its lock holds, out of
+    the mirror, fetched into this store where it lacked one, as their store paths. Raises
+    Unkept by name."""
+    ref = "git+file://%s?rev=%s" % (urllib.parse.quote(mirror), rev)
+    # --no-update-lock-file, as each box's build: an input the commit's lock does not hold is
+    # a failure by name, never a revision msa2 picks for itself.
+    rc, out, err = tool(["nix", "flake", "archive", "--json", "--no-update-lock-file", ref],
+                        child, log, quiet=True)
+    if rc != 0:
+        raise Unkept("nix flake archive at %s: %s" % (
+            rev[:12], clip(first_error(err, "it exited %d and named no error" % rc), 240)))
+    try:
+        return input_paths(json.loads(out))
+    except ValueError as e:
+        raise Unkept("nix flake archive at %s said what is no tree of inputs: %s"
+                     % (rev[:12], clip(e, 200)))
+
+
+def keep_inputs(run_dir, name, entry, mirror, child):
+    """One repo's inputs, at the `main` that was read and at the run's own commit, fetched and
+    kept; `entry` is the repo's entry in the record, whose `kept_inputs` this fills."""
+    kept = entry["kept_inputs"]
+    began = time.monotonic()
+    at = [rev for rev in dict.fromkeys((entry["base"], entry["commit"])) if rev]
+    if mirror is None or not at:
+        kept.update(state="skipped", reason="its repo was not read")
+        return
+    with open(os.path.join(run_dir, "logs", "inputs.log"), "ab") as log:
+        try:
+            paths = set()
+            for rev in at:
+                paths |= flake_inputs(mirror, rev, child, log)
+            kept.update(at=at, kept=keep(run_dir, name, paths, child, log, folder="inputs"),
+                        paths=len(paths), state="kept")
+        except Unkept as e:
+            kept.update(at=at, state="unkept", reason=clip(e))
+    kept["seconds"] = int(time.monotonic() - began)
+
+
+def new_kept_inputs(name, roster):
+    """A repo's `kept_inputs` as a run starts: `pending` where a box of it evaluates its flake
+    from this store, and why none are kept where none does."""
+    boxes = [box for box in roster["boxes"] if box["repo"] == name]
+    kept = {"state": "pending", "reason": None, "kept": None, "paths": None, "at": None,
+            "seconds": None}
+    if not any(not (box["own_store"] or box["prebuilt"]) for box in boxes):
+        why = ", ".join("%s %s" % (box["name"], "is the store" if box["own_store"]
+                                   else "takes its system ready-built") for box in boxes)
+        kept.update(state="none", reason="no box of %s evaluates its flake from this store: %s"
+                    % (name, why or "it has no box"))
+    return kept
 
 
 def view_box(scratch, run_dir, name, system, view, upstream, child, known):
@@ -2190,12 +2291,14 @@ def remove_tree(path):
     shutil.rmtree(path)
 
 
-def read_views(roster, state, run_dir, rec, child, moved):
+def read_views(roster, state, run_dir, rec, child, moved, mirrors):
     """After the builds: every box that takes from this store gets its view, in the roster's
     order, the record written after each and the walk's `views` station counting them
-    (`moved` writes both). One scratch store serves them all — it holds derivations and never
-    a built path, so every box still starts from nothing — and it is deleted before the first
-    view and after the last: a run that died left one behind."""
+    (`moved` writes both); then every repo with such a box gets what its flake is evaluated
+    from kept, in the same station, which still counts the boxes (WHAT A FLAKE IS EVALUATED
+    FROM). One scratch store serves the views — it holds derivations and never a built path,
+    so every box still starts from nothing — and it is deleted before the first view and after
+    the last: a run that died left one behind."""
     scratch = os.path.join(state, "view-store")
     remove_tree(scratch)
     known = {}
@@ -2228,11 +2331,28 @@ def read_views(roster, state, run_dir, rec, child, moved):
             if view["state"] != "read":
                 say("%s: its view is %s — %s" % (name, view["state"], view["reason"]))
             moved(walk.count(rec["walk"], "views", taking.index(name) + 1))
+        keeping = [name for name, entry in rec["repos"].items()
+                   if entry["kept_inputs"]["state"] == "pending"]
+        for name in keeping:
+            moved(walk.count(rec["walk"], "views", len(taking), doing="keeping %s's inputs" % name))
+            say("%s: keeping what its flake is evaluated from" % name)
+            kept = rec["repos"][name]["kept_inputs"]
+            keep_inputs(run_dir, name, rec["repos"][name], mirrors.get(name), child)
+            if kept["state"] == "kept":
+                say("%s: %d inputs at %s kept by %s (%d s)"
+                    % (name, kept["paths"], " and ".join(rev[:12] for rev in kept["at"]),
+                       kept["kept"], kept["seconds"]))
+            else:
+                say("%s: its inputs are %s — %s" % (name, kept["state"], kept["reason"]))
+            moved(walk.count(rec["walk"], "views", len(taking)))
         states = [rec["boxes"][name]["view"]["state"] for name in taking]
         broken = [state_ for state_ in states if state_ in ("short", "unkept", "unread")]
-        if broken:
-            moved(walk.fail(rec["walk"], "views", time.time(),
-                            "%d of %d not whole" % (len(broken), len(taking))))
+        unkept = [name for name in keeping
+                  if rec["repos"][name]["kept_inputs"]["state"] == "unkept"]
+        if broken or unkept:
+            moved(walk.fail(rec["walk"], "views", time.time(), "; ".join(
+                (["%d of %d not whole" % (len(broken), len(taking))] if broken else [])
+                + (["the inputs of %s not kept" % ", ".join(unkept)] if unkept else []))))
         else:
             moved(walk.end(rec["walk"], "views", time.time(),
                            did="%d of %d" % (states.count("read"), len(taking))))
@@ -2369,7 +2489,7 @@ def prepare(roster, state, run_id, run_dir, rec, child):
             say("%s: will not build — %s" % (name, entry["reason"]))
             moved(walk.fail(rec["walk"], station, time.time(), "will not build"))
 
-    read_views(roster, state, run_dir, rec, child, moved)
+    read_views(roster, state, run_dir, rec, child, moved, mirrors)
 
     why = ["%s: unread — %s" % (name, entry["reason"])
            for name, entry in rec["repos"].items() if entry["read"] != "ok"]
@@ -2387,6 +2507,8 @@ def prepare(roster, state, run_id, run_dir, rec, child):
     why += ["%s: its view is %s — %s" % (name, entry["view"]["state"], entry["view"]["reason"])
             for name, entry in rec["boxes"].items()
             if entry["view"]["state"] in ("short", "unkept", "unread")]
+    why += ["%s: its flake's inputs are unkept — %s" % (name, entry["kept_inputs"]["reason"])
+            for name, entry in rec["repos"].items() if entry["kept_inputs"]["state"] == "unkept"]
     return why
 
 
@@ -2425,6 +2547,7 @@ def run(roster, state, lock_fd):
     sweep_dead(runs_dir)
     os.makedirs(os.path.join(run_dir, "systems"))
     os.makedirs(os.path.join(run_dir, "needs"))
+    os.makedirs(os.path.join(run_dir, "inputs"))
     os.makedirs(os.path.join(run_dir, "logs"))
     rec = {
         "schema": SCHEMA, "id": run_id, "started": iso(started), "ended": None,
@@ -2444,7 +2567,10 @@ def run(roster, state, lock_fd):
         "repos": {name: {"url": repo["url"], "branch": repo["branch"], "read": "pending",
                          "reason": None, "base": None, "commit": None, "inputs": None,
                          "lock": "pending", "lock_reason": None, "moved": None,
-                         "pins": None, "changed": None, "commit_reason": None}
+                         "pins": None, "changed": None, "commit_reason": None,
+                         # What its flake is evaluated from, kept once the views are read
+                         # (WHAT A FLAKE IS EVALUATED FROM).
+                         "kept_inputs": new_kept_inputs(name, roster)}
                   for name, repo in roster["repos"].items()},
         "boxes": {box["name"]: {"repo": box["repo"], "attr": box["attr"], "state": "pending",
                                 "system": None, "seconds": None, "reason": None,

@@ -3496,3 +3496,45 @@ then built reloaded `dbus-broker.service` and nothing else, and the forge ran on
 the box the tick's hook and the guard on PATH are one store path, and `--drill` against the running forge,
 19.5.3 with 35 batched background migrations finished and 1 finalized, answered that the press's stage may
 move GitLab. The door's first real stage is the first run's GitLab step ([[forge-gitlab-door]], part 2).
+
+## Amendment (2026-11-29): part 1 keeps what each flake is evaluated from ([[pi-consolidation]] #46)
+
+A box evaluates its flake before it builds anything, and for that it needs the flake's inputs; a
+box's view starts at the plan, after the evaluation, so no list kept them ([[press-keeps-flake-inputs]],
+decision 8 of the amendment of 2026-11-16). Read on msa2 that morning: every input of the five repos
+held, each a source named by its own content (`fixed:r:sha256`); the nixpkgs tree kept by the systems'
+own closures, and `sops-nix`, `disko`, `estate-lib` and manamesh's `nixpkgs-unstable` (207 MiB) by
+nothing — and every box collects at the same hour as msa2, so the first evaluation after a cleanup
+fetched them from the internet again. Daniel's calls (the goal's Briefing, in his words): *"D1 this
+alone"*, *"D2 as recommended"*, *"D3 as recommended"*, *"D4 a as recommended"*, *"D5 as recommended"*,
+*"go"*.
+
+- **Part 1 keeps them with the run** (D2). After the views, for every repo with a box that evaluates
+  its flake from msa2's store, `nix flake archive` at the `main` the run read — what the boxes evaluate
+  today — and at the run's own commit — what they evaluate once the update lands — fetches every input
+  its lock holds that msa2 lacked and names them; one link per repo keeps the list, `inputs/<repo>`,
+  made as a view's `needs/<box>` is, and goes with the run's folder by the rule that keeps the runs. The
+  flake's own source is not kept: a box reads that from its own checkout. A repo whose boxes are all
+  msa2 or take their system ready-built — probepi's — has none kept. On the walk it is the views'
+  station, whose count and words stay the boxes', so the wall's band is unchanged. Put beside it: every
+  input in each system's own closure (`system.extraDependencies`), no code in the press, but every
+  box's generations, kept 90 days, would carry every revision of `nixpkgs-unstable`, and all four box
+  repos would change.
+- **Inputs that cannot be kept leave the run `not prepared`, by name** (D3), as a view that is not
+  whole does (Daniel, 2026-11-15). Put beside it: named, the run prepared, a box falling back to the
+  internet.
+- **The proof is taken by hand in the session** (D4, a): part 1 by hand after the landing, then the
+  weekly cleanup — `estate-gc`, the declared unit — started by hand on msa2 and on nas, as on 2026-11-15,
+  then one evaluation by hand on nas. Put beside it: that night's cleanup, and the proof read back the
+  next morning.
+- **What the box's own Nix says, asked by hand, is the box's fetch lines** (D5). A box's apply prints
+  no line of what it fetched while it evaluates — nas's first apply after the cleanup of 2026-11-23 took
+  52 MB in and named no path — and harmonia logs no request, so the task's Done means is read from an
+  evaluation on the box whose Nix is asked to say what it fetches and from where. Put beside it: every
+  box's apply made to print its fetches — estate-lib, manamesh and three pin moves, and more journal
+  lines, against [[reduce-log-noise]] — a task of its own if wanted.
+
+Said to him beside the calls and not asked, so the agent's: the record is a `press-prepared/v9`, each
+repo's `kept_inputs` saying `kept` (the link, how many paths, the commits read), `unkept` or `skipped`
+with the reason, or `none` with why; and the archive refuses a lock it would have to write
+(`--no-update-lock-file`), as each box's build does.
