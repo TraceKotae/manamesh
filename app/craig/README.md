@@ -198,10 +198,8 @@ own tools, against a stand-in kitchen (`exporter/check.nix`, `tools/exporter_tes
 |---|---|---|
 | `/var/lib/craig/db` (msa2 NVMe) | v3's database: accounts, recording metadata and keys — begun empty with v3 (Daniel: *"if simply starting anew is easier we can do it"*) | **declared Kopia source** `/var/lib/craig` — coordinated stop→snapshot→start (tiny; losing it kills download keys, not archives) |
 | `/var/lib/craig/exporter` (msa2 NVMe) | exporter state files (`exported.txt`, `cook-failures.txt`, `cut-short.txt`) and `owed.txt`, which the recording lane reads | rides the same source |
-| `/var/lib/craig/postgres` (msa2 NVMe) | v2's database, read by nothing since v3 | rides the source until [[craig-rec-dataset-retire]] removes it |
 | `/var/lib/craig-rec` (msa2 NVMe) | upstream's `/data`: `rec/` (raw `<id>.ogg.*`), `downloads/` and `output/` (cooks) | **exempt** — outside the source on purpose; tasks expire `rec/` after the tier's 168 h, kitchen its jobs after a day |
 | `/tank/recordings` (NAS) | the cooked **staging window** | **exempt** — `recording-ingest` on msa2 pushes every completed session into its campaign repo (`session/<date>_<id>`, audio in LFS on /tank/gitlab = existing Kopia coverage) and then DELETES the folder. A folder that lingers on the Nextcloud share is the stuck-state alarm, not an archive. |
-| `/tank/craig` (NAS) | v2's raw rec dir, empty and read by nothing since v3 | leaves nas with [[craig-rec-dataset-retire]] |
 
 ## Secrets (`secrets.yaml`, sops)
 

@@ -90,15 +90,6 @@
         mountpoint = "/tank/recordings";
         options.recordsize = "1M";
       };
-      # Phase 8 — Craig's transient rec dir (ADR-0014 / app/craig): the bot writes .ogg
-      # cooks as ROOT, the exporter reads it read-only as uid 33 (other-read), an expiry
-      # task prunes. root:root 0755 (the zfs default) is correct and reproduced here.
-      # Create live first (`zfs create -o recordsize=1M tank/craig` on nas).
-      datasets.craig = {
-        type = "zfs_fs";
-        mountpoint = "/tank/craig";
-        options.recordsize = "1M";
-      };
       # Jellyfin media library (ADR-0040) — the movie/TV library. Bind-mounted READ-ONLY into the
       # jellyfin pod (/tank/media -> /media:ro) AND read-WRITE into the nextcloud pod (/tank/media ->
       # /mnt/media), surfaced there as the "Media" EXTERNAL STORAGE so Daniel uploads media via Nextcloud

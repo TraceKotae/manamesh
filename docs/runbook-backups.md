@@ -249,8 +249,7 @@ named volume (the failure mode of "snapshot ran, but it was an empty dir"):
 - **Databases are all bind-mounts under the snapshotted paths** → really in the snapshots:
   nextcloud `db/` postgres 383M · gitlab bundled postgres `data/postgresql/data/` 505M
   (holds **both** `gitlabhq_production` **and** the `registry` metadata DB) · matrix `db/` 79M ·
-  n8n `db/` 72M · craig `db/` (v3's, from empty; v2's `postgres/` rides along until
-  [[craig-rec-dataset-retire]] removes it). All snapshotted pod-stopped = clean.
+  n8n `db/` 72M · craig `db/` (v3's, from empty). All snapshotted pod-stopped = clean.
 - **Must-keeps present:** gitlab `config/gitlab-secrets.json` (decrypts the DB + registry),
   nextcloud `html/config/config.php` (instanceid).
 - **Container registry = two parts on two sources, one window** (GitLab 19 metadata DB is

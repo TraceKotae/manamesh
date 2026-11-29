@@ -84,14 +84,13 @@
   # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).
   manamesh.deployPull.reportToGatus = true;
 
-  # Auto-heal the Craig dataset ownership on every switch (the msa2 tmpfiles pattern,
+  # Auto-heal the recordings share's ownership on every switch (the msa2 tmpfiles pattern,
   # ported to the NAS). Nothing else re-asserts these dataset roots, so a silent drift
   # of /tank/recordings to root:root stalled the uid-33 exporter on 2026-06-14
   # ("/recordings/.tmp: Permission denied"). 33:33 2775 = the exporter + Nextcloud
   # co-own the share, setgid so the cooked <guild>/<channel>/<session> subfolders
-  # inherit gid 33 (NC read). /tank/craig stays root:root 0755 (bot writes as root, the
-  # exporter reads ro). tmpfiles runs after local-fs.target, i.e. after the zfs mounts —
-  # it adjusts the mounted datasets, never a pre-mount shadow dir.
+  # inherit gid 33 (NC read). tmpfiles runs after local-fs.target, i.e. after the zfs
+  # mounts — it adjusts the mounted datasets, never a pre-mount shadow dir.
   # /tank/manyfold and /tank/manyfold-fdm (ADR-0086) are the model libraries, written only by Manyfold
   # as uid/gid 33 — Daniel's call, so a later Nextcloud view needs no chown. Declared here rather than
   # chowned once by hand, so a rebuilt pool cannot hand the app a root-owned library it cannot write.
@@ -105,7 +104,6 @@
   # (uid 33) reads through the world bits, and the only writer is the hand-run downloader, as root.
   systemd.tmpfiles.rules = [
     "d /tank/recordings 2775 33 33 -"
-    "d /tank/craig 0755 root root -"
     "d /tank/manyfold 0755 33 33 -"
     "d /tank/manyfold-fdm 0755 33 33 -"
     "d /tank/imagegen 2775 33 33 -"

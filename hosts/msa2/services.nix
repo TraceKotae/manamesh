@@ -190,8 +190,7 @@
     # craig: parent 0751 so postgres (70, the alpine image's uid) and the exporter (33)
     # traverse to their own subdirs; PGDATA strict 0700/70; exporter state 0750/33.
     # Parent-only beyond that — containers own their interiors (the GitLab 0750-EACCES
-    # lesson). v2's database, /var/lib/craig/postgres (999), is left as it was until
-    # [[craig-rec-dataset-retire]] removes it; a tmpfiles line never deletes.
+    # lesson).
     "d /var/lib/craig 0751 root root -"
     "d /var/lib/craig/db 0700 70 70 -"
     "d /var/lib/craig/exporter 0750 33 33 -"
