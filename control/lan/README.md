@@ -341,8 +341,12 @@ Apps stay off the seat: HP Smart and HP Print Support Application each hook ever
 (`windows.printSupportWorkflow`), and on Robin's PC they held every job in the queue while Windows only
 polled the printer's state; there both are removed and deprovisioned, and Windows' automatic download of
 device apps is off (`PreventDeviceMetadataFromNetwork = 1`) so that it does not fetch HP's app again. Every seat takes the HP's
-own certificate as it comes; the NixOS seats keep no copy of it — CUPS wrote nothing to its `ssl`
-directory on either (2026-10-18).
+own certificate as it comes. A NixOS seat's CUPS keeps it from the first job only until cups stops: its
+print backend runs as `cups` with `HOME=/tmp`, so the copy is `/tmp/.cups/ssl/192.168.31.7.crt` in
+cups.service's private `/tmp` — not `/etc/cups/ssl`, which stays empty — and every restart or reboot
+forgets it (measured on NixMain 2026-11-29, read in CUPS 2.4.19's source; each seat's ADR, revised that
+day). While the copy is kept, a new certificate stops the queue; once cups has restarted, resuming the
+queue takes the new one.
 
 ## The Hue
 

@@ -82,6 +82,12 @@ Authorized applications; glab then needs its web login again.
 **SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgebee|wallbee|probepi` — all answer
 from either station.
 Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
+Each station's `~/.ssh` lives in its store and is kept by hand. nixmain pins every box's host key
+in `known_hosts` and has no `config`; nixsurfer's `config` names the boxes — `root` for the flake
+hosts, `daniel` for the standalone boxes, both with `id_ed25519_estate` — and its `known_hosts`
+pins each box's ed25519 key. A box that joins goes into both, its key checked against its sops
+recipient first (`ssh-keyscan -t ed25519 <box>` piped to `ssh-to-age`): nixsurfer lacked forgebee,
+wallbee and probepi until 2026-11-29.
 The boxes keep different clocks: msa2, nas and kopia run Europe/Berlin (`modules/base.nix`),
 nixci, forgebee, wallbee and probepi UTC (each box repo's `configuration.nix`) — so prefix
 `TZ=UTC` on every remote `journalctl --since`, whose times are read in the box's zone.
