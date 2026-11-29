@@ -3436,3 +3436,10 @@ old press handed it, or deferring the read.
 - **Nothing moves on any box by this change.** The roster's hold keeps GitLab out of every morning's
   update until the first run's GitLab step takes it out, and forgebee's guard refuses every move of
   the forge's GitLab until its door is built (#63).
+- **Proven on msa2 the same night** (the press's README, «Proven on msa2 (2026-11-29): the forge's
+  pin»): with the hold out in a drill's own plan, a dry walk read both pins and named 19.6.2, and a
+  real walk took GitLab 19.5.3 → 19.6.2 on both instances under the runner's floor read with the
+  new token, the image downloaded once and the forge's recipe moved in forgebee's tree as amd64;
+  no tree of forgebee and a broken forge recipe each held GitLab by name; and a run of part 1 by hand with the
+  roster's hold on (`20261129T024448Z`) held GitLab and nixci's runner by hand and decided every other
+  pin subject as Daniel's run of 2026-11-28 had, but factorio, which upstream had moved in between.

@@ -4876,3 +4876,42 @@ press's file and module (!1934, `5fb0f385`; msa2 applied by 09:43:42Z, [[press-r
   to and reason: 19 moved, 2 held, 10 current. It remembered the morning's update, so all 14 images'
   hashes were known and nothing was downloaded.
 
+
+## Proven on msa2 (2026-11-29): the forge's pin
+
+After the landing that taught the rules to read and move the forge's GitLab where forgebee keeps it
+(!1962, `bc515ea8`; msa2 applied by 01:43:25Z, [[press-reads-forge-pin]]):
+
+- **The switch did what the evaluation beforehand said it would.** By msa2's journal it stopped and
+  started `update-control` (its self-test 16/16) and reloaded `dbus-broker`, started no unit of the
+  press, and ended `switched … and healthy`; nas's and kopia's systems did not change. `press-pins`
+  is `biq7501i…-press-prepare`'s, and its wrapper names `/run/secrets/press_runner_read_token`,
+  which sops-nix decrypted on msa2: root's, 0400, 53 bytes.
+- **A dry walk by hand with GitLab's hold out** — the drill's own plan, `holds.gitlab: null`, at
+  01:44Z — read both pins, `gitlab (dry): msa2 19.5.3, forge 19.5.3, target 19.6.2`, named the
+  forge's move for forgebee's repo, and wrote nothing.
+- **A real walk by hand** over the same trees, the newest prepared update remembered (01:44:48Z to
+  01:48:22Z), took GitLab 19.5.3 → 19.6.2 on both instances under the runner's floor — nixci's
+  runner read at 19.5.3 through the forge's API with the press's own read-only token, in two
+  requests — with msa2's runner image and nixci's runner to 19.6.1, the latter on GitLab's signed
+  checksum. The 19.6.2 image was downloaded once, as amd64: 1.47 GiB in 2 min 14 s. forgebee's
+  tree then held the forge's recipe moved — its digest, hash and tag msa2's, its `arch` amd64 as
+  the repo has it — and the walk said for forgebee's commit `paths: [app/forge/image.nix]`, `;
+  gitlab 19.5.3 → 19.6.2` and the line `gitlab 19.5.3 → 19.6.2`. It wrote nothing outside the
+  drill's folder, which was deleted after.
+- **Each way the forge's pin cannot be read holds GitLab by name**, nixci's runner with it (dry walks
+  at 01:44:53Z and 01:45:31Z): with no tree of forgebee, *"the forge's GitLab pin is unread: this walk
+  has no tree of forgebee"*; with the recipe's tag line commented out, *"… unread in forgebee's
+  app/forge/image.nix: recipe finalImageTag: 0 matches (want exactly 1)"*. A token the walk cannot
+  have, or one the forge refuses, is fired in the pins' suite, where the gate sees it.
+- **The roster's hold keeps GitLab out of a morning's update**: a run of part 1 started by hand at 02:44:48Z
+  (`20261129T024448Z`), with GitLab's hold still in the roster, ended `prepared` at 02:59:03Z, 25
+  moves and 2 held. Its 31 pin subjects are those of Daniel's run of 2026-11-28 (`20261128T094525Z`),
+  each with the same outcome, from, to and reason, but factorio, which upstream moved from 2.1.24 to
+  2.1.25 in between: GitLab `held by hand — GitLab's hop is a step of its own in the rebuilt press's
+  first run (ADR-0102, decision 10)`, nixci's runner held with it, nothing to pair with. forgebee's
+  commit moves its lock alone — `press: flake.lock — disko, estate-lib, nixpkgs, sops-nix` — and
+  leaves `app/forge/image.nix` as `main` has it. 14 images' hashes were known, factorio's fetched.
+- **GitHub's patience.** Each walk asks api.github.com 13 times without a login, and GitHub answers
+  sixty an hour: after three of the walks msa2 had 21 left and the real walk took 13 more, so part 1
+  waited for the hour to turn at 02:44:31Z, as a session that walks by hand before a run should.
