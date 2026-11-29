@@ -347,6 +347,32 @@ def bind_sockets(settings) -> tuple[socket.socket, socket.socket]:
             listen(settings.probe_host, settings.probe_port))
 
 
+# --- The access log keeps the requests that failed ([[obsidianai-api-access-log]]) ---
+#
+# uvicorn writes a line for every request it answers, at info, and the worker's six loops each ask
+# for a pending job every 2 s: in the day to 2026-11-29 11:15 UTC that was 259,984 lines, 60 MB,
+# more than the rest of msa2's journal, and 12 of them a failure. A request that went well leaves
+# no line; one that failed, a status of 400 or more, keeps it. A line this does not know as
+# uvicorn's access line keeps it too, so a change in uvicorn's shape shows as noise, not silence.
+
+
+def failed_requests_only(record: logging.LogRecord) -> bool:
+    """The access log's filter: false, no line, for a request answered with a status below 400.
+    uvicorn's own call passes (client, method, path, HTTP version, status) as the record's args."""
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[4], int):
+        return args[4] >= 400
+    return True
+
+
+def api_server(asgi, **config) -> uvicorn.Server:
+    """The api's server: uvicorn's, its access log keeping only the requests that failed. The
+    filter goes on after the Config, whose construction applies uvicorn's logging setup."""
+    server = uvicorn.Server(uvicorn.Config(asgi, **config))
+    logging.getLogger("uvicorn.access").addFilter(failed_requests_only)
+    return server
+
+
 if __name__ == "__main__":
     settings = Settings()
     setup_logging(settings.log_level)
@@ -357,8 +383,7 @@ if __name__ == "__main__":
     # A bounded shutdown: what is still in flight after 20 s is cancelled rather than waited
     # for, so the api stops inside the container's 90 s even when a send cannot leave
     # ([[obsidianai-stop-hangs-on-matrix]]).
-    server = uvicorn.Server(uvicorn.Config(by_socket(app, backend.getsockname()),
-                                           timeout_graceful_shutdown=20))
+    server = api_server(by_socket(app, backend.getsockname()), timeout_graceful_shutdown=20)
     try:
         server.run(sockets=[backend, probe])
     except KeyboardInterrupt:

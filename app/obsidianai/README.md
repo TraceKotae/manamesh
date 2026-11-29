@@ -841,6 +841,11 @@ no list to keep (ADR-0095 §4), and the old way left the worker with the second 
   claude@obsidianai` + `claude --version` is the drift check. `obsidianai-invariants` pins
   the declaration (pod retired, secrets in-container, `:8100` on wt0 only and the probe's, the
   backend on loopback alone, the tie, uid 1000 lockstep).
+- **Logs**: the api's access log keeps only a request that failed, a status of 400 or more
+  (`main.failed_requests_only`, `tests/test_access_log.py`; [[obsidianai-api-access-log]]). The
+  worker's six loops each ask it for a pending job every 2 s, and a line for every request was
+  260,000 lines and 60 MB a day, more than the rest of msa2's journal. So a working worker shows in
+  its heartbeat, the `worker_online` Gatus reads, and not in a line per poll.
 - **State**: the SQLite job/conversation/FTS5 DB, audio/attachments and the vault clones on
   `/var/lib/obsidianai` (msa2 NVMe, uid 1000 on both sides of the bind, never NFS —
   ADR-0014), mounted as `/data` exactly as the pod had it; the CLI `--resume` session files
