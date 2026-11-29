@@ -224,18 +224,44 @@ PRESS_GREEN_POLL_S seconds up to PRESS_GREEN_BOUND_S from the station's start �
 (D3 of #56): msa2's GitLab is away from the stop until msa2's boot, so forgebee's half-hourly
 update fails inside that absence and keeps its row red until its next tick, 27 minutes on
 2026-11-23. The reboot debt of every box the roster has after the press's own is excused (D2
-of #56; estate.py, WHAT IS EXCUSED). The boxes after it are rebooted once it is done (THE
-BOXES AFTER THE PRESS'S OWN). The station is done with `green in <n> s`; while it waits
-it says the rows that are red, or that Gatus was not read; at the bound it is bad by name —
-`still red at 50 min — <rows>`, `Gatus unread` — and the run ends there `held`, at `green` (D4
-of #56; WHERE A RUN HOLDS).
+of #56; estate.py, WHAT IS EXCUSED). With an update staged that moves a recipe naming a landing
+bar, the station waits for each bar too (THE LANDING BARS). The boxes after it are rebooted once
+it is done (THE BOXES AFTER THE PRESS'S OWN). The station is done with `green in <n> s` — `,
+<n> landing bars met` where it had some; while it waits it says the rows that are red, that
+Gatus was not read, or the bar it waits for; at the bound it is bad by name — `still red at 50
+min — <rows>`, `Gatus unread`, `landing bar not met at 50 min — <row>` — and so is a bar's own
+red, at once, `landing bar red — <row>`; the run ends there `held`, at `green` (D4 of #56;
+WHERE A RUN HOLDS).
+
+THE LANDING BARS (Daniel, 2026-11-29, D1–D3 of [[pi-consolidation]] #65 —
+[[press-landing-bar-unread]]; ADR-0065's amendments of 2026-09-03, 2026-09-28 and 2026-11-29). A
+recipe may name a landing bar (update-guide.md, the vendor recipes): a Gatus row that must go
+through again after the landing that moved it — Authentik's flow walk, SilverBullet's look at its
+spaces. Part 1's record names every moved recipe's bar (rules.py, `resolve_recipes`; pins.py), and
+a run with an update staged reads them from the record of the run of part 1 that prepared it, once
+the staged update's systems are read and before anything stops, into its own record (`bars`), so
+that the run carried on after msa2's boot has them. A record that cannot be read or names no pins,
+a bar that is no Gatus row's key, and the bar of a recipe in a repo with a box rebooted after the
+press's own — read at msa2's boot, it would pass on that box's version of before — end the run
+`not live` with nothing touched, by name, as a staged update whose systems cannot be read does.
+At `green` (D1: the station's own wait, bound and hold, no station of its own) each bar's row
+must have a result stamped after msa2 booted into the update — /proc/stat's `btime`, read in the
+boot the run is carried on in, else the moment the carry-on began, which can hold a good update
+but never pass one on the version before — and that result went through (estate.py, THE LANDING
+BARS, from the same one read as the rows). A row that went through once is met for good and
+waited on as any row after that. A bar's own red ends the station at once, held, in the row's
+own words; Gatus's own red for a row whose pusher was silent is waited past (D2); a bar with no
+green at the station's bound holds it there by name. The record keeps what each bar was answered
+(`green.bars`) and the moment its results counted from (`green.since`). A run with nothing staged,
+or one whose update moves no recipe with a bar, waits for the rows alone.
 
 WHERE A RUN HOLDS (Daniel, 2026-11-25, D1 and D2 of [[pi-consolidation]] #57: «as recommended»;
 ADR-0102, decision 7). A box that does not come back as it was to once its reboot went out and
 was not refused — `not back in 20 min`, `booted another system`, `pool <state>`, `pool not there`,
 `unread on the box`, `never went down`, the press's own box read back after its boot and the boxes
 after it among them — an estate that does not turn green after msa2, and `main` that does not open
-(MAIN OPENS) hold the press. The run ends `held` and its
+(MAIN OPENS) hold the press — a landing bar that is not met among the estate not turning green
+(THE LANDING BARS). The run ends `held` and its
 unit fails, so hosts_msa2 reds — the page that still goes when ntfy is what is down, as for part
 2's holds — and `hold`, where the press stands (feed.py, WHERE THE PRESS STANDS), names the box,
 or `green`; since when; why, in the station's own sentence; the command that lifts it; and the run
@@ -411,6 +437,8 @@ GATUS_RE = re.compile(r"^https?://[A-Za-z0-9._~:/?&=%\[\]-]+$")
 SECONDS_RE = re.compile(r"^[1-9][0-9]*$")
 SPACING_RE = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 JOB_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# A landing bar's row as Gatus keys it, `<group>_<name>` (THE LANDING BARS).
+BAR_RE = re.compile(r"^[a-z0-9][a-z0-9-]*_[a-z0-9][a-z0-9._-]*$")
 # What the receipt names, and the few words the band says of it.
 PROBLEMS = (("survivors", "left running"), ("failed", "failed"), ("unread", "not read"),
             ("keep_up_down", "kept up and went down"))
@@ -651,6 +679,77 @@ def staged_systems(state, update, to_boot):
                                  % (by, name))
         found[name] = (commit, system)
     return found
+
+
+def bar_repos(roster):
+    """The repos whose recipes' landing bars part 3 can read once msa2 is back from its reboot
+    (THE LANDING BARS): those with a box rebooted by then — the press's own or one before it —
+    and none after it."""
+    boxes = roster["boxes"]
+    own = [i for i, box in enumerate(boxes) if box.get("own_store")]
+    if not own:
+        return set()
+    return ({box["repo"] for box in boxes[:own[0] + 1]}
+            - {box["repo"] for box in boxes[own[0] + 1:]})
+
+
+def landing_bars(state, update, roster):
+    """THE LANDING BARS (the header): [{row, recipe, repo}] — the landing bar of every recipe the
+    staged `update` moves, from the record of the run of part 1 that prepared it — or
+    prepare.Unread where that record cannot be read or names no pins, or a bar is no Gatus row's
+    key or cannot be read at msa2's boot."""
+    run = update.get("run") if isinstance(update, dict) else None
+    if not (isinstance(run, str) and feed.RUN_RE.match(run)):
+        raise prepare.Unread("its landing bars were not read: the staged update names no run of "
+                             "part 1 that prepared it: %r" % (run,))
+    why, prepared = feed.prepared_record(state, run)
+    if why is not None:
+        raise prepare.Unread("its landing bars were not read: %s" % why)
+    pins = prepared.get("pins")
+    subjects = pins.get("subjects") if isinstance(pins, dict) else None
+    if not isinstance(subjects, list):
+        raise prepare.Unread("its landing bars were not read: run %s's record names no pins" % run)
+    readable, found = bar_repos(roster), []
+    for subject in subjects:
+        if not (isinstance(subject, dict) and subject.get("outcome") == "moved"
+                and isinstance(subject.get("detail"), dict) and "bar" in subject["detail"]):
+            continue
+        row, repo = subject["detail"]["bar"], subject.get("repo")
+        recipe = "%s %s → %s" % (subject.get("name") or subject.get("key") or "a recipe",
+                                 subject.get("from"), subject.get("to"))
+        if not (isinstance(row, str) and BAR_RE.match(row)):
+            raise prepare.Unread("%s names a landing bar that is no Gatus row's key: %s"
+                                 % (recipe, clip(repr(row), 60)))
+        if repo not in readable:
+            raise prepare.Unread("%s names the landing bar %s, and part 3 reads a landing bar once "
+                                 "msa2 is back, before a box of %s reboots — it would pass on that "
+                                 "box's version of before" % (recipe, row, repo))
+        found.append({"row": row, "recipe": recipe, "repo": repo})
+    return found
+
+
+def boot_began(stat_text=None):
+    """When this boot began — /proc/stat's `btime`, epoch seconds — or None where it cannot be
+    read. Pure given `stat_text`."""
+    if stat_text is None:
+        try:
+            with open("/proc/stat") as f:
+                stat_text = f.read()
+        except OSError:
+            return None
+    m = re.search(r"^btime\s+(\d+)\s*$", stat_text, re.M)
+    return float(m.group(1)) if m else None
+
+
+def landing_since(rec):
+    """(epoch seconds, from what) — the moment a landing bar's results count from (THE LANDING
+    BARS): msa2's boot into the update, or where that cannot be read the moment the run was
+    carried on, which is later."""
+    began = boot_began()
+    if began is not None:
+        return began, "msa2's boot"
+    carried_ = feed.moment((rec.get("carried") or {}).get("at"))
+    return (carried_.timestamp() if carried_ is not None else time.time()), "the carry-on"
 
 
 def short(unit):
@@ -1512,20 +1611,45 @@ def asking(still, bound_s):
             "ok": None, "reason": None}
 
 
-def until_green(conf, still, bound_s, kept, band):
+def bars_words(rows):
+    """The landing bars waited for, in the band's few words: `landing bar not yet — <row>`."""
+    shown = ", ".join(rows[:2]) + (", …" if len(rows) > 2 else "")
+    return "landing bar%s not yet — %s" % ("" if len(rows) == 1 else "s", shown)
+
+
+def until_green(conf, still, bound_s, kept, band, bars=None):
     """Ask estate.py every PRESS_GREEN_POLL_S seconds, up to `bound_s` from now, whether the
     estate is green — with the reboot debt of the boxes `still` to reboot excused — each answer
     kept in `kept`, the record's, and the band's few words handed to `band` whenever they
-    change: (whether it turned green, the seconds it took)."""
+    change: (whether it turned green, the seconds it took). With `bars` — {row: the moment its
+    results count from}, the landing bars of the update the run carries (THE LANDING BARS) —
+    green waits for each bar too, from the same read, what each was answered kept in
+    `kept["bars"]` and a bar met kept met; a bar's own red ends the wait at once, not green,
+    `kept["failed"]` naming its row."""
     t0 = time.monotonic()
     shown = None
     while True:
-        verdict, reds, why = estate.green(conf["gatus"], still)
+        waiting = {row: since for row, since in (bars or {}).items()
+                   if kept["bars"][row]["answer"] != estate.MET}
+        if bars:
+            verdict, reds, why, judged = estate.landing(conf["gatus"], still, waiting)
+        else:
+            (verdict, reds, why), judged = estate.green(conf["gatus"], still), {}
         took = int(round(time.monotonic() - t0))
         kept.update(asks=kept["asks"] + 1, verdict=verdict, reds=reds, why=why)
-        if verdict == estate.GREEN:
+        for row, (answer, words, at) in judged.items():
+            kept["bars"][row].update(answer=answer, words=words, at=at,
+                                     met=iso(now()) if answer == estate.MET else None)
+        failed = sorted(row for row, (answer, _, _) in judged.items() if answer == estate.FAILED)
+        if failed:
+            kept["failed"] = failed[0]
+            return False, took
+        not_yet = sorted(row for row, (answer, _, _) in judged.items() if answer != estate.MET)
+        if verdict == estate.GREEN and not not_yet:
             return True, took
-        doing = reds_words(reds) if verdict == estate.RED else "Gatus unread — %s" % clip(why, 80)
+        doing = (reds_words(reds) if verdict == estate.RED
+                 else "Gatus unread — %s" % clip(why, 80) if verdict == estate.UNREAD
+                 else bars_words(not_yet))
         if doing != shown:
             band(doing)
             shown = doing
@@ -1535,14 +1659,34 @@ def until_green(conf, still, bound_s, kept, band):
         time.sleep(min(conf["green_poll_s"], left))
 
 
+def bar_of(kept, row):
+    """A landing bar in a sentence: `the landing bar of <recipe>, <row>`."""
+    return "the landing bar of %s, %s" % (" and ".join(kept["bars"][row]["recipes"]), row)
+
+
 def not_green(kept, bound_s, since):
-    """A wait that ended at its bound with the estate not green, in words: (the record's
-    reason, the band's), `since` saying from when it is counted."""
+    """A wait that ended with the estate not green, in words: (the record's reason, the
+    band's), `since` saying from when it is counted — a landing bar's own red, which ends it at
+    once (THE LANDING BARS); else, at its bound, the rows still red or Gatus unread, and every
+    landing bar not met."""
+    bars = kept.get("bars") or {}
+    if kept.get("failed"):
+        row = kept["failed"]
+        return ("%s, went red after msa2 booted into the update — the new version fails the work: "
+                "%s" % (bar_of(kept, row), bars[row]["words"]), "landing bar red — %s" % row)
     bound = span(bound_s)
+    reasons, failed = [], None
     if kept["verdict"] == estate.RED:
-        return ("still red %s after %s: %s" % (bound, since, ", ".join(kept["reds"])),
-                "still red at %s — %s" % (bound, reds_words(kept["reds"]).split(" — ", 1)[1]))
-    return "Gatus was not read %s after %s: %s" % (bound, since, kept["why"]), "Gatus unread"
+        reasons.append("still red %s after %s: %s" % (bound, since, ", ".join(kept["reds"])))
+        failed = "still red at %s — %s" % (bound, reds_words(kept["reds"]).split(" — ", 1)[1])
+    elif kept["verdict"] == estate.UNREAD:
+        reasons.append("Gatus was not read %s after %s: %s" % (bound, since, kept["why"]))
+        failed = "Gatus unread"
+    not_met = sorted(row for row, one in bars.items() if one["answer"] != estate.MET)
+    for row in not_met:
+        reasons.append("%s, has no green since msa2 booted into the update, %s after %s — %s"
+                       % (bar_of(kept, row), bound, since, bars[row]["words"] or "never asked"))
+    return "; ".join(reasons), failed or "landing bar not met at %s — %s" % (bound, ", ".join(not_met))
 
 
 def estate_first(rec, conf, moved, still):
@@ -1569,14 +1713,31 @@ def wait_green(rec, conf, moved, still):
     words — none once the estate is green. `still` names the boxes part 3 has still to reboot,
     whose reboot debt is excused."""
     g = asking(still, conf["green_s"])
+    # The landing bars of the update the run carries, each with the recipes that name it, and
+    # the moment their results count from (THE LANDING BARS).
+    recipes = {}
+    for one in rec.get("bars") or []:
+        recipes.setdefault(one["row"], []).append(one["recipe"])
+    bars = None
+    if recipes:
+        since, counted = landing_since(rec)
+        g.update(since=estate.when(since), since_from=counted, failed=None,
+                 bars={row: {"recipes": names, "answer": None, "words": None, "at": None,
+                             "met": None} for row, names in sorted(recipes.items())})
+        bars = {row: since for row in recipes}
+        say("the landing bars of the update: %s — results count from %s, %s"
+            % (", ".join(sorted(recipes)), counted, g["since"]))
     rec["green"] = g
     moved(walk.begin(rec["walk"], GREEN, time.time(), doing="asking whether the estate is green"))
     ok, took = until_green(conf, still, conf["green_s"], g,
-                           lambda doing: moved(walk.count(rec["walk"], GREEN, None, doing=doing)))
+                           lambda doing: moved(walk.count(rec["walk"], GREEN, None, doing=doing)),
+                           bars)
     g.update(ended=iso(now()), took_s=took, ok=ok)
     if ok:
-        moved(walk.end(rec["walk"], GREEN, time.time(), did="green in %d s" % took))
-        say("the estate is green, %d s after msa2 was back" % took)
+        met = (", %d landing bar%s met" % (len(recipes), "" if len(recipes) == 1 else "s")
+               if recipes else "")
+        moved(walk.end(rec["walk"], GREEN, time.time(), did="green in %d s%s" % (took, met)))
+        say("the estate is green, %d s after msa2 was back%s" % (took, met))
         return []
     g["reason"], failed = not_green(g, conf["green_s"], "it began")
     moved(walk.fail(rec["walk"], GREEN, time.time(), failed))
@@ -1743,6 +1904,10 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, late
         # after the press's own too, which the run carried on after its boot reboots; null with
         # nothing staged.
         "want": None,
+        # With an update staged, the landing bar of every recipe it moves — [{row, recipe, repo}],
+        # from the run of part 1 that prepared it, read before anything stops, for the station
+        # `green` after msa2's boot (THE LANDING BARS); null with nothing staged.
+        "bars": None,
         "stop": {"unit": conf["unit"], "began": None, "ended": None, "took_s": None,
                  "exit": None, "said": None, "receipt": None, "keep_up": None, "ok": None,
                  "reason": None},
@@ -1790,6 +1955,13 @@ def run(roster, state, lock_fd, stands, conf, upto, rebooting, own, ending, late
             try:
                 want = staged_systems(state, update, held_to)
                 rec["want"] = {name: list(pair) for name, pair in want.items()}
+            except prepare.Unread as e:
+                unknown = [str(e)]
+        # ...and the landing bars of the recipes it moves, from the run of part 1 that prepared
+        # it: one that cannot be read, or not at msa2's boot, ends the run here (THE LANDING BARS).
+        if update is not None and not unknown:
+            try:
+                rec["bars"] = landing_bars(state, update, roster)
             except prepare.Unread as e:
                 unknown = [str(e)]
         # The estate first, before any box is asked: a run that finds it red waits for it, and
@@ -2046,7 +2218,9 @@ def carry_on(roster, state, lock_fd, conf, carry, upto, ending, later=(), opens=
         rec["outcome"] = NOT_LIVE
         booted = "%s's boot started its services" % box["name"]
         back_s = rec["reboots"][box["name"]].get("took_s")
-        green_s = "; the estate green in %s s" % rec["green"]["took_s"] if rec.get("green") else ""
+        green_s = ("; the estate green in %s s%s" % (
+            rec["green"]["took_s"], ", its landing bars met: %s" % ", ".join(rec["green"]["bars"])
+            if rec["green"].get("bars") else "") if rec.get("green") else "")
         after = after_sentence(rec, later)
         after_s = "; the boxes after it: %s" % after if after else ""
         if back_why:

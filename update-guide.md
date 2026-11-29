@@ -254,8 +254,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `checks.silverbullet-addresses`, `checks.silverbullet-code` and `checks.silverbullet-fetch`,
   rerun in the press's MR
   because the input moved, with nothing copied), `landingBar = "<gatus key>"` (a row
-  whose newest result since msa2 booted into the landing must be green before 6-done, a fresh
-  red failing the press at once in the row's own words — ADR-0065's 2026-09-28 amendment;
+  whose newest result since msa2 booted into the landing must be green before part 3's
+  station `green` lets the boxes after msa2 reboot, a fresh red of the row's own holding the
+  press there at once in its words and Gatus's own heartbeat red waited past — ADR-0065's
+  amendments of 2026-09-28 and 2026-11-29, `hosts/msa2/press/live.py`, THE LANDING BARS;
   authentik's flow walk, pushed once at that boot, silverbullet's look at its synced spaces,
   pushed every five minutes, and kestra's exec heartbeat until its hold), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it

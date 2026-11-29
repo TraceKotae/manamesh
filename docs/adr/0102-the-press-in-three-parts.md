@@ -3548,3 +3548,45 @@ nas's evaluation by hand at `-vv` took each of the four from msa2's cache by its
 GitHub or cache.nixos.org. What the links keep that nothing else does is the run's two
 `nixpkgs-unstable` trees, 421 MiB. The proof is the press's README, «Proven on msa2 (2026-11-29): what
 each flake is evaluated from».
+
+## Amendment (2026-11-29): part 3 reads a recipe's landing bar at `green` ([[pi-consolidation]] #65)
+
+Authentik's and SilverBullet's recipes name a landing bar — a Gatus row that must go through again
+after the landing that moved them (ADR-0065, its amendments of 2026-09-03 and 2026-09-28) — and the
+old press waited for it after msa2's reboot. The rebuilt press named every moved recipe's bar in part
+1's record and read none: its wait for green took each row's newest result however old, so a check
+that never ran again after the boot still read green ([[press-landing-bar-unread]]). Daniel's calls
+(the goal's Briefing, in his words): *"D0 65 alone"*, *"D1 A"*, *"D2 A"*, *"D3 A"*.
+
+- **Part 3 reads the bars before anything stops and waits for them at `green`** (D1). A run with an
+  update staged reads the bar of every recipe the update moves from the record of the run of part 1
+  that prepared it, once the staged update's systems are read, and keeps them in its own record for
+  the run carried on after msa2's boot. At `green` each bar's row must have a result stamped after
+  msa2 booted into the update — `/proc/stat`'s `btime` — and that result went through, from the same
+  read as the estate's rows: the station's own wait, 50 minutes, and its own hold, no station of its
+  own. Put beside it: a station of its own after `green`, the old press's `6-bar`, with its own 25
+  minutes, the walk and the wall's band changed for it.
+- **A bar's own red holds at once, and Gatus's own red is waited past** (D2). A fresh red the row
+  pushed holds the press at `green` at once, in the row's own words (ADR-0065, 2026-09-28). Gatus
+  writes a red of its own into a push row that has gone quiet for longer than its heartbeat —
+  `heartbeat: no update received within 16m0s`, stamped when it looks; read on 2026-11-29 in the source
+  of Gatus 5.36.0 and in its binary on wallbee — and SilverBullet's look, its heartbeat 16 minutes, is
+  quiet while part 3 has its pod stopped: about 9 minutes from the stop to msa2's boot in the runs of
+  2026-11-27 and 11-28, and its first look at least 3 minutes after the boot. Such a red after the boot
+  says the pusher was silent, no verdict on the new version, so it is waited past; it is still a red row
+  in the estate's own question, and a Gatus that words it otherwise one day holds by name, never
+  passes. Put beside it: only a fresh green meets a bar, a red named at the bound — 50 minutes to hold
+  on a broken Authentik, and the 2026-09-28 rule reversed; and the old rule as it was, which could hold
+  a good SilverBullet landing.
+- **A bar the press cannot read at msa2's boot ends the run before anything stops** — a record of
+  part 1 that cannot be read or names no pins, a bar that is no Gatus row's key, and the bar of a
+  recipe in a repo with a box rebooted after msa2's own, which read at msa2's boot would pass on that
+  box's version of before: each ends the run `not live` with nothing touched, by name, as a staged
+  update whose systems cannot be read does. The agent's, said with the design.
+- **The proof** (D3, A): every branch fired in the build — a bar met, a result from before the boot,
+  Gatus's own red, the row's own red, a bar with no green at the bound, the refusals at the start, the
+  bars carried across msa2's reboot in the run's record — with eight regressions seeded one at a time,
+  each turning its suites red; after the landing, both real rows asked on msa2 through the installed
+  code; and the real wait is the first run's step 3 (#13), for which [[press-landing-bar-unread]] stays
+  open. Put beside it: a whole part 3 by hand with a drill bar before #13, an outage more; and the
+  build alone.

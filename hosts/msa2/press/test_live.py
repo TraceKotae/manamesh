@@ -389,6 +389,12 @@ sys.exit(0)
 _LIVE = {}
 
 
+def gatus_now():
+    """Now, as Gatus writes a result's time — to the nanosecond: after this box's boot, which a
+    landing bar's results count from in a run carried on here (live.py, THE LANDING BARS)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + ".123456789Z"
+
+
 def live_mod():
     """live.py, loaded once, for its constants."""
     if "mod" not in _LIVE:
@@ -546,9 +552,12 @@ class Rig:
     def rebooted(self, box="a"):
         return os.path.exists(os.path.join(self.part1.lanes, box + ".rebooted"))
 
-    def staged_update(self, system=SYS_NEXT):
+    def staged_update(self, system=SYS_NEXT, bars=()):
         """An update staged on every box, with the record of the run of part 2 that staged it:
-        box a holds the commit as staged with `system`, which it boots next."""
+        box a holds the commit as staged with `system`, which it boots next — and the record of
+        the run of part 1 that prepared it, which moves a recipe of repo one naming each of
+        `bars` as its landing bar (`prepared`)."""
+        self.prepared(bars)
         self.stands(staged=dict(STAGED), main="closed")
         if not self.own_walked:
             # Box b stands staged on the update at the run's first ask, then is away.
@@ -563,6 +572,40 @@ class Rig:
                        "boxes": {"a": {"repo": "one", "system": system},
                                  "b": {"repo": "one", "system": SYS_B_NEXT},
                                  "c": {"repo": "two", "system": SYS_C_NEXT}}}, f)
+
+    def prepared(self, bars=(), subjects=None, **change):
+        """The record of the run of part 1 that prepared the staged update, as part 1 writes one
+        (prepare.py; feed.py, `prepared_record`): a recipe of repo one moved for each of `bars`,
+        naming it as its landing bar, beside a pin and a recipe that name none — or these
+        `subjects`, or keys changed (None takes one out). No `ended`: the run's record then says
+        no time it was prepared (`carried`)."""
+        if subjects is None:
+            subjects = [{"key": "image:one/app.nix", "kind": "image", "repo": "one", "name": "app",
+                         "outcome": "moved", "from": "1.0", "to": "1.1",
+                         "detail": {"name": "app", "target": "1.1"}},
+                        {"key": "recipe:app/held/image.nix", "kind": "recipe", "repo": "one",
+                         "name": "held", "outcome": "held", "from": None, "to": None,
+                         "detail": {"name": "held", "bar": "services_held"}}]
+            subjects += [{"key": "recipe:app/r%d/image.nix" % i, "kind": "recipe", "repo": "one",
+                          "name": "recipe-%d" % i, "outcome": "moved", "from": "2.%d" % i,
+                          "to": "3.%d" % i, "notes": ["landing bar %s" % bar],
+                          "detail": {"name": "recipe-%d" % i, "bar": bar, "target": "3.%d" % i}}
+                         for i, bar in enumerate(bars)]
+        rec = {"schema": "press-prepared/v8", "id": STAGED["run"], "outcome": "prepared",
+               "repos": {name: {"base": "b" * 40, "commit": UPDATE_COMMIT} for name in ("one", "two")},
+               "boxes": {"a": {"repo": "one", "system": SYS_NEXT},
+                         "b": {"repo": "one", "system": SYS_B_NEXT},
+                         "c": {"repo": "two", "system": SYS_C_NEXT}},
+               "pins": {"state": "moved", "subjects": subjects}}
+        for key, value in change.items():
+            if value is None:
+                rec.pop(key, None)
+            else:
+                rec[key] = value
+        folder = os.path.join(self.state, "runs", STAGED["run"])
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "record.json"), "w") as f:
+            json.dump(rec, f)
 
     def jobs(self, **plans):
         """What each backup job does: ntfy's, as on msa2, stops and starts the pager it keeps up."""
@@ -733,6 +776,8 @@ class Suite(unittest.TestCase):
         rec = self.rig.record()
         self.assertEqual((rec["schema"], rec["outcome"], rec["update"], rec["built"], rec["parked"]),
                          ("press-live/v1", "not live", None, "open", None))
+        # Nothing staged: no landing bar to read (THE LANDING BARS).
+        self.assertIsNone(rec["bars"])
         self.assertEqual(len(rec["why"]), 1)
         self.assertRegex(rec["why"][0], B_UNREAD)
         self.assertIsNotNone(rec["ended"])
@@ -1912,10 +1957,11 @@ class Suite(unittest.TestCase):
 
     # -- the boxes after the press's own, and `main` (#59) --------------------------------
 
-    def staged_everywhere(self, rig):
+    def staged_everywhere(self, rig, bars=()):
         """An update staged on every box, each box standing on it before its reboot and naming it
-        after, and `main` closed on both repos' GitLab as part 2's merge leaves it."""
-        rig.staged_update()
+        after, and `main` closed on both repos' GitLab as part 2's merge leaves it — moving a
+        recipe for each of `bars` that names it as its landing bar."""
+        rig.staged_update(bars=bars)
         rig.lane("a", before=said("boot-1", staged=UPDATE_COMMIT, staged_top=SYS_NEXT),
                  after=[said("boot-2", booted=SYS_NEXT, staged=UPDATE_COMMIT, staged_top=SYS_NEXT)])
         rig.own(before=said("own-1", booted=SYS_B_BOOTED, profile=SYS_B_NEXT, pool="none",
@@ -1939,6 +1985,9 @@ class Suite(unittest.TestCase):
         p, rec = self.carried(rig)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual((rec["outcome"], rec["why"]), ("live", []))
+        # An update that moves no recipe with a landing bar: green waits for the rows alone.
+        self.assertEqual((rec["bars"], "bars" in rec["green"]), ([], False))
+        self.assertRegex(rig.walk()["green"]["did"], r"^green in \d+ s$")
         # Every box held to what part 2 staged on it, read before anything stopped — box c's too,
         # which the run carried on after msa2's boot rebooted.
         self.assertEqual(rec["want"], {"a": [UPDATE_COMMIT, SYS_NEXT], "b": [UPDATE_COMMIT, SYS_B_NEXT],
@@ -2305,6 +2354,164 @@ class Suite(unittest.TestCase):
                     hold = self.assert_hold(rig, "green", rec, why[len("the estate turning green: "):])
                     self.assertEqual(hold["why"], rec["green"]["reason"])
                 self.assertEqual(rig.walk()["reboot-b"]["st"], "done")
+
+    # -- the landing bars (THE LANDING BARS; Daniel, D1–D3 of #65) ------------------------------
+
+    def test_a_landing_bar_holds_green_until_its_row_goes_through_after_msa2s_boot(self):
+        # Read before anything stopped, kept in the run's record for the run carried on after
+        # msa2's boot; a result from before the boot, and Gatus's own red for a silent row, are no
+        # verdict on the new version (D2), and the band says the bar it waits for.
+        rig = self.rig
+        bar = "services_silverbullet-spaces"
+        self.staged_everywhere(rig, bars=[bar])
+        self.parked(rig=rig)
+        self.assertEqual(rig.record()["bars"], [{"row": bar, "recipe": "recipe-0 2.0 → 3.0", "repo": "one"}])
+        rig.boot()
+        hub = test_estate.row("services_hub", True)
+        # Every row green, the bar's from before msa2's boot: the band says the bar it waits for.
+        rig.gatus.answer([hub, test_estate.pushed(bar, True, "2001-01-01T00:00:00Z")])
+        proc = rig.spawn(env={"PRESS_GREEN_BOUND_S": "60"})
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+
+        def doing():
+            acts = {act.get("id"): act for act in rig.peek().get("walk") or []}
+            return (acts.get("green") or {}).get("doing")
+
+        rig.until(lambda: doing() == "landing bar not yet — " + bar)
+        one = rig.record()["green"]["bars"][bar]
+        self.assertEqual((one["answer"], one["recipes"], one["met"]), ("not yet", ["recipe-0 2.0 → 3.0"], None))
+        self.assertTrue(one["words"].startswith("its newest result is from 2001-01-01T00:00:00Z"), one["words"])
+        # Gatus's own red for the silent row, asked again and again: a red row like any, which the
+        # band names, and no verdict on the bar — the run still waits.
+        rig.gatus.answer([hub, test_estate.pushed(bar, False, gatus_now(), test_estate.HEARTBEAT)])
+        rig.until(lambda: rig.gatus.asks >= 3 and doing() == "1 row red — " + bar)
+        self.assertIsNone(proc.poll())
+        # The row's own push, after msa2's boot, through: the bar is met and the run goes on.
+        rig.gatus.answer([hub, test_estate.pushed(bar, True, gatus_now())])
+        said_, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, said_)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"], rec["green"]["ok"]), ("live", [], True))
+        g = rec["green"]
+        self.assertEqual((g["bars"][bar]["answer"], g["failed"], g["since_from"]), ("met", None, "msa2's boot"))
+        self.assertTrue(g["bars"][bar]["words"].startswith("green at "), g["bars"][bar]["words"])
+        self.assertIsNotNone(g["bars"][bar]["met"])
+        self.assertRegex(g["since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertRegex(rig.walk()["green"]["did"], r"^green in \d+ s, 1 landing bar met$")
+        self.assertIn("; the estate green in %s s, its landing bars met: %s;" % (g["took_s"], bar), rec["detail"])
+        self.assertIn("the landing bars of the update: %s — results count from msa2's boot" % bar, said_)
+        self.assertEqual((rig.walk()["reboot-c"]["st"], rig.walk()["open"]["st"]), ("done", "done"))
+
+    def test_a_landing_bars_own_red_holds_the_press_at_green_at_once_in_its_words(self):
+        rig = self.rig
+        bar = "services_authentik-sign-in"
+        self.staged_everywhere(rig, bars=[bar])
+        self.parked(rig=rig)
+        rig.boot()
+        rig.gatus.answer([test_estate.row("services_hub", True),
+                          test_estate.pushed(bar, False, gatus_now(), "flow-walk: 1 failure(s): FAIL the admin door")])
+        p = rig.start(env={"PRESS_GREEN_BOUND_S": "60"})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        rec = rig.record()
+        g = rec["green"]
+        self.assertEqual((rec["outcome"], g["ok"], g["asks"], g["failed"], g["bars"][bar]["answer"]),
+                         ("held", False, 1, bar, "failed"))
+        self.assertLess(g["took_s"], 30)
+        self.assertRegex(g["reason"], r"^the landing bar of recipe-0 2\.0 → 3\.0, services_authentik-sign-in, went red "
+                                      r"after msa2 booted into the update — the new version fails the work: red at "
+                                      r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ: flow-walk: 1 failure\(s\): FAIL the admin door$")
+        self.assertEqual(rec["why"], ["the estate turning green: " + g["reason"]])
+        self.assertEqual((rig.walk()["green"]["st"], rig.walk()["green"]["failed"]), ("bad", "landing bar red — " + bar))
+        # The boxes after the press's own are not rebooted, and the hold names the bar.
+        self.assertEqual((rig.walk()["reboot-c"]["st"], rig.rebooted("c")), ("wait", False))
+        hold = self.assert_hold(rig, "green", rec, "the landing bar of recipe-0 2.0 → 3.0, " + bar, main="closed")
+        self.assertEqual(hold["why"], g["reason"])
+
+    def test_a_landing_bar_with_no_green_by_the_bound_holds_the_press_at_green_by_name(self):
+        bar = "services_authentik-sign-in"
+        hub, red = test_estate.row("services_hub", True), test_estate.row("hosts_forgebee", False)
+        stale = test_estate.pushed(bar, True, "2001-01-01T00:00:00Z")
+        of = "the landing bar of recipe-0 2.0 → 3.0, %s, has no green since msa2 booted into the update, 1 s after it began — " % bar
+        cases = [
+            ("from before msa2's boot", [hub, stale],
+             of + "its newest result is from 2001-01-01T00:00:00Z, before msa2's boot", "landing bar not met at 1 s — " + bar),
+            ("no such row", [hub], of + "no result on Gatus", "landing bar not met at 1 s — " + bar),
+            # Gatus's own red is a red row like any, and no verdict on the bar: both are named.
+            ("Gatus's own red", [hub, test_estate.pushed(bar, False, gatus_now(), test_estate.HEARTBEAT)],
+             "still red 1 s after it began: %s; %sGatus's own red at " % (bar, of), "still red at 1 s — " + bar),
+            ("a row red beside it", [red, stale], "still red 1 s after it began: hosts_forgebee; " + of
+             + "its newest result is from 2001", "still red at 1 s — hosts_forgebee"),
+        ]
+        for what, rows, why, failed in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                self.staged_everywhere(rig, bars=[bar])
+                self.parked(rig=rig)
+                rig.boot()
+                rig.gatus.answer(rows)
+                p = rig.start(env={"PRESS_GREEN_BOUND_S": "1"})
+                self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                rec = rig.record()
+                self.assertEqual((rec["outcome"], rec["green"]["ok"], rec["green"]["failed"]), ("held", False, None))
+                self.assertTrue(rec["green"]["reason"].startswith(why), rec["green"]["reason"])
+                self.assertGreater(rec["green"]["asks"], 1)
+                self.assertEqual((rig.walk()["green"]["failed"], rig.walk()["reboot-c"]["st"]), (failed, "wait"))
+                self.assert_hold(rig, "green", rec, why[:60], main="closed")
+
+    def test_landing_bars_that_cannot_be_read_at_msa2s_boot_end_the_run_before_anything_stops(self):
+        bar = "services_authentik-sign-in"
+
+        def moved(repo, row):
+            return [{"key": "recipe:app/x/image.nix", "kind": "recipe", "repo": repo, "name": "x",
+                     "outcome": "moved", "from": "1", "to": "2", "detail": {"name": "x", "bar": row}}]
+
+        cases = [
+            ("part 1's record is not kept", None,
+             "its landing bars were not read: run %s is not kept on msa2" % STAGED["run"]),
+            ("it names no pins", {"pins": None},
+             "its landing bars were not read: run %s's record names no pins" % STAGED["run"]),
+            ("a bar in a repo with a box after the press's own", {"subjects": moved("two", bar)},
+             "x 1 → 2 names the landing bar %s, and part 3 reads a landing bar once msa2 is back, before "
+             "a box of two reboots — it would pass on that box's version of before" % bar),
+            ("a bar that is no Gatus row's key", {"subjects": moved("one", "Sign In")},
+             "x 1 → 2 names a landing bar that is no Gatus row's key: 'Sign In'"),
+        ]
+        for what, prepared, why in cases:
+            with self.subTest(what):
+                rig = self.fresh_rig()
+                self.staged_everywhere(rig)
+                if prepared is None:
+                    os.remove(os.path.join(rig.state, "runs", STAGED["run"], "record.json"))
+                else:
+                    rig.prepared(**prepared)
+                rig.gatus.answer(502)
+                p = rig.start(env={"PRESS_ESTATE_FIRST_S": "60"})
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                rec = rig.record()
+                self.assertEqual((rec["outcome"], rec["estate"], rec["bars"], rec["ready"], rec["stop"]["began"],
+                                  rig.gatus.asks), ("not live", None, None, None, None, 0))
+                self.assertEqual(len(rec["why"]), 1)
+                self.assertTrue(rec["why"][0].startswith("the staged update: " + why), rec["why"])
+                self.assertTrue(rec["why"][0].endswith(" — nothing was stopped"), rec["why"])
+                self.assertEqual((self.service_starts(rig), rig.lane_log()), ([], []))
+
+    def test_msa2s_boot_is_read_from_btime_and_the_carry_on_stands_in_where_it_cannot_be(self):
+        live = live_mod()
+        self.assertEqual(live.boot_began("cpu  1 2 3\nbtime 1795964400\nprocesses 9\n"), 1795964400.0)
+        for junk in ("", "cpu 1 2 3\n", "btime soon\n"):
+            with self.subTest(junk=junk):
+                self.assertIsNone(live.boot_began(junk))
+        # Where the boot cannot be read, the moment the run was carried on, which is later: it can
+        # hold a good update, never pass one on the version before.
+        with mock.patch.object(live, "boot_began", return_value=None):
+            self.assertEqual(live.landing_since({"carried": {"at": "2026-11-29T15:00:00Z"}}),
+                             (1795964400.0, "the carry-on"))
+        self.assertEqual(live.landing_since({})[1], "msa2's boot")
+        # The repos whose bars can be read at msa2's boot: the press's own box's, with no box after it.
+        self.assertEqual(live.bar_repos({"boxes": [{"name": "a", "repo": "one"}, {"name": "b", "repo": "one", "own_store": True},
+                                                   {"name": "c", "repo": "two"}]}), {"one"})
+        self.assertEqual(live.bar_repos({"boxes": [{"name": "a", "repo": "one"}, {"name": "b", "repo": "two", "own_store": True},
+                                                   {"name": "c", "repo": "one"}]}), {"two"})
 
     def test_a_carry_on_killed_in_its_green_wait_is_recorded_died_and_its_stop_step_starts_nothing(self):
         rig = self.rig

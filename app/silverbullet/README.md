@@ -657,8 +657,10 @@ A release that breaks any of it reds the press's merge request at `3-gate`, and 
 nothing touched (`update-guide.md` §Vendor recipes). **After a release has landed, the press waits for
 the look's row**: the recipe's `landingBar` is `services_silverbullet-spaces`, pushed every five minutes
 from the boot that brings the move up, so the move is not green until the new release has signed the
-look in, read a space's status, answered GitLab from the seat and synced — and a fresh red fails the
-press at once in the row's own words. What none of the four that run the image sees: a sign-in through Authentik, the mesh,
+look in, read a space's status, answered GitLab from the seat and synced — and a fresh red holds the
+press at once at part 3's `green`, in the row's own words; the red Gatus writes itself while the pod is
+stopped for the press, the row's heartbeat missed, is no verdict and is waited past
+(`hosts/msa2/press/live.py`, THE LANDING BARS). What none of the four that run the image sees: a sign-in through Authentik, the mesh,
 docker, and how the release treats a data folder that already has history (§Trying the image without
 docker, the run on a copy of msa2's folder).
 

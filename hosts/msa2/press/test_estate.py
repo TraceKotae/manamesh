@@ -26,6 +26,25 @@ def row(key, *successes):
             "results": [{"success": s, "status": 200 if s else 0} for s in successes]}
 
 
+def pushed(key, success, at, *errors):
+    """A push row as Gatus answers it at pageSize=1: its newest result, stamped `at` — as Gatus
+    writes a time, to the nanosecond — with `errors` where it failed, which Gatus leaves out
+    where there are none."""
+    result = {"duration": 0, "success": success, "timestamp": at}
+    if errors:
+        result["errors"] = list(errors)
+    return {"key": key, "name": key.split("_", 1)[-1], "group": key.split("_", 1)[0],
+            "results": [result]}
+
+
+# The moment a landing bar's results count from, and a result either side of it.
+SINCE = "2026-11-29T15:00:00Z"
+BEFORE = "2026-11-29T14:59:59.999999999Z"
+AFTER = "2026-11-29T15:04:03.685899081Z"
+# The red Gatus writes itself into a push row that missed its heartbeat (Gatus 5.36.0).
+HEARTBEAT = "heartbeat: no update received within 16m0s"
+
+
 class Gatus:
     """A stand-in Gatus on the loopback: each ask answers the next of `answers` — rows as a list,
     an HTTP status as an int, raw bytes as bytes, or ("sleep", s, then) — the last for good."""
@@ -130,6 +149,103 @@ class Suite(unittest.TestCase):
                 verdict, reds, why = estate.green(gatus.url)
                 self.assertEqual((verdict, reds), (estate.UNREAD, []))
                 self.assertTrue(why.startswith(words), why)
+
+    # -- the landing bars (THE LANDING BARS) -------------------------------------------------
+
+    def test_a_time_as_gatus_writes_it_is_read_to_the_microsecond_and_anything_else_is_none(self):
+        self.assertEqual(estate.stamp(SINCE), 1795964400.0)
+        self.assertAlmostEqual(estate.stamp(AFTER), 1795964643.685899, places=5)
+        self.assertEqual(estate.stamp("2026-11-29T16:00:00+01:00"), 1795964400.0)
+        self.assertEqual(estate.when(estate.stamp(AFTER)), "2026-11-29T15:04:03Z")
+        for junk in (None, "", "2026-11-29 15:00:00", "2026-11-29T15:00:00", "yesterday",
+                     "2026-13-29T15:00:00Z", 1795964400):
+            with self.subTest(junk=junk):
+                self.assertIsNone(estate.stamp(junk))
+
+    def test_a_bar_whose_row_went_through_after_the_moment_is_met(self):
+        since = estate.stamp(SINCE)
+        rows = [row("services_hub", True), pushed("services_authentik-sign-in", True, AFTER)]
+        self.assertEqual(estate.bar(rows, "services_authentik-sign-in", since),
+                         (estate.MET, "green at 2026-11-29T15:04:03Z", "2026-11-29T15:04:03Z"))
+
+    def test_a_bar_whose_newest_result_is_from_before_the_moment_is_not_yet_whatever_its_colour(self):
+        # The version before's result says nothing of the new one (ADR-0065, 2026-09-28).
+        since = estate.stamp(SINCE)
+        for success in (True, False):
+            with self.subTest(success=success):
+                rows = [pushed("services_authentik-sign-in", success, BEFORE, "flow-walk: 1 failure(s)")]
+                self.assertEqual(estate.bar(rows, "services_authentik-sign-in", since),
+                                 (estate.NOT_YET, "its newest result is from 2026-11-29T14:59:59Z, "
+                                  "before msa2's boot", "2026-11-29T14:59:59Z"))
+
+    def test_gatus_own_red_for_a_silent_row_is_no_verdict_and_is_waited_past(self):
+        # D2 of #65: SilverBullet's look is silent while part 3 has its pod stopped, and Gatus
+        # then writes a red of its own, stamped when it looks — after msa2's boot, maybe.
+        since = estate.stamp(SINCE)
+        rows = [pushed("services_silverbullet-spaces", False, AFTER, HEARTBEAT)]
+        answer, words, at = estate.bar(rows, "services_silverbullet-spaces", since)
+        self.assertEqual((answer, at), (estate.NOT_YET, "2026-11-29T15:04:03Z"))
+        self.assertEqual(words, "Gatus's own red at 2026-11-29T15:04:03Z, %s — the row's pusher was "
+                                "silent, no verdict on the new version" % HEARTBEAT)
+        # ...and only it: a red that carries a word of the row's own beside it is the row's.
+        rows = [pushed("services_silverbullet-spaces", False, AFTER, HEARTBEAT, "notes:route-refused")]
+        self.assertEqual(estate.bar(rows, "services_silverbullet-spaces", since)[0], estate.FAILED)
+
+    def test_a_bars_own_red_after_the_moment_fails_in_the_rows_own_words(self):
+        since = estate.stamp(SINCE)
+        rows = [pushed("services_authentik-sign-in", False, AFTER,
+                       "flow-walk: 1 failure(s): FAIL the admin door asked no key")]
+        self.assertEqual(estate.bar(rows, "services_authentik-sign-in", since),
+                         (estate.FAILED, "red at 2026-11-29T15:04:03Z: flow-walk: 1 failure(s): FAIL "
+                          "the admin door asked no key", "2026-11-29T15:04:03Z"))
+        rows = [pushed("services_authentik-sign-in", False, AFTER)]
+        self.assertEqual(estate.bar(rows, "services_authentik-sign-in", since)[:2],
+                         (estate.FAILED, "red at 2026-11-29T15:04:03Z: the row gave no reason"))
+
+    def test_a_bar_that_cannot_be_judged_is_not_yet_and_says_why_never_met(self):
+        since = estate.stamp(SINCE)
+        key = "services_authentik-sign-in"
+        cases = [
+            ("no such row", [row("services_hub", True)], "no result on Gatus"),
+            ("a push row before its first push", [row(key)], "no result on Gatus"),
+            ("a time Gatus never writes", [{"key": key, "results": [{"success": True, "timestamp": "now"}]}],
+             "its newest result's time is none Gatus writes: 'now'"),
+            ("no time at all", [{"key": key, "results": [{"success": True}]}],
+             "its newest result's time is none Gatus writes: None"),
+            ("a result it does not judge", [{"key": key, "results": [{"timestamp": AFTER}]}],
+             "Gatus answered a result it does not judge"),
+            ("no list of rows", {"rows": []}, "no result on Gatus"),
+        ]
+        for what, rows, words in cases:
+            with self.subTest(what):
+                answer, said, _ = estate.bar(rows, key, since)
+                self.assertEqual(answer, estate.NOT_YET)
+                self.assertTrue(said.startswith(words), said)
+
+    def test_landing_judges_the_rows_and_every_bar_from_one_read(self):
+        since = estate.stamp(SINCE)
+        gatus = self.gatus([row("services_hub", True), row("hosts_forgebee", False),
+                            pushed("services_authentik-sign-in", True, AFTER),
+                            pushed("services_silverbullet-spaces", True, BEFORE)])
+        verdict, reds, why, bars = estate.landing(
+            gatus.url, ["nixci"], {"services_authentik-sign-in": since,
+                                   "services_silverbullet-spaces": since})
+        self.assertEqual((verdict, reds, why, gatus.asks), (estate.RED, ["hosts_forgebee"], None, 1))
+        self.assertEqual({key: answer for key, (answer, _, _) in bars.items()},
+                         {"services_authentik-sign-in": estate.MET,
+                          "services_silverbullet-spaces": estate.NOT_YET})
+        # With no bars, `green`'s answer and nothing beside it.
+        self.assertEqual(estate.landing(gatus.url), (estate.RED, ["hosts_forgebee"], None, {}))
+
+    def test_landing_that_read_nothing_is_unread_and_leaves_every_bar_not_yet(self):
+        since = estate.stamp(SINCE)
+        for what, answer in (("an error", 502), ("a row it does not judge", [{"key": "services_x", "results": [{}]}])):
+            with self.subTest(what):
+                gatus = self.gatus(answer)
+                verdict, reds, why, bars = estate.landing(gatus.url, (), {"services_authentik-sign-in": since})
+                self.assertEqual((verdict, reds), (estate.UNREAD, []))
+                self.assertTrue(why)
+                self.assertEqual(bars, {"services_authentik-sign-in": (estate.NOT_YET, "Gatus unread", None)})
 
     def test_a_gatus_that_does_not_answer_in_time_or_at_all_is_unread(self):
         gatus = self.gatus(("sleep", 2, [row("services_hub", True)]))

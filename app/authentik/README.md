@@ -211,7 +211,8 @@ taken. Before a move can merge, the forge gate walks the new version (§Checking
 change) — the gate job runs this recipe's copy of the image, which the press moves with it (`lockstep`).
 Every move is staged for the press's reboot, after the press's Kopia snapshot — the way back.
 The flow walk runs at that reboot, and the press calls no Authentik move green until the walk has passed
-on it (the recipe's `landingBar`); a walk that fails reds the press at once, naming the door.
+on it (the recipe's `landingBar`); a walk that fails holds the press at once, at part 3's `green` and
+before the boxes after msa2 reboot, naming the door (`hosts/msa2/press/live.py`, THE LANDING BARS).
 
 **Never revert a version move** — an older Authentik only warns on a newer database and runs on it. The
 way back is a restore (§Backup and restore). The forge gate enforces it: `ci/authentik-upgrade-ticket.sh` refuses an MR

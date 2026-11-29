@@ -464,3 +464,23 @@ What changes (`hosts/msa2/update-press/update-press.py`, `update-guide.md` §Ven
 Proof: the press's build self-test, 535 → 537 checks (the boot's start parsed; a fresh red ending
 the wait at the first read), each new branch broken on purpose once and the build red by name. The
 first row the rule serves is Authentik's flow walk ([[authentik-walk-after-move]]).
+
+## Amendment (2026-11-29): the rebuilt press reads the landing bar at part 3's `green`, and Gatus's own heartbeat red is no verdict
+
+Decider: Daniel, at [[pi-consolidation]] #65 (*"D1 A"*, *"D2 A"*), on the agent's proposals. The
+rebuilt press (ADR-0102) read no landing bar until this day ([[press-landing-bar-unread]]). What holds
+now (`hosts/msa2/press/live.py` and `estate.py`, THE LANDING BARS; ADR-0102's amendment of this day):
+
+- **Where**: part 3's station `green`, once msa2 is back from its reboot and before the boxes after it
+  reboot, from the same read as every other row; the bars themselves are read from part 1's record of
+  the update before anything stops.
+- **Fresh** still counts from msa2's boot into the landing (`btime`). A boot time that cannot be read
+  falls back to the moment the run was carried on after the boot — later, so it can hold a good landing,
+  never pass one on the version before.
+- **A fresh red of the row's own still fails at once**: the press holds at `green`, in the row's words.
+  **Gatus's own red is no verdict**: for a push row that missed its heartbeat Gatus writes
+  `heartbeat: no update received within <interval>`, stamped when it looks, and SilverBullet's look is
+  silent while part 3 has its pod stopped, so such a red can land just after the boot — it is waited
+  past, and holds by name at the bound if the row's own push never comes.
+- **The bound** is the station's own, 50 minutes (ADR-0102, D3 of [[pi-consolidation]] #56), where it
+  was 25.
