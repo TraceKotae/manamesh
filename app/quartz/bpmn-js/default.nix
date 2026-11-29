@@ -30,8 +30,8 @@ let
     hashAttr = "bpmnJsHash";
     coupledFiles = "package.json package-lock.json";
   };
-  bpmnJsMinorPatch = "31.1";
-  bpmnJsHash = "sha256-NeHoJK2zDtkv3UC2XsaVhnwjgv1SCd6IEpsYILl8Fyw=";
+  bpmnJsMinorPatch = "33.1";
+  bpmnJsHash = "sha256-iyjBl1A1cVE+yHy7kbqAWFBLY9a5nQ++RkI/m0Fru9k=";
   version = "18.${bpmnJsMinorPatch}";
 
   # The release's lib/ and LICENSE, its assets/ (bpmn-js.css) and the runtime packages of its lock.

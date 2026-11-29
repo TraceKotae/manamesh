@@ -304,10 +304,10 @@ authentik-walk:
   # then a first start on an empty database (51 s on msa2), the check and the walk.
   timeout: 30m
   image:
-    name: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5  # lockstep: app/authentik/image.nix
+    name: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7  # lockstep: app/authentik/image.nix
     entrypoint: [""]
   services:
-    - name: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395  # tracked: 18-alpine
+    - name: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71  # tracked: 18-alpine
       alias: db
   variables:
     # The scratch database's own login, in this job's own containers — nothing to keep secret.

@@ -18,8 +18,8 @@ let
     hashAttr = "bpmnlintHash";
     coupledFiles = "package.json package-lock.json";
   };
-  bpmnlintMinorPatch = "0.0";
-  bpmnlintHash = "sha256-DrqVPi5+NINGsklGvFioOXS25zej1j9jBl8bki3gxjQ=";
+  bpmnlintMinorPatch = "2.0";
+  bpmnlintHash = "sha256-Oqr2ElBJ/Dzrt7pCqrPN8J6JEgkbRnkoNwlUK9yev84=";
   version = "12.${bpmnlintMinorPatch}";
 in
 (import ../npm-tool.nix { inherit pkgs nodejs; } {

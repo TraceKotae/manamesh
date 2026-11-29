@@ -39,10 +39,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "binwiederhier/ntfy";
-  imageDigest = "sha256:a1dde1f3210b68ac0c29e53298c96a988d06c320d1201d72f3e8e224d1a546f3";
-  hash = "sha256-+Ezmz6hCF9B4/LYHeQ1tpvxW2qdveYojksOFaVKtCDk=";
+  imageDigest = "sha256:874299b207a9815e7a0cf551b3a094241db7604fa2d274bbd86f569154b6ea51";
+  hash = "sha256-EquxBTNnXOktO22VE1ua2AC2C+Gk7iLeVVwF6LMFtkQ=";
   finalImageName = "ntfy";
-  finalImageTag = "v2.37.1-a1dde1f3210b";
+  finalImageTag = "v2.38.3-874299b207a9";
   os = "linux";
   arch = "amd64";
 }

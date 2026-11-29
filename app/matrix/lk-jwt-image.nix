@@ -40,10 +40,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/element-hq/lk-jwt-service";
-  imageDigest = "sha256:d210fd778ba38b7e42e6fc64e8a24a7d66ccc3b938fb20d73bd713224af2dfea";
-  hash = "sha256-VJenA1FA9Wqet6kYtpNe0zznAzx0l1R2gjO866P+6So=";
+  imageDigest = "sha256:b821befeb148929825f1a9059253d9faa0764991f45c07a91db5ad21a81c2dde";
+  hash = "sha256-7TL1snKf35Dtw+CXYaZ0H0SBCP8FOPizbBJqoRh7NsM=";
   finalImageName = "lk-jwt-service";
-  finalImageTag = "v0.9.0-d210fd778ba3";
+  finalImageTag = "v0.10.0-b821befeb148";
   os = "linux";
   arch = "amd64";
 }
