@@ -162,8 +162,10 @@ Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
 reads the forge's pin in forgebee's repo and writes the forge's recipe there, x86_64 as msa2's,
 since 2026-11-29 ([[press-reads-forge-pin]]); from 2026-11-13 until then that read raised a named
 hold, holding the **whole** GitLab hop so msa2's half never moved without the forge's. forgebee's
-own guard still refuses every move of the forge's GitLab until its door is built
-([[forge-gitlab-door]]). **Since 2026-11-21 a hand holds GitLab as well** — `holds.gitlab` in
+own guard is the forge's door since 2026-11-29, as msa2's preflight is msa2's: a press's stage
+moves the forge's GitLab only once the running forge has finished its batched background
+migrations, and every other move is refused by name ([[forge-gitlab-door]]; its first real stage
+is the first run's GitLab step). **Since 2026-11-21 a hand holds GitLab as well** — `holds.gitlab` in
 the press's roster, both instances and both runners (Daniel; [[press-holds-by-hand]]): the
 rebuilt press's first run takes GitLab's hop as a step of its own, last (ADR-0102, decision 10),
 and that step is the merge that takes the line out. Until then nothing moves GitLab, whatever

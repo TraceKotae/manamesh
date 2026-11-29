@@ -155,7 +155,13 @@ in: manamesh, or estate-lib (below).
   take no turn: it waits for them, never they for it.
 - **A box repo lands by hand**, since the tool refuses one: the branch on main's tip, the
   merge pinned to the merge request's head (`sha=`) with the commit's message as
-  `squash_commit_message`, and main's tip read back as that commit.
+  `squash_commit_message`, and main's tip read back as that commit — or, for a branch of one
+  commit, unsquashed (`squash=false`), so that main's tip is the branch's commit itself and a
+  system built from it beforehand, for `switch-to-configuration dry-activate` on the box, is
+  the very one the box builds (forgebee, 2026-11-25 and 2026-11-29). It merges once
+  `estate-sync.sh` says the estate is in sync. A free turn is not that: a run frees its turn
+  when main's gate has finished, before the boxes have applied, so wait for them with
+  `tools/merge-watch.sh watch <main's tip> --all`, then ask `estate-sync.sh`.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
   ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), two runs started together

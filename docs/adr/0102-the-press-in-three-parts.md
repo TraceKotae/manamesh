@@ -3443,3 +3443,56 @@ old press handed it, or deferring the read.
   no tree of forgebee and a broken forge recipe each held GitLab by name; and a run of part 1 by hand with the
   roster's hold on (`20261129T024448Z`) held GitLab and nixci's runner by hand and decided every other
   pin subject as Daniel's run of 2026-11-28 had, but factorio, which upstream had moved in between.
+
+## Amendment (2026-11-29): the forge's GitLab door — a press's stage moves the forge's GitLab once the running forge has finished its migrations ([[pi-consolidation]] #63)
+
+Decision 6 gives each GitLab the same door: its migrations finished before its box may stage, and its
+snapshot taken right before the reboot that migrates. #58 built the forge's snapshot, in forgebee's own
+reboot unit; until this session forgebee's guard refused every move of the forge's GitLab, so the
+press's GitLab hop could never reach the forge ([[forge-gitlab-door]]). Daniel's calls (the goal's
+Briefing, in his words): *"D0 63 alone"*; *"D1 A"*; *"D2 the real stage & move as proof."* and, asked
+where, *"At #13's GitLab hop (Recommended)"*; *"D3 ok"*.
+
+- **The door is forgebee's guard, the self-update's hook every apply passes** (D1, A). A move of the
+  forge's recipe outside a press stays refused. In a press's stage the guard asks the running forge
+  GitLab's own question before an upgrade — batched background migrations neither finished (3) nor
+  finalized (6) (docs.gitlab.com/update/background_migrations), the query msa2's preflight asks — through
+  `docker exec forge gitlab-psql`, and lets the stage through on none. Unfinished ones, a failed one named
+  apart (it never finishes by itself, and GitLab takes no upgrade until a hand has dealt with it), or a
+  forge it cannot ask refuse the stage by name in forgebee's journal: the tick fails with nothing applied,
+  the receipt counts the try, the next tick asks again, and part 2 holds at forgebee's stage at its second
+  failed try, as for any stage that fails. Put beside it: a wait — a "not yet" that estate-lib's
+  self-update would take, bounded by part 2's five hours, a change nixci, wallbee and probepi share — for
+  a case the cadence all but rules out, one GitLab hop per press and presses days apart.
+- **The door buys no backup at the stage**: decision 6's snapshot of the forge is its reboot unit's, taken
+  right before the reboot that migrates (#58). The forge is asked for a move in a stage alone; every other
+  landing is decided from the repo, as before.
+- **Its proof is the real stage and move, at the first run's GitLab step** (D2). The press moves GitLab
+  with everything that moved during the wait or not at all — the roster holds the whole update or GitLab —
+  so the door's first real stage is #13's last step, and [[forge-gitlab-door]] stays open until it has let
+  that stage through on the forge's own answer. Here: every verdict in forgebee's gate and a read-only
+  drill of the installed door against the running forge. Put beside it: the real read and two refusals
+  fired live by hand through a test seam (the agent's recommendation); and the real move now, with
+  everything that moved during the wait, ahead of [[press-landing-bar-unread]] (#65).
+- **A hold at forgebee's refusal says the box's failed stage and how its tick ended** (D3): the guard's
+  reason stays in forgebee's journal, and no task asks the press to say it.
+
+Said to him beside the calls and not asked, so the agent's:
+
+- GitLab 19.5's `gitlab-rake gitlab:background_migrations:wait` was weighed and not taken: it blocks until
+  the migrations finish, with no timeout of its own, and a tick has to end.
+- The guard takes docker from the daemon's own package; forgebee's self-update runs as root with no
+  sandbox, so the guard's `--drill` by hand reads the forge as the tick does. A test seam, unset on the
+  box (msa2's door's `GUP_TEST_*` precedent), stands in for the forge's answer in the gate and says so on
+  stderr.
+
+Proven on 2026-11-29 as far as this session goes (D2), after forgebee !38 (`690125d`, merged by hand at
+08:40:11Z, fast-forward and unsquashed, and switched to by the box at 08:40:20Z): `checks.gitlab-pin-guard`
+runs the box's own hook through every verdict — 18 cases of its self-test, then a fixture repo with the
+forge out of reach, its three answers through the seam, a move outside a press, a stage that leaves the
+pin asking no forge and the drill both ways — and six regressions seeded one at a time each turned it red,
+in forgebee's pipeline 2976 as on NixMain. `switch-to-configuration dry-activate` of the very system the box
+then built reloaded `dbus-broker.service` and nothing else, and the forge ran on from its morning start. On
+the box the tick's hook and the guard on PATH are one store path, and `--drill` against the running forge,
+19.5.3 with 35 batched background migrations finished and 1 finalized, answered that the press's stage may
+move GitLab. The door's first real stage is the first run's GitLab step ([[forge-gitlab-door]], part 2).

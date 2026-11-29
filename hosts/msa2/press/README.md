@@ -1791,10 +1791,15 @@ The program itself:
   `msa2-press-runner-read`, `read_api`, the file the wrapper's `PRESS_RUNNER_TOKEN_FILE`
   names, expiring 2027-11-29. A token that cannot be had, or that the forge refuses, holds
   GitLab by name and says which. From 2026-11-13 until then the rules held GitLab by
-  themselves, the forge's pin read nowhere. forgebee's own guard still refuses every move
-  of the forge's GitLab until its door is built ([[forge-gitlab-door]]), so a staged move
-  would hold the press at forgebee's stage, by name. A hand's hold of GitLab is a line of
-  the roster and stays until a merge takes it out («What a hand holds back», below).
+  themselves, the forge's pin read nowhere. forgebee's own guard is the forge's door
+  since 2026-11-29 ([[forge-gitlab-door]]; ADR-0102, decision 6): at forgebee's stage it
+  asks the running forge for its unfinished batched background migrations, as msa2's
+  preflight asks msa2's GitLab, and lets the move through on none. Some, or a forge it
+  cannot ask, refuse the stage by name in forgebee's journal — the tick fails, the next
+  asks again — and part 2 holds at forgebee's stage at its second failed try, the hold
+  naming the box's receipt; a move outside a press is refused as before. A hand's hold of
+  GitLab is a line of the roster and stays until a merge takes it out («What a hand holds
+  back», below).
   **A hand holds GitLab since 2026-11-21** (Daniel: landed and left standing): the record
   says of `gitlab` and `runner` `held by hand — GitLab's hop is a step of its own in the
   rebuilt press's first run (ADR-0102, decision 10)`, the picker is not asked, and the
