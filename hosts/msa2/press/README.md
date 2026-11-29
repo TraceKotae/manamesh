@@ -1916,7 +1916,7 @@ Part 1 moves whatever it finds. Two things a hand can hold back, each by **one l
 
     holds = {
       update = null;   # or "why nothing moves"
-      gitlab = null;   # or "why GitLab stays where it is" — it holds one since 2026-11-21
+      gitlab = null;   # or "why GitLab stays where it is" — it held one from 2026-11-21 to the first run's last step, 2026-11-29
     };
 
 A merge of the line is the whole change, as the schedule's is. msa2 renders the roster
@@ -5056,3 +5056,39 @@ branch in the gate, both real rows read after the landing, the real wait at the 
 What no read by hand shows — a run waiting at `green` after a real move, and Gatus's own red for
 SilverBullet's silence while part 3 has its pod stopped — is the first run's step 3 (#13), which
 moves both recipes that name a bar.
+
+## Proven on msa2 (2026-11-29): the first run's step 3 — everything that moved during the wait
+
+[[press-after-the-pis]], [[pi-consolidation]] #13 (ADR-0102's amendment of that day): decision 10's
+third step, the first update with moves the rebuilt press took live, GitLab held, and by Daniel's
+calls Kestra's sandbox and SilverBullet too. Every number below was read in the runs' records, on the
+boxes and on Gatus.
+
+- **The update**, part 1 by hand after !1984 (`3e97121c`, `through` at `stage`, both holds):
+  `20261129T144036Z`, prepared in 12 min 35 s — nixpkgs 26.05 `c56a87d` → `2ced669`, estate-lib,
+  sops-nix, disko and nixpkgs-unstable, and 19 pins: Authentik 2026.8.7 with its bar, Synapse 1.166,
+  ntfy 2.38.3, Nextcloud 35.0.3, Postgres 18.7, Redis 8.12, the NetBird sidecar 0.83.2 in both repos
+  among them; GitLab and nixci's runner held. msa2's kernel 7.3.1 → 7.3.6, the others' 6.18.65.
+- **Part 2's first run went red at its gate**, `20261129T145620Z`, his tap at 14:56:20Z: four gates
+  green within minutes, manamesh's `flake-check` (pipeline 5819) building the whole move for 96 minutes,
+  then one of part 3's 95 tests red on a loaded nixci — the identical `press-prepare` derivation had
+  built on msa2 in the run's `take` ([[press-test-ntfy-window-race]]). The run ended `not staged`,
+  nothing merged, `main` open.
+- **Part 2 again**, `20261129T163529Z`, his tap at 16:35:29Z: `staged` at 17:33:23Z, 57 min 54 s — the
+  gates on what nixci had kept, the five merges, `main` closed, six boxes staged by 17:18; probepi's
+  first try had failed at 17:11:03Z, its downloads from msa2's cache timing out at 17:08 while nas,
+  kopia and nixci took theirs, and its second went through.
+- **Part 3**, `20261129T174532Z`, his tap at 17:45:32Z: `live` at 18:13:03Z, 27 min 31 s — the stop in
+  40 s, 16 snapshots in 289 s, nas back in 61 s, kopia 76 s, msa2 75 s (`btime` 17:53:51Z); `green` in
+  542 s and 19 asks; nixci 47 s, probepi 95 s, wallbee 55 s, forgebee 168 s; the update marked live at
+  18:10:18Z `by part 3, run 20261129T174532Z`, and the five `main`s opened to the roster's rules.
+- **The landing bar, waited on for real**: part 3 read `services_authentik-sign-in` from part 1's record
+  before anything stopped, and `green` met it at 17:56:38Z on a green result stamped 17:56:33Z, 2 min
+  42 s after msa2's boot. SilverBullet held, its own case — Gatus's heartbeat red waited past — stays
+  proven in the gate alone.
+- **After it**: every box booted what part 2 staged (`manamesh-press boxes`); every moved service's row
+  green on a result after its box's reboot. Three rows went red on the forge's own reboot and came
+  back: `hosts_nixci` (18:10:28Z `forge-unreachable`, green at 18:17:41Z), `deploy_forge-gate-manamesh`
+  (18:12:27Z, green at 18:17:27Z), and `hosts_wallbee` from 18:15:57Z — wallbee's tick at its boot gave
+  up on the forge at 18:11:21Z, `no press has said it is away`, as in #17, and went through when
+  started again by hand at 18:22:14Z.

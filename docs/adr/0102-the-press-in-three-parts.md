@@ -3598,3 +3598,27 @@ installed code — each met from just before its newest result and not yet from 
 both met counted from msa2's boot — and Authentik's drill red of 2026-09-28, as Gatus serves it, judged
 failed in its own words. The real wait is the first run's step 3 (#13). The proof is the press's
 README, «Proven on msa2 (2026-11-29): the landing bars».
+
+## Amendment (2026-11-29): decision 10's third step is taken — everything that moved during the wait, live — and GitLab's hold comes out for the last ([[pi-consolidation]] #13)
+
+The first run went live from the wall on Daniel's calls (the goal's Briefing, in his words): #13 whole
+that day, with a cut after this step; the empty landing not taken again, #17's from the wall and #28's
+by hand standing for decision 10's second step; and `through` at `stage` from then on — the press is
+built, and the wall runs it whole. Two subjects were held by name beside GitLab, each a decision of
+its own: Kestra's sandbox until Kestra retires, its 6.2.0 image handing every script task the sandbox's
+own `/proc` (ADR-0065's amendment of the day), and SilverBullet, whose 3.0 two of the gate's checks
+cannot read (ADR-0075's amendment of the day). No decision of this ADR changes.
+
+- **What the step showed** (the press's README, «Proven on msa2 (2026-11-29): the first run's step
+  3»): 24 moves through parts 2 and 3 on his three taps; part 3 waiting at `green` for a recipe's
+  landing bar, Authentik's, met on a result after msa2's boot; every box booted what part 2 staged, and
+  every moved service's row went through after its box's reboot.
+- **What it cost that no earlier run had**: a gate that builds every check itself spent 96 minutes on
+  a nixpkgs move, and a loaded nixci reds a test that races a 0.4 s window
+  ([[press-test-ntfy-window-race]]) — part 2 ended clean and was taken again on what nixci had kept;
+  probepi's first try at the stage timed out on msa2's cache while three boxes pulled at once, and its
+  second went through inside part 2's one failed try.
+- **GitLab's hold comes out**: the roster's `gitlab` is `null` again, so the next run of part 1 prepares
+  GitLab's hop — both instances, msa2's runner image and nixci's runner — as the rules pick it, and
+  decision 10's last step takes it through parts 2 and 3, forgebee's door asked at its stage
+  ([[forge-gitlab-door]]).
