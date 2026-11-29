@@ -271,9 +271,28 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
 - **What a far relay costs.** Two peers in the house cross the relay twice a round trip: from msa2,
   about 22 ms through Frankfurt, 82 through Madrid and 214 through Chicago (2026-11-29).
 - **Reading it.** `netbird status -d` — in a sidecar `docker exec <sidecar> netbird status -d`, in a
-  lane-1 container `nixos-container run <container> -- netbird-<container> status -d`, on a host
+  lane-1 container `nixos-container run <container> -- netbird-<client> status -d` (the client is
+  named for the service, so claudeusage's is `netbird-claude-usage`), on a host
   `netbird-mesh status -d`. The first `rels://` line under
   `Relays:` is the client's own relay and each peer's `Relay server address` the one its path uses;
   the server's name says its city (`streamline-de-fra1-3` is Frankfurt). The client's log has one
   `chosen home Relay server` line for each pick, which names the server in 0.80.0 and later
   (0.76.1 and 0.71.4 log only the URL).
+
+## What answers on a client's port ([[container-p2p-same-box]])
+
+Read and measured on msa2 on 2026-11-29 (client 0.82.0, kernel 7.3.1), in all 29 workload
+namespaces and on the host:
+
+- **Kernel WireGuard holds udp/51820**, and NetBird a raw socket to which a kernel filter passes
+  STUN packets for that port alone (`sharedsock/stun_filter_linux.go`). A stranger gets nothing:
+  junk, a STUN request without credentials or with wrong ones, and a handshake from an unknown key
+  went unanswered, while a public STUN server and a peer that knew the key answered the same probes.
+- **A client's policy holds inside every tunnel, direct or relayed.** Its rules key on `wt0` and on
+  the address inside the tunnel, never on the path: a port the grant lacks was dropped on a direct
+  tunnel between two containers, on a direct one to msa2 and on a relayed one. A pod filters nothing
+  on its docker side; msa2's fence is the boundary there (ADR-0068).
+- **A container can forge only addresses of its own docker network.** msa2's strict reverse-path
+  check (ADR-0068 #13) drops any other source, routed or bridged. That is what keeps NetBird's trust
+  in a STUN server's mapped-address answer, which it takes on the source address alone
+  (`client/iface/udpmux/universal.go:186-196`), from being abused from a container.
