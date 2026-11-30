@@ -250,8 +250,16 @@ in
             };
             locations."~ ^/api/servers/(?<gc_name>[a-z0-9-]+)/(?<gc_verb>start|stop)$" = {
               proxyPass = "http://${gamesControl}/v1/servers/$gc_name/$gc_verb";
+              # Only the page's own origin may start or stop a server — the hub's rule for its write
+              # routes ([[hub-write-origin-guard]]), here since 2026-11-30, when
+              # [[nginx-path-rules-estate]]'s read found it missing. nginx adds the bearer, so where the
+              # request came from is the one thing left to check; a browser sends `Origin` on every POST,
+              # same-origin included, and the page — framed on the wall too, where its origin is still
+              # this one — is the route's only client (site/app.js). Exact, never a regex: gixy refuses
+              # one that matches the empty origin. checks.games-invariants reds a POST-only route without it.
               extraConfig = ''
                 if ($request_method != POST) { return 405; }
+                if ($http_origin != "https://games.manamesh.org") { return 403; }
                 include ${config.sops.templates."games-token.part".path};
                 proxy_connect_timeout 5s;
                 proxy_read_timeout    15s;

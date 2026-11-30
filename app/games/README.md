@@ -19,7 +19,10 @@ One container, one netns, three units — `container.nix` is the whole definitio
   `/pack/` (`../minecraft/pack`, **straight from the store** — see *Versions* below for what
   that does NOT mean). Its `/api/*` is an explicit two-route allow-list proxied to the
   games-control daemon (msa2 wt0 `:8720`) — the status list and the start/stop verbs, nothing
-  else (`/v1/reap` is unreachable from browsers) — with the bearer stapled on server-side.
+  else (`/v1/reap` is unreachable from browsers) — with the bearer stapled on server-side, so
+  start/stop answers only a POST whose `Origin` is the page's own, `https://games.manamesh.org`
+  (the hub's rule for its write routes, here since 2026-11-30): a page on another site, open on
+  a device in `acc_games`, cannot start or stop a server through it.
   `:80` redirects — but note `acc_games` grants `:443` only (`netbird/policies.tf`), so plaintext
   never reaches this door over the mesh; the redirect is parity with the pod, not reach. The door
   is open on `wt0` only.
@@ -34,7 +37,8 @@ daemon's `/healthz` up. The container's tree (and the identity in it) survives a
 
 `checks.games-invariants` (flake.nix) pins what must not drift: the pod and its setup key
 retired while the daemon's host-side token stays; the same peer on `wt0`; both `/api` routes
-aimed at the daemon by IP **with their named captures intact**; the bearer reaching nginx as an
+aimed at the daemon by IP **with their named captures intact**; every POST-only route taking the
+page's own origin alone; the bearer reaching nginx as an
 `include` of an in-container sops path owned by nginx's user and never as a string in the
 vhost; the strict CSP with `frame-ancestors` and `font-src`; the site and the pack served from
 the store with no bind; the map's #446 rules; the wildcard read-only; the door on `wt0` only;

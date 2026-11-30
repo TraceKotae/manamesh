@@ -2992,6 +2992,13 @@
             apiList = games.locations."= /api/servers";
             apiVerbName = "~ ^/api/servers/(?<gc_name>[a-z0-9-]+)/(?<gc_verb>start|stop)$";
             apiVerb = games.locations.${apiVerbName};
+            # Every POST-only location is a write route, and every write route takes only the page's own
+            # origin, as the hub's do ([[hub-write-origin-guard]]; here since 2026-11-30, found in
+            # [[nginx-path-rules-estate]]'s read) — found by what it IS, so a route added later cannot skip
+            # the guard by not being named here.
+            originGuard = "if ($http_origin != \"https://games.manamesh.org\") { return 403; }";
+            writeLocs = lib.filterAttrs (_: l: lib.hasInfix "if ($request_method != POST)" (l.extraConfig or "")) games.locations;
+            unguarded = builtins.attrNames (lib.filterAttrs (_: l: !(lib.hasInfix originGuard (l.extraConfig or ""))) writeLocs);
             tpl = ctr.sops.templates."games-token.part";
             wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
             binds = host.containers.games.bindMounts;
@@ -3013,6 +3020,10 @@
                   "the peer name or the mesh interface moved — srv_acc_gamesctl and the games./map. A-records key on the old ones"
                 ++ lib.optional (apiList.proxyPass != "http://100.94.12.253:8720/v1/servers")
                   "the status-list route no longer aims at games-control on msa2's wt0 :8720"
+                ++ lib.optional (writeLocs == { })
+                  "no POST-only location was found — the start/stop route changed shape, and the origin rule below would read nothing"
+                ++ lib.optional (unguarded != [ ])
+                  "a write route takes any origin (${lib.concatStringsSep ", " unguarded}) — nginx adds the bearer, so a page on another site could start or stop a server through it"
                 ++ lib.optional (apiVerb.proxyPass != "http://100.94.12.253:8720/v1/servers/$gc_name/$gc_verb")
                   "the start/stop route lost its named captures or its upstream — nginx's own variables must reach the daemon unsubstituted"
                 ++ lib.optional (!(lib.hasInfix "$request_method" apiVerb.extraConfig && lib.hasInfix "$uri" games.locations."/".extraConfig && lib.hasInfix "$host$request_uri" redirect.locations."/".extraConfig))
