@@ -66,3 +66,24 @@ every use: Qwen's Research License says *"for research or evaluation purposes on
   dont generate."*
 - **No rule for the class, each model argued afresh.** Not chosen: that is what
   [[imagegen-territory-licences]] was opened to stop.
+
+## Amendment 2026-11-30 — Qwen as it is, and Tencent's licence signed
+
+The same day, the answers this ADR waited on came back, in Daniel's words:
+
+- **Qwen's research licence fits his use as it is**: *"Qwen is fine to use as is - "educational and
+  evaluation" is to be seen as personal allowance here."* The licence's own words are *""Non-Commercial"
+  shall mean for research or evaluation purposes only"* (§1i of Qwen-Image-2.1's, read that day). It is
+  Noct Q's licence too, so [[imagegen-engine-move]]'s session-3 question has his answer.
+- **Tencent's licence is signed**, through his own contact, and covers every Hunyuan model, the
+  finetunes others built on them (Capybara) and LoRAs: *"Yes — all, finetunes too"*. What it allows, in
+  his words: *"Essentially i can use the models as long as i dont post the outputs on the internet,
+  commercially or noncomercially does not matter. some other stipulations of course as well but thats
+  the gist of it."* — and *""Post on the internet" includes sharing. "My eyes only" would be another way
+  of putting it."*
+- **So a Hunyuan model's output is for Daniel's eyes only**: never posted and never shared. In the
+  agent's reading of *"my eyes only"*, that includes an AI tool, since showing one a picture sends it to
+  the tool's maker: a session working with these models goes by numbers — hashes, seconds, memory — and
+  opens no picture, frame or mesh they made. Each Hunyuan model's fetch list and card carry the rule.
+- **Queued for the box at his word**: HunyuanVideo 1.5, Capybara v0.1 and Hunyuan3D 2.1, each a session
+  of [[imagegen-on-the-card]].
