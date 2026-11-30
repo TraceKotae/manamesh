@@ -130,7 +130,11 @@ in
       systemd.services.claude-usage = {
         description = "claude-usage — the Claude subscription-usage meter (mesh service)";
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" ];
+        # nss-lookup.target, as systemd.special(7) has a service that needs name lookups at its
+        # start: the container's lookups go to its own unbound, which answers only once it has
+        # started, and resolved has no public server to try meanwhile (ADR-0105). Without it,
+        # the first refresh at a container start found no resolver (2026-11-30, 20:58:16Z).
+        after = [ "network-online.target" "nss-lookup.target" ];
         wants = [ "network-online.target" ];
         path = [ claudeCode ];
         environment = {

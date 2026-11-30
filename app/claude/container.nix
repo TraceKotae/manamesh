@@ -71,7 +71,7 @@ in
     timeoutStartSec = "3min";
 
     config = { config, lib, ... }: {
-      imports = [ sops-nix.nixosModules.sops ];
+      imports = [ sops-nix.nixosModules.sops ../../modules/own-resolver.nix ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.
@@ -90,6 +90,10 @@ in
       # wants.
       networking.useHostResolvConf = lib.mkForce false;
       services.resolved.enable = true;
+      # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
+      # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+      # the relay its client draws is drawn from the house's address.
+      manamesh.ownResolver.enable = true;
 
       # Kernel WG fwmark routing — netns-scoped, mirrors the sidecar's compose sysctl.
       boot.kernel.sysctl."net.ipv4.conf.all.src_valid_mark" = 1;
@@ -142,7 +146,11 @@ in
       systemd.services.claude-api = {
         description = "claude-api — Claude-as-a-service: the FIFO queue around the claude CLI (mesh service)";
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" ];
+        # nss-lookup.target, as systemd.special(7) has a service that needs name lookups at its
+        # start: the container's lookups go to its own unbound, which answers only once it has
+        # started, and resolved has no public server to try meanwhile (ADR-0105). Without it,
+        # the first refresh at a container start found no resolver (2026-11-30, 20:58:16Z).
+        after = [ "network-online.target" "nss-lookup.target" ];
         wants = [ "network-online.target" ];
         path = [ claudeCode ];
         environment = {

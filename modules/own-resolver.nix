@@ -29,7 +29,11 @@
 # BOOT ORDER. unbound starts before every NetBird client of the box — the host's agent, or a
 # container's client — so the client's first lookups find it and the delegate is not moved onto
 # the public pair at every boot. Declared on unbound's side, so the client's own unit is
-# untouched and no landing restarts it for this.
+# untouched and no landing restarts it for this. Any other unit that looks a name up as it
+# starts orders itself after nss-lookup.target, which unbound starts before (systemd.special(7)):
+# with no public server behind it, resolved fails such a lookup at once while unbound is still
+# starting — its trust anchor's update alone took 5 s in a container whose cable is not yet in
+# (2026-11-30), and claude-usage's meter, after network-online.target alone, found no resolver.
 #
 # THE DEPLOY HEALTH CHECK asks the stub for a name unbound answers from its own configuration,
 # with resolved's cache bypassed: it proves resolved reaches unbound and unbound answers, and it
@@ -134,7 +138,20 @@ in
           sends ~netbird.io to at least one server outside the box.
         '';
       }
-    ];
+    ]
+    # Every lane-1 container on the box that runs a NetBird client runs a resolver of its own
+    # too, so no new lane-1 service draws its relays through the public servers systemd's list
+    # walks to — the rule kept where a build cannot skip it ([[own-resolver-lane1]]).
+    ++ lib.mapAttrsToList (name: c: {
+      assertion = c.config.services.netbird.clients == { } || (c.config.manamesh.ownResolver.enable or false);
+      message = ''
+        modules/own-resolver.nix: the lane-1 container ${name} runs a NetBird client but no
+        resolver of its own, so its client would draw its relay through public servers that
+        hide the house (ADR-0105's amendment of 2026-11-30) — import
+        ../../modules/own-resolver.nix into its configuration and set
+        manamesh.ownResolver.enable (new-service-onboarding.md, lane 1).
+      '';
+    }) config.containers;
   }
     # Only a box that deploys itself has a deploy health check: a container has none, and its
     # host asks it from outside (containerHealthChecks, above).

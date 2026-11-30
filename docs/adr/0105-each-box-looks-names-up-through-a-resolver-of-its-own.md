@@ -98,7 +98,17 @@ container's too — only traffic that arrives on its mesh interface goes into th
   (`<box>-<container>-resolver-silent`) and its client's relay, by the container's name.
 - **Landed in two steps**, by the agent's plan Daniel took (*"go"*): claudeusage alone first, the
   other eight after it.
+- **No lane-1 container goes without one.** msa2's build refuses a container that runs a NetBird
+  client and no resolver of its own (an assertion in `modules/own-resolver.nix`), so a new lane-1
+  service cannot draw its relays through a public list by omission.
 - A landing that changes a container's system restarts the whole container (nixpkgs' `container@`
   units restart on it), so its client draws its relay again through the resolver the landing brings
   — and, as any restart of a mesh peer, needs NetBird's management to answer at that moment
   ([[landing-restarts-peer-in-netbird-outage]]).
+- **A unit that looks a name up as it starts orders itself after `nss-lookup.target`**, as
+  systemd.special(7) has it; unbound starts before that target. With no public server behind
+  resolved, a lookup made while unbound is still starting fails at once, where a public server
+  used to answer after a retry: at the first landing claude-usage's meter, ordered after
+  `network-online.target` alone, asked five seconds before its container's unbound had started
+  and read the failure as an expired login. The meter and the `claude` door, the two lane-1 units
+  that call out at their start, carry the order; the lane-1 template says it.

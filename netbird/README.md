@@ -268,9 +268,9 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   nixci asks the pair its repo sets in Docker's settings, `1.1.1.1` and `9.9.9.9`, from inside the
   container, where Docker asks an override from. A lane-1 container asks a resolved of its own,
   which asks an unbound of the container's own — the same module, run inside it, its lookups
-  leaving through msa2's NAT from the house's address (ADR-0105's amendment of 2026-11-30):
-  claudeusage first, its eight siblings on systemd's public list until the session's second
-  landing. The rest get resolvers of their own in turn: [[boxes-stay-on-mesh]] #11–#13.
+  leaving through msa2's NAT from the house's address (ADR-0105's amendment of 2026-11-30); msa2
+  refuses a container with a NetBird client and none. The rest get resolvers of their own in
+  turn: [[boxes-stay-on-mesh]] #11–#13.
 - **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
   which draw again without restarting its container; or until its connection to the relay drops,
   when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).

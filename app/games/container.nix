@@ -155,7 +155,7 @@ in
       timeoutStartSec = "3min";
 
       config = { config, lib, ... }: {
-        imports = [ sops-nix.nixosModules.sops ];
+        imports = [ sops-nix.nixosModules.sops ../../modules/own-resolver.nix ];
 
         # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per
         # naive container). Captured from the OUTER module scope on purpose.
@@ -174,6 +174,10 @@ in
         # integration wants.
         networking.useHostResolvConf = lib.mkForce false;
         services.resolved.enable = true;
+        # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
+        # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+        # the relay its client draws is drawn from the house's address.
+        manamesh.ownResolver.enable = true;
 
         # Kernel WG fwmark routing — netns-scoped, mirrors the sidecar's compose sysctl.
         boot.kernel.sysctl."net.ipv4.conf.all.src_valid_mark" = 1;

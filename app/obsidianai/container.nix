@@ -148,7 +148,7 @@ in
     timeoutStartSec = "3min";
 
     config = { config, lib, ... }: {
-      imports = [ sops-nix.nixosModules.sops ];
+      imports = [ sops-nix.nixosModules.sops ../../modules/own-resolver.nix ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.
@@ -167,6 +167,10 @@ in
       # wants.
       networking.useHostResolvConf = lib.mkForce false;
       services.resolved.enable = true;
+      # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
+      # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+      # the relay its client draws is drawn from the house's address.
+      manamesh.ownResolver.enable = true;
 
       # The three public names the pod pinned via extra_hosts (no mesh DNS for them — ADR-0025):
       # matrix + gitlab (the bot's two server-side reaches, ADR-0030) and ntfy (the recording
