@@ -221,11 +221,11 @@
 
   manamesh.updateControl.enable = true;
 
-  # The press (ADR-0102): part 1's run — on its schedule, the one line in press/roster.nix, or
-  # by hand, `systemctl start manamesh-press-prepare` — which builds every box's system from its
-  # repo's main and keeps the run; parts 2 and 3, started from the wall's menu or by hand; and
-  # the reporter of its Gatus row. The old press's module went with its file on 2026-11-28
-  # ([[press-rules-own-file]]).
+  # The press (ADR-0102): part 1's run — by hand, `systemctl start manamesh-press-prepare` or the
+  # wall's menu, and on the schedule the one line in press/roster.nix names, none since 2026-11-30
+  # — which builds every box's system from its repo's main and keeps the run; parts 2 and 3,
+  # started from the wall's menu or by hand; and the reporter of its Gatus row. The old press's
+  # module went with its file on 2026-11-28 ([[press-rules-own-file]]).
   manamesh.press.enable = true;
 
   # The wall's end-imagegen button ([[imagegen-wall-release]], ADR-0067's 2026-09-27 amendment):

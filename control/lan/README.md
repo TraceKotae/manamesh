@@ -459,7 +459,8 @@ in UTC than summer time puts their hours — the router's at ~04:05 UTC on 2026-
 point's at 04:45 UTC on 2026-10-20 — so the controller seems to keep UTC+1 all year (inferred from
 those two, if their hours were the same then). The checks then run at 04:00–04:45 UTC and the
 restart at 06:15 UTC: after the backups (03:05–03:55 UTC), inside Gatus's maintenance window
-(03:00–07:00 UTC, no pages) and before the press (06:45 UTC). Were the controller to follow summer
+(03:00–07:00 UTC, no pages) and before 06:45 UTC, when the press's part 1 ran by itself until
+2026-11-30. Were the controller to follow summer
 time, the checks would fall among the backups from late March. A firmware move that opens a door
 is paged by the doors watch, and one that renumbers the router's SNMP table is said by
 `omada-stats` (What reads it); a schedule that disappears says nothing — a controller upgrade
