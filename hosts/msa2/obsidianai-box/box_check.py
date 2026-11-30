@@ -102,21 +102,28 @@ def selftest_mounts(run, paths):
 
 def ask(socket_path, request, body=b"", wait=ANSWER_WAIT_S):
     """One request on the box's socket, and what it hands in after its line: (every line of the
-    answer, why there is none)."""
+    answer, why there is none). The launcher refuses a request before it has read the body, and the
+    body it leaves unread when it goes breaks the send or the read after its line: so a send that fails
+    is still answered, and an answer is whole once the launcher's end line has come, however the
+    connection ended after it ([[obsidianai-box-refusal-unread]]) — as the worker's client reads it."""
+    data, error = b"", None
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(wait)
-        s.connect(socket_path)
-        s.sendall((json.dumps(request) + "\n").encode() + body)
-        data = b""
-        while True:
-            chunk = s.recv(65536)
-            if not chunk:
-                break
-            data += chunk
-        s.close()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(wait)
+            s.connect(socket_path)
+            try:
+                s.sendall((json.dumps(request) + "\n").encode() + body)
+            except OSError as exc:
+                error = exc         # let go while the request was on its way: what was said is read
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
     except OSError as exc:
-        return [], "%s: %s" % (type(exc).__name__, exc)
+        error = error or exc
+    if error is not None and not answer_ended(data):
+        return [], "%s: %s" % (type(error).__name__, error)
     lines = []
     for raw in data.decode("utf-8", "replace").splitlines():
         try:
@@ -126,6 +133,18 @@ def ask(socket_path, request, body=b"", wait=ANSWER_WAIT_S):
         if isinstance(obj, dict):
             lines.append(obj)
     return lines, None
+
+
+def answer_ended(data):
+    """Whether an answer's last line came whole and is the launcher's end line: nothing a box wrote can
+    pass for one — those are the lines with "out"."""
+    if not data.endswith(b"\n"):
+        return False
+    try:
+        last = json.loads(data.rstrip(b"\n").rsplit(b"\n", 1)[-1])
+    except ValueError:
+        return False
+    return isinstance(last, dict) and "end" in last and "out" not in last
 
 
 def judge_box(rows, shape, lines, error):

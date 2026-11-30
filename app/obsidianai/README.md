@@ -132,7 +132,8 @@ A headless lane's jobs share one conversation (`rec-<vault>`), so the loops run 
 time, in its order — the briefing's assembly after its email section. The launcher's socket admits those three
 and the self-test's box (`maxBoxes`), and the gate holds the two together; a turn that still meets a full
 socket — systemd lets a fifth connection go unread — asks again for up to two minutes
-(`src/worker/claude/box.py`, `BoxBusy`). A lane whose thread has
+(`src/worker/claude/box.py`, `BoxBusy`); a request the launcher refuses is never taken for one: its
+reason ends the job, read even when the refusal broke the send. A lane whose thread has
 died stops the worker's heartbeat, so the Gatus row `obsidianai` goes red rather than its rooms
 waiting in silence, and so does a lane whose looks at the queue have all failed for two minutes: the
 api or the usage gate raising before the claim. Its next answer starts the heartbeat again. An empty

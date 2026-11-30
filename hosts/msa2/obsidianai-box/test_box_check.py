@@ -7,8 +7,10 @@ import io
 import json
 import os
 import shutil
+import socket
 import tarfile
 import tempfile
+import threading
 import unittest
 
 import box_check
@@ -76,6 +78,79 @@ class Box(unittest.TestCase):
     def test_no_answer_is_unread(self):
         self.assertEqual(self.states(self.judged([], None)), [("unread", "no-answer-chat")])
         self.assertEqual(self.states(self.judged([], "TimeoutError: timed out")), [("unread", "no-answer-chat")])
+
+
+class Ask(unittest.TestCase):
+    """The look's own read of the socket (`ask`), against a stand-in launcher that answers before it has
+    read the body, as the real one refuses a request at its line, its lock or its first look at the tree
+    (launcher.py `serve`), and goes: the body left unread, the kernel answers the asker with a reset after
+    the line ([[obsidianai-box-refusal-unread]]). A body the socket's buffers take is sent whole and the
+    reset meets the read; a bigger one meets it in the send."""
+
+    WHY = "a self-test's storage is its own, and this conversation's exists"
+    REFUSED = {"end": "refused", "why": WHY}
+    BODIES = (50_000, 5_000_000)
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "box.sock")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def asked(self, said, body):
+        """`ask` against a launcher that reads the request's line, says `said` and goes — or, `said`
+        None, lets the connection go unread and says nothing, as systemd does at a full socket."""
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(self.path)
+        srv.listen(1)
+
+        def serve():
+            conn, _ = srv.accept()
+            with conn:
+                got = b""
+                while said is not None and b"\n" not in got:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    got += chunk
+                if said is not None:
+                    conn.sendall(json.dumps(said).encode() + b"\n")
+        th = threading.Thread(target=serve, daemon=True)
+        th.start()
+        try:
+            return box_check.ask(self.path, {"kind": "selftest"}, b"T" * body, wait=10)
+        finally:
+            th.join(10)
+            srv.close()
+            os.unlink(self.path)
+
+    def judged(self, lines, error):
+        rows = doors_check.Rows()
+        box_check.judge_box(rows, "chat", lines, error)
+        return [(s, k, t) for s, k, t in rows.rows if s != "ok"]
+
+    def test_a_refusal_before_the_body_is_red_in_its_own_words(self):
+        for body in self.BODIES:
+            with self.subTest(body=body):
+                lines, error = self.asked(self.REFUSED, body)
+                self.assertEqual((lines, error), ([self.REFUSED], None))
+                bad = self.judged(lines, error)
+                self.assertEqual([(s, k) for s, k, _ in bad], [("red", "box-chat-refused")])
+                self.assertIn(self.WHY, bad[0][2])
+
+    def test_an_answer_cut_before_its_end_line_is_no_answer(self):
+        # the end line alone makes an answer whole: one cut short of it is read as it was before
+        for body in self.BODIES:
+            with self.subTest(body=body):
+                lines, error = self.asked({"event": "booting"}, body)
+                self.assertEqual(lines, [])
+                self.assertEqual([(s, k) for s, k, _ in self.judged(lines, error)], [("unread", "no-answer-chat")])
+
+    def test_a_connection_let_go_unread_is_no_answer(self):
+        lines, error = self.asked(None, 300_000)
+        self.assertEqual(lines, [])
+        self.assertEqual([(s, k) for s, k, _ in self.judged(lines, error)], [("unread", "no-answer-chat")])
 
 
 class Logs(unittest.TestCase):

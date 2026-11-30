@@ -138,7 +138,14 @@ when the run is over; an `end` is refused while one is open); the socket admits 
 `end` among them — the worker's three boxed loops and the self-test's box (ADR-0095 §7; the gate holds
 `maxBoxes` and the worker's `BOX_LOOPS` together). A fifth is let go unread (*"Too many incoming
 connections (4), dropping connection."* in the socket's journal); the asker reads a reset, which the
-worker takes for a full socket and the self-test for a look it could not take. **An asker that has gone** ends its run within half
+worker takes for a full socket and the self-test for a look it could not take. **A refusal** comes before
+the launcher has read the body — at the request's line, the conversation's lock, or its first look at the
+tree — and the body it leaves unread when it goes reaches the asker as a reset too, after the refusal's
+line: in the read when the body was sent whole, in the send when it was too big for the socket's buffers,
+as every vault's copy is. So both readers read the answer though their send failed, and an answer is whole
+once the launcher's end line has come, however the connection ends after it: the refusal reaches the
+worker in its own words and the self-test as a red that names it, and a reset with nothing said is still
+a full socket ([[obsidianai-box-refusal-unread]]). **An asker that has gone** ends its run within half
 a second, the box quiet or not: the launcher reads a hangup off the connection itself (POLLHUP on the
 socket, POLLERR on a pipe — the worker only half-closes it once its request is sent), so a worker that
 restarts mid-run does not leave the box holding its conversation's lock and a place on the socket

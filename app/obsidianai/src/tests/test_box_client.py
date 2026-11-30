@@ -6,7 +6,9 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import socket
+import tempfile
 import threading
 
 import pytest
@@ -214,6 +216,95 @@ def test_a_socket_that_is_not_there(tmp_path):
     with pytest.raises(box.BoxError, match="could not be reached"):
         box.run_turn("p", b"t", profile="p", conversation="c", run="r", model="m", effort=None, max_turns=1,
                      tools=[], session=SESSION, resume=False, cwd="", socket_path=str(tmp_path / "none"))
+
+
+class Refuses:
+    """A stand-in launcher that answers before it has read the body, as the real one refuses a request
+    at its line, its lock or its first look at the tree (launcher.py `serve`): it reads the request's
+    line as `read_request` does, 4096 bytes at a time, says its end line — or with `cut` a line that is
+    not one — and goes. The body it never read is left in the socket, which the kernel answers with a
+    reset at the asker, after the line (measured, [[obsidianai-box-refusal-unread]]). Its socket is in a
+    folder of its own under TMPDIR, never in tmp_path, which carries the test's name: the gate builds
+    outside a sandbox, under /nix/var/nix/builds, where tmp_path and a socket's name passed the 108
+    bytes a unix socket's path may have (red on nixci, 2026-11-30)."""
+
+    WHY = "conversation is not an id of the fixed shape (lowercase letters, digits, dashes)"
+
+    def __init__(self, cut=False):
+        self.dir = tempfile.mkdtemp(prefix="refuses-")
+        self.path = os.path.join(self.dir, "box.sock")
+        self.cut, self.asked = cut, 0
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(self.path)
+        self.srv.listen(8)
+        self.th = threading.Thread(target=self.serve, daemon=True)
+        self.th.start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            self.asked += 1
+            with conn:
+                got = b""
+                while b"\n" not in got:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    got += chunk
+                said = {"event": "booting"} if self.cut else {"end": "refused", "why": self.WHY}
+                conn.sendall(json.dumps(said).encode() + b"\n")
+
+    def close(self):
+        self.srv.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# a body the socket's buffers take whole, sent before the launcher goes — the reset meets the read after
+# the line — and one bigger, as every vault's copy is, whose send the launcher's going breaks
+BODIES = pytest.mark.parametrize("body", [50_000, 5_000_000], ids=["sent-whole", "send-broken"])
+
+
+@BODIES
+def test_a_refusal_before_the_body_ends_the_turn_in_its_own_words(body):
+    # the launcher said why: that is the turn's end — never a broken connection, never a full socket
+    # asked again for two minutes and refused each time
+    fake = Refuses()
+    try:
+        with pytest.raises(box.BoxError, match="was refused: conversation is not an id") as err:
+            box.run_turn("p", b"T" * body, profile="research_de", conversation="C-1", run="run-1", model="opus",
+                         effort=None, max_turns=1, tools=["Bash"], session=SESSION, resume=False, cwd="vault",
+                         socket_path=fake.path, busy_wait=2, busy_step=1)
+        assert not isinstance(err.value, box.BoxBusy)
+        assert fake.asked == 1
+    finally:
+        fake.close()
+
+
+@BODIES
+def test_a_refusal_is_the_answer_s_last_line(body):
+    fake = Refuses()
+    seen = []
+    try:
+        lines = box.ask({"kind": "turn"}, b"T" * body, socket_path=fake.path, wait=5, on_line=seen.append)
+    finally:
+        fake.close()
+    assert lines == seen == [{"end": "refused", "why": Refuses.WHY}]
+
+
+@BODIES
+def test_an_answer_cut_before_its_end_line_is_broken(body):
+    # the end line alone makes an answer whole: a line short of it, then a reset, is a broken
+    # connection — and not a full socket, since the launcher spoke
+    fake = Refuses(cut=True)
+    try:
+        with pytest.raises(box.BoxError, match="connection broke") as err:
+            box.ask({"kind": "turn"}, b"T" * body, socket_path=fake.path, wait=5)
+        assert not isinstance(err.value, box.BoxBusy)
+    finally:
+        fake.close()
 
 
 def _profile(**kw):

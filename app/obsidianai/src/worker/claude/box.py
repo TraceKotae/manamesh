@@ -78,10 +78,12 @@ def _connect(socket_path: str, wait: float) -> socket.socket:
 def _lines(s: socket.socket, wait: float, tick=None, clock=time.monotonic):
     """The answer's lines as they come, each a JSON object; a line that is not one is a broken answer.
     A socket quiet for `wait` seconds has gone silent; one that lets go before a word was said was too
-    busy to serve (BoxBusy). `tick`, when given, is called about every TICK_S meanwhile — between lines,
-    and while none come."""
+    busy to serve (BoxBusy). The launcher's end line makes the answer whole, however the connection ends
+    after it: a request it refuses before reading its body leaves that body unread when it goes, and the
+    kernel answers the asker with a reset after the line ([[obsidianai-box-refusal-unread]]). `tick`,
+    when given, is called about every TICK_S meanwhile — between lines, and while none come."""
     buf = b""
-    said = False
+    said = ended = False
     s.settimeout(TICK_S if tick else wait)
     heard = ticked = clock()
     while True:
@@ -94,6 +96,8 @@ def _lines(s: socket.socket, wait: float, tick=None, clock=time.monotonic):
         except OSError as exc:
             if not said:
                 raise BoxBusy(f"the box's socket let the connection go before a word ({type(exc).__name__})") from None
+            if ended and not buf.strip():
+                break
             raise BoxError(f"the box's connection broke ({type(exc).__name__})") from None
         if chunk == b"":
             if not said:
@@ -106,7 +110,9 @@ def _lines(s: socket.socket, wait: float, tick=None, clock=time.monotonic):
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 if line.strip():
-                    yield _parse(line)
+                    obj = _parse(line)
+                    ended = _is_end(obj)
+                    yield obj
         if tick and clock() - ticked >= TICK_S:
             ticked = clock()
             tick()
@@ -124,20 +130,29 @@ def _parse(line: bytes) -> dict:
     return obj
 
 
+def _is_end(obj: dict) -> bool:
+    """Whether a line is the launcher's end line, its answer's last: nothing a box wrote can pass for
+    one — those are the lines with "out"."""
+    return "end" in obj and "out" not in obj
+
+
 def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
         wait: float = ANSWER_WAIT_S, on_line=None, tick=None) -> list[dict]:
     """One request and its whole answer, every line — each handed to `on_line` as it comes, with
-    `tick` called about every TICK_S meanwhile (`_lines`)."""
+    `tick` called about every TICK_S meanwhile (`_lines`). A send the socket lets go of is still
+    answered: the launcher refuses a request before it has read the body, and its word is there to read;
+    systemd lets a connection go when the socket is full, and says none (`_lines`: BoxBusy)."""
     s = _connect(socket_path, wait)
     try:
         try:
             s.sendall((json.dumps(request) + "\n").encode() + body)
-        except OSError as exc:      # let go while the request was still on its way: not served
-            raise BoxBusy(f"the box's socket let the connection go before a word ({type(exc).__name__})") from None
-        try:
-            s.shutdown(socket.SHUT_WR)
         except OSError:
-            pass
+            pass                    # let go while the request was on its way: what was said is read
+        else:
+            try:
+                s.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
         lines = []
         for obj in _lines(s, wait, tick):
             lines.append(obj)
@@ -185,7 +200,7 @@ def read_answer(lines: list[dict]) -> BoxAnswer:
     """A turn's answer taken apart. The box's own lines are data: a line of the CLI's is kept as it
     came; the job's closing line ({"job": "cli-exit"}) gives the CLI's exit; nothing a box wrote can
     pass for the launcher's — those are the lines without "out"."""
-    if not lines or "end" not in lines[-1] or "out" in lines[-1]:
+    if not lines or not _is_end(lines[-1]):
         raise BoxError("the box's answer has no end line")
     end = lines[-1]
     if end["end"] in ("refused", "failed", "no-start"):
