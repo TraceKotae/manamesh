@@ -43,6 +43,21 @@
   *"robin will just use the root user on jellyfin"*), so the two share that account's watch
   history and its rights. The library is mounted read-only, so no account deletes a file
   through Jellyfin.
+- Amended: 2026-11-30 ([[jellyfin-known-proxies]]) — **the viewer's address, declared**. A
+  correction of record first: the trusted-proxy and published-URL settings the Consequences put
+  in the dashboard were never set. Every sign-in since 2026-06-26 is recorded from `127.0.0.1`,
+  the live `network.xml` listed no known proxy, and Jellyfin advertised `http://127.0.0.1:8096`
+  (measured). Jellyfin 12.4 takes no forwarded header while that list is empty, so it counted
+  every viewer as the server's own machine. Now `app/jellyfin/config/network.xml` is declared and
+  installed before each start, as the encoding file is: its one known proxy is the pod's nginx at
+  `127.0.0.1`, the setting Jellyfin's reverse-proxy guide requires, and nginx sets all three
+  forwarded headers itself. Compose's `JELLYFIN_PublishedServerUrl` is the address it advertises,
+  `https://jellyfin.manamesh.org`. **Every viewer is remote to Jellyfin** (Daniel): the mesh's
+  addresses are outside its local networks, so apps size a stream from their own speed test, and
+  an account needs remote access, a new account's default. And the library saves no metadata
+  beside the media: its NFO saver is off, set in the app and recorded in
+  `app/ytqueue/README.md`, because on a read-only mount its every write failed. The `.nfo` beside
+  each video is ytqueue's, which Jellyfin reads.
 
 ## Context
 

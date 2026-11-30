@@ -3388,9 +3388,11 @@
             compose = builtins.readFile ./app/jellyfin/compose.yaml;
             nginx = builtins.readFile ./app/jellyfin/config/nginx.conf;
             encoding = builtins.readFile ./app/jellyfin/config/encoding.xml;
+            network = builtins.readFile ./app/jellyfin/config/network.xml;
             recipe = builtins.readFile ./app/jellyfin/image.nix;
             inCompose = s: lib.hasInfix s compose;
             inEncoding = s: lib.hasInfix s encoding;
+            inNetwork = s: lib.hasInfix s network;
             inNginx = s: lib.hasInfix s nginx;
             # The transcoder, chosen: msa2's iGPU by PCI address ([[jellyfin-gpu-device-pin]],
             # ADR-0039 + ADR-0082). The generic "never a renderD<n> as a source" rule is
@@ -3455,6 +3457,25 @@
                 "AV1 encode is not off — VCN 3.1.2 has none; jellyfin would hand ffmpeg an impossible job"
               ++ lib.optional (!(inEncoding "<EnableTonemapping>false</EnableTonemapping>"))
                 "tone-mapping is not off — that needs the unproven OpenCL stack proven first (its own task, never a rider)"
+              # The viewer's address ([[jellyfin-known-proxies]]): Jellyfin takes X-Forwarded-For, -Proto
+              # and -Host from its known proxies alone, so the list is the pod's nginx and nothing else, and
+              # nginx sets all three itself. An empty list records every viewer as 127.0.0.1; a wider one,
+              # or a header passed through from a client, lets a viewer name its own address or host.
+              ++ lib.optional (!(lib.hasInfix "/var/lib/jellyfin/config/config/network.xml" (unit.preStart or "")))
+                "the declared network.xml is not installed before each start — the dashboard's network settings would rule again"
+              ++ lib.optional (!(inNetwork "<KnownProxies>\n    <string>127.0.0.1</string>\n  </KnownProxies>"))
+                "Jellyfin's known proxies are not exactly the pod's nginx, 127.0.0.1 — empty, it records every viewer as 127.0.0.1; wider, a peer could forge its address"
+              ++ lib.optional (!(inNginx "upstream jellyfin_app { server 127.0.0.1:8096; }"))
+                "nginx does not reach Jellyfin from 127.0.0.1, the one proxy Jellyfin trusts"
+              ++ lib.optional (!(inNginx "proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;"))
+                "nginx does not append the viewer's address to X-Forwarded-For — Jellyfin would read a client's own value"
+              ++ lib.optional (!(inNginx "proxy_set_header X-Forwarded-Proto https;")
+                  || !(inNginx "proxy_set_header X-Forwarded-Host  $host;"))
+                "nginx does not set X-Forwarded-Proto and X-Forwarded-Host itself — Jellyfin trusts both from it, so neither may come through from a client"
+              ++ lib.optional (!(inNetwork "<LocalNetworkSubnets />") || !(inNetwork "<EnableRemoteAccess>true</EnableRemoteAccess>"))
+                "the viewers are no longer all remote with remote access on — every viewer remote is Daniel's call (2026-11-30), and with remote access off Jellyfin refuses them all"
+              ++ lib.optional (!(inCompose "JELLYFIN_PublishedServerUrl: https://jellyfin.manamesh.org"))
+                "Jellyfin does not advertise https://jellyfin.manamesh.org — it would name one of its interfaces at :8096, which the mesh opens to no one"
               ++ lib.optional (!(builtins.elem "/tank/media" mounts))
                 "the pod is not tied to the tank's mount — a NAS stop would leave it serving a dead mount"
               ++ lib.optional (!(inNginx "proxy_set_header Upgrade") || !(inNginx "proxy_read_timeout      3600s")
@@ -3466,13 +3487,25 @@
                 "the wildcard renewal reload does not reach the pod's nginx";
           in
           pkgs.runCommand "jellyfin-invariants"
-            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            {
+              env.PROBLEMS = lib.concatStringsSep "\n  - " problems;
+              nativeBuildInputs = [ pkgs.libxml2 ];
+            } ''
+            fail=0
             if [ -n "$PROBLEMS" ]; then
               echo "jellyfin pod invariants VIOLATED:" >&2
               echo "  - $PROBLEMS" >&2
-              exit 1
+              fail=1
             fi
-            echo "ok: no container beside the pod, no key, the placeholder set and the carry first; same peer and state volume; recipe held inside 12, its version from the label; uid 1200 in lockstep with tmpfiles, render group, the iGPU by PCI address under its by-path name and its kernel name resolved at each start; the tree at its own paths, the library read-only; encoding.xml declared (VAAPI on the by-path name, H.264 + HEVC encode, no AV1 encode, tone-mapping off) and installed before each start; tied to the tank; proxy contract verbatim; the cert reload reaches the pod's nginx"
+            # Jellyfin replaces a settings file it cannot read with its defaults and says nothing
+            # (ConfigurationHelper.GetXmlConfiguration, 12.4): a declared file that is not well-formed
+            # would ship as no setting at all.
+            if ! xmllint --noout ${pkgs.writeText "encoding.xml" encoding} ${pkgs.writeText "network.xml" network}; then
+              echo "jellyfin pod invariants VIOLATED: a declared settings file is not well-formed XML — Jellyfin would replace it with its defaults, saying nothing" >&2
+              fail=1
+            fi
+            [ "$fail" = 0 ] || exit 1
+            echo "ok: no container beside the pod, no key, the placeholder set and the carry first; same peer and state volume; recipe held inside 12, its version from the label; uid 1200 in lockstep with tmpfiles, render group, the iGPU by PCI address under its by-path name and its kernel name resolved at each start; the tree at its own paths, the library read-only; encoding.xml declared (VAAPI on the by-path name, H.264 + HEVC encode, no AV1 encode, tone-mapping off) and installed before each start; network.xml declared (the pod's nginx its one known proxy, every viewer remote, remote access on) and installed before each start, nginx setting the three forwarded headers itself, the published URL advertised, both files well-formed; tied to the tank; proxy contract verbatim; the cert reload reaches the pod's nginx"
             touch $out
           '';
 

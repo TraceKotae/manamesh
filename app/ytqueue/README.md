@@ -117,8 +117,13 @@ recorded here. They agree with the registry above **by convention**.
    A **task** (a channel or playlist on a timer) takes its preset's folder when its own is empty, so
    leave it empty.
 2. **Jellyfin library** (Dashboard → Libraries). One, pointed at the target's subfolder:
-   - `Youtube/` → content type **Movies**, **online metadata agents OFF**, **NFO reader ON** (Jellyfin reads
-     yt-dlp's `.nfo` richest in a Movies/Shows library, not *Home Videos*).
+   - `Youtube/` → content type **mixed** (its folder holds no type file, read 2026-11-30): Jellyfin
+     takes each video for a movie and reads its `.nfo` with the movie reader, as a Movies library
+     would, richer than *Home Videos*. **Online metadata agents OFF**, **NFO reader ON**, **NFO
+     saver OFF** (since 2026-11-30, [[jellyfin-known-proxies]]). The library is mounted read-only,
+     so with the saver on, every new video's scan logged an `Error in metadata saver`, and a
+     refresh that replaces all metadata skipped the reader and left the video without its overview
+     and date.
 
 ## Reliability — PO tokens, freshness
 - **yt-dlp defaults to the `tv` client, which needs no PO token**, so the stock path frequently works

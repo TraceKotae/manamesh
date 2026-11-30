@@ -63,7 +63,10 @@ read back whole, and 10.11.11 had served this same tree as a pod ([[jellyfin-doc
   — start it again after the maintenance (the storage-reboot rule, enforced by systemd;
   `services_jellyfin` on Gatus reds until then). The automount's idle-expiry was removed for
   exactly this reason (`hosts/msa2/storage.nix`). Not Kopia-backed (bulk + re-acquirable — the
-  2-disk ZFS mirror is its protection).
+  2-disk ZFS mirror is its protection). Jellyfin writes nothing beside a video: the library's
+  metadata savers are off (set in the app, recorded in `app/ytqueue/README.md`), because on this
+  read-only mount the NFO saver's every write failed. The `.nfo` there is ytqueue's, and Jellyfin
+  reads it ([[jellyfin-known-proxies]]).
 
 ## Getting media in (Nextcloud "Media" external storage)
 
@@ -137,6 +140,31 @@ software-transcoded its whole life. The declared file closed that class.
 always were): on AMD VAAPI it needs an OpenCL stack the estate has never proven. Its own
 task when wanted — flip `EnableTonemapping` only with that proof.
 
+## Behind nginx — the viewer's address (declared)
+
+Jellyfin trusts one proxy, the pod's nginx, which reaches it from `127.0.0.1`. `config/network.xml`
+names it, and the pod's unit installs that file before every start, as it does `encoding.xml`: a
+change in Dashboard → Networking lasts until the next restart, so change the file instead. From that
+proxy alone Jellyfin takes `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`, all three
+set by nginx itself (`config/nginx.conf`). So Jellyfin records each viewer by its mesh address, in
+its log, its sessions and its activity, and never reads a header a client forged. Until 2026-11-30
+the list was empty, Jellyfin took no forwarded header, and every viewer was `127.0.0.1` to it, the
+server's own machine ([[jellyfin-known-proxies]]).
+
+**Every viewer is remote to Jellyfin** (Daniel, 2026-11-30). The mesh's `100.64.0.0/10` is outside
+its local networks (loopback and the private ranges), and `network.xml` declares none. So:
+
+- an app sizes a stream from its own speed test and its *Internet* quality setting;
+- an account needs *Allow remote connections to this server*, which a new account has;
+- remote access stays on in `network.xml`, since off it would refuse every viewer;
+- a remote bitrate cap set in the dashboard would cap every viewer.
+
+The address Jellyfin advertises (`LocalAddress` in `/System/Info`, and its discovery answer) is
+compose's `JELLYFIN_PublishedServerUrl`, `https://jellyfin.manamesh.org`; unset, it was
+`http://127.0.0.1:8096`. `jellyfin-invariants` holds the three files in step, and refuses a declared
+file that is not well-formed XML: Jellyfin replaces a settings file it cannot read with its
+defaults and says nothing.
+
 ## Access
 
 `acc_jellyfin → scar_jellyfin:443` (Daniel's devices and, since 2026-11-28, Robin's phone, iPad and
@@ -144,7 +172,8 @@ PC; posture-gated), plus `srv_acc_monitor` (Gatus's `/health` probe) and `srv_ac
 ytqueue-prune poke + kestra's media-rescan flow — both authenticate above L4 with their own Jellyfin
 API keys, which are DB rows in the tree, not sops values here). A friend gets a reviewed peer-append
 **plus** a Jellyfin user account of their own, made in the app, which is where the libraries they
-see are chosen — save Robin, the first, who signs in as the existing `root` user and shares its
+see are chosen, with remote access allowed (a new account's default: every viewer is remote to
+Jellyfin, above) — save Robin, the first, who signs in as the existing `root` user and shares its
 watch history (Daniel, 2026-11-28; [[robin-media-exit-optin]]). The playback device must run
 NetBird, and a browser opens `https://jellyfin.manamesh.org`: `http://` hangs, since the mesh
 opens 443 alone (new-user-onboarding.md §3).

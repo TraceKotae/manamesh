@@ -65,6 +65,12 @@ services:
       JELLYFIN_LOG_DIR: /var/lib/jellyfin/config/log
       JELLYFIN_CACHE_DIR: /var/lib/jellyfin/cache
       XDG_CACHE_HOME: /var/lib/jellyfin/cache
+      # The address Jellyfin advertises, /System/Info's LocalAddress and its discovery answer: the one
+      # every viewer reaches it at. Unset, Jellyfin names one of its own interfaces at :8096
+      # (http://127.0.0.1:8096 while it trusted no proxy, measured 2026-11-30), a port the mesh opens to
+      # no one ([[jellyfin-known-proxies]]). A JELLYFIN_* variable is Jellyfin's startup configuration;
+      # this one is its documented container setting.
+      JELLYFIN_PublishedServerUrl: https://jellyfin.manamesh.org
     # ⭐ THE iGPU, BY PCI ADDRESS, AND NOTHING ELSE (ADR-0039's 2026-09-05 amendment, ADR-0082 decision 4):
     # a media server has no business waking the R9700, and a number is not a name — the card's arrival
     # once moved `renderD128` onto it ([[jellyfin-gpu-device-pin]]). Long syntax, because the short form
