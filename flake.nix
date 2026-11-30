@@ -819,6 +819,26 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # The relays and the lookup that draws them (the row mesh_relays, [[mesh-relay-row]]):
+        # every answer of the look fired against a stand-in for msa2 — a lookup that answers
+        # nothing, a client on Madrid or Chicago, a relay whose name says no city, a client not
+        # drawn yet, a docker that runs out of time, and the bound on a read that cannot be
+        # made; and the probe names the look refuses, since they answer without the box's own
+        # resolver. A far draw cannot be summoned on the estate without changing a client.
+        mesh-relay-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "mesh-relay-check-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/mesh-relay-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # ...and the one branch its reporter's shell adds, as for the fence above.
+        mesh-relay-reporter-tests = import ./hosts/msa2/mesh-relay-reporter-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # The LAN-side read-back (the row hosts_lan-accept, ADR-0068 #9): every road to a box's
         # table read well and badly, a door red at once and remembered while its box is dark,
         # an unread box held and then red by name, the wall never red for being dark — and the

@@ -277,7 +277,14 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   `Relays:` is the client's own relay and each peer's `Relay server address` the one its path uses;
   the server's name says its city (`streamline-de-fra1-3` is Frankfurt). The client's log has one
   `chosen home Relay server` line for each pick, which names the server in 0.80.0 and later
-  (0.76.1 and 0.71.4 log only the URL).
+  (0.76.1 and 0.71.4 log only the URL). `netbird status --json` lists the same relays under
+  `relays.details`, the client's own the first `rels://` entry.
+- **Watched.** The Gatus row `mesh_relays` turns red when a box's own lookup answers no public
+  name, or when a NetBird client there holds a relay outside Frankfurt, the one city allowed
+  (Daniel, 2026-11-30) — by box, client and zone, read every five minutes
+  (`hosts/msa2/mesh-relay-reporter.nix`). It reads msa2's own agent and its pods' sidecars;
+  msa2's lane-1 containers and the other boxes join as each gets a resolver of its own
+  ([[boxes-stay-on-mesh]]).
 
 ## What answers on a client's port ([[container-p2p-same-box]])
 

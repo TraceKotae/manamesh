@@ -40,6 +40,7 @@
     ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
     ./container-fence-reporter.nix # ask the container fence whether it holds — its hooks, one real knock — and push that to Gatus (ADR-0068)
     ./lan-accept-reporter.nix # read every box's LAN-side firewall back with the gate's walk and push the verdict to Gatus (ADR-0068 #9)
+    ./mesh-relay-reporter.nix # ask msa2's lookup for a public name and every NetBird client which relay it holds, and push that to Gatus ([[mesh-relay-row]])
     ./lan-gear-doors.nix # look at the network gear's doors from 28, read every lookout's look hourly, page a door that answers off the record (ADR-0004 #7)
     ./obsidianai-doors.nix # the agent box's two doors: their addresses, the router's list squid refuses, the gateway's token copy, each run's credentials, their logs and the check (ADR-0095 §4)
     ./obsidianai-box.nix # the agent's box: a small VM per run on a socket only the obsidianai container sees, its relays to the two doors, and its hourly self-test (ADR-0095 §1, §5, §9)
