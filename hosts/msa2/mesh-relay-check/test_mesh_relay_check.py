@@ -7,6 +7,7 @@ The status text is the shape `netbird status --json` printed on msa2 on 2026-11-
 0.83.2), cut to the keys the look reads and a few it does not.
 """
 
+import calendar
 import json
 import os
 import tempfile
@@ -20,6 +21,9 @@ NAMES = ["cache.nixos.org", "github.com"]
 FRA = "rels://streamline-de-fra1-8.relay.netbird.io:443"
 MAD = "rels://streamline-es-mad1-3.relay.netbird.io:443"
 CHI = "rels://streamline-us-chi1-2.relay.netbird.io:443"
+# A look's clock, and a container that started the day before it.
+NOW = float(calendar.timegm((2026, 11, 30, 19, 10, 0, 0, 0, 0)))
+LONG_AGO = "2026-11-29T20:12:31.534862482Z"
 
 
 def status(relay=FRA, extra=None):
@@ -47,14 +51,18 @@ class Msa2:
     """A stand-in for the box: what each command answers, and a record of what was run.
 
     `lookup` is a list of exit statuses resolvectl gives, one per call, the last repeated;
-    `sidecars` maps a container to (exit status, stdout) of its status; `host` likewise."""
+    `sidecars` maps a container to (exit status, stdout) of its status; `host` likewise;
+    `started` maps a container to its `State.StartedAt`, LONG_AGO where it is not named."""
 
-    def __init__(self, lookup=(0,), host=(0, status()), sidecars=None, ps_rc=0):
+    def __init__(self, lookup=(0,), host=(0, status()), sidecars=None, ps_rc=0, started=None,
+                 inspect_rc=0):
         self.lookup = list(lookup)
         self.host = host
         self.sidecars = {"gitlab-sidecar": (0, status()), "hello-sidecar": (0, status())} \
             if sidecars is None else sidecars
         self.ps_rc = ps_rc
+        self.started = started or {}
+        self.inspect_rc = inspect_rc
         self.ran = []
 
     def run(self, argv, timeout):
@@ -70,6 +78,11 @@ class Msa2:
             return 0, "".join(name + "\n" for name in self.sidecars)
         if argv[:2] == ["docker", "exec"]:
             return self.sidecars[argv[2]]
+        if argv[:2] == ["docker", "inspect"]:
+            if self.inspect_rc != 0:
+                return self.inspect_rc, ""
+            return 0, "".join("/%s %s\n" % (name, self.started.get(name, LONG_AGO))
+                              for name in argv[4:])
         raise AssertionError("unexpected command: %r" % (argv,))
 
 
@@ -144,7 +157,7 @@ class Looks(unittest.TestCase):
         self.pushed.append((ok, error))
         return True
 
-    def look(self, box, now=1_000_000.0):
+    def look(self, box, now=NOW):
         return mrc.look("msa2", "de-fra", NAMES, HOST_CLIENT, self.state, PUSH, "s3cret",
                         now=now, run=box.run, post=self.post, sleep=self.slept.append)
 
@@ -156,7 +169,7 @@ class Looks(unittest.TestCase):
         line = self.look(Msa2())
         self.assertEqual(self.pushed, [(True, "")])
         self.assertEqual(self.saved(), {})
-        self.assertIn("lookup answered; 3 near de-fra, 0 not drawn yet", line)
+        self.assertIn("lookup answered; 3 near de-fra, 0 not drawn yet, 0 starting", line)
 
     def test_a_sidecar_on_madrid_is_red_by_box_client_and_zone(self):
         box = Msa2(sidecars={"gitlab-sidecar": (0, status(MAD)), "hello-sidecar": (0, status())})
@@ -190,7 +203,7 @@ class Looks(unittest.TestCase):
 
     def test_an_unread_client_is_held_then_red_by_name(self):
         box = Msa2(sidecars={"gitlab-sidecar": (1, ""), "hello-sidecar": (0, status())})
-        t0 = 1_000_000.0
+        t0 = NOW
         self.assertIn("hold gitlab", self.look(box, now=t0))
         self.assertEqual(self.pushed, [])
         self.assertEqual(self.saved(), {"gitlab": t0})
@@ -201,14 +214,14 @@ class Looks(unittest.TestCase):
         self.assertEqual(self.saved(), {"gitlab": t0})  # the clock runs from the first miss
 
     def test_a_client_read_again_clears_its_clock(self):
-        t0 = 1_000_000.0
+        t0 = NOW
         self.look(Msa2(sidecars={"gitlab-sidecar": (1, "")}), now=t0)
         self.look(Msa2(sidecars={"gitlab-sidecar": (0, status())}), now=t0 + 305)
         self.assertEqual(self.pushed, [(True, "")])
         self.assertEqual(self.saved(), {})
 
     def test_each_subject_keeps_its_own_clock(self):
-        t0 = 1_000_000.0
+        t0 = NOW
         self.look(Msa2(sidecars={"gitlab-sidecar": (1, ""), "hello-sidecar": (0, status())}), now=t0)
         self.look(Msa2(sidecars={"gitlab-sidecar": (0, status()), "hello-sidecar": (1, "")}),
                   now=t0 + 600)
@@ -222,7 +235,7 @@ class Looks(unittest.TestCase):
         self.assertIn("hello", self.saved())
 
     def test_sidecars_that_cannot_be_listed_are_unread(self):
-        t0 = 1_000_000.0
+        t0 = NOW
         self.look(Msa2(ps_rc=1), now=t0)
         self.assertEqual(self.pushed, [])
         self.look(Msa2(ps_rc=1), now=t0 + 600)
@@ -261,6 +274,62 @@ class Looks(unittest.TestCase):
         with open(self.state, "w", encoding="utf-8") as fh:
             json.dump({"gitlab": "yesterday", "hello": True}, fh)
         self.assertEqual(mrc.load_state(self.state), {})
+
+    def test_a_client_that_just_started_and_does_not_answer_is_starting(self):
+        box = Msa2(sidecars={"meshcanary-sidecar": (1, ""), "hello-sidecar": (0, status())},
+                   started={"meshcanary-sidecar": "2026-11-30T19:09:30.029195837Z"})
+        line = self.look(box)
+        self.assertEqual(self.pushed, [(True, "")])
+        self.assertEqual(self.saved(), {})
+        self.assertIn("2 near de-fra, 0 not drawn yet, 1 starting", line)
+
+    def test_one_that_started_three_minutes_ago_and_does_not_answer_is_unread(self):
+        box = Msa2(sidecars={"meshcanary-sidecar": (1, "")},
+                   started={"meshcanary-sidecar": "2026-11-30T19:07:00Z"})
+        self.assertIn("hold meshcanary", self.look(box))
+        self.assertEqual(self.pushed, [])
+        self.assertEqual(self.saved(), {"meshcanary": NOW})
+
+    def test_a_start_time_docker_cannot_give_leaves_it_unread(self):
+        box = Msa2(sidecars={"meshcanary-sidecar": (1, "")}, inspect_rc=1)
+        self.look(box)
+        self.assertEqual(list(self.saved()), ["meshcanary"])
+
+    def test_a_start_time_ahead_of_the_clock_excuses_nothing(self):
+        box = Msa2(sidecars={"meshcanary-sidecar": (1, "")},
+                   started={"meshcanary-sidecar": "2026-11-30T19:30:00Z"})
+        self.look(box)
+        self.assertEqual(list(self.saved()), ["meshcanary"])
+
+    def test_the_start_times_are_read_once_after_the_statuses(self):
+        box = Msa2()
+        self.look(box)
+        kinds = [argv[1] for argv in box.ran if argv[0] == "docker"]
+        self.assertEqual(kinds, ["ps", "exec", "exec", "inspect"])
+        self.assertEqual(box.ran[-1], ["docker", "inspect", "--format",
+                                       "{{.Name}} {{.State.StartedAt}}",
+                                       "gitlab-sidecar", "hello-sidecar"])
+
+    def test_no_start_times_are_asked_of_a_docker_that_ran_out_of_time(self):
+        box = Msa2(sidecars={"a-sidecar": (None, ""), "b-sidecar": (0, status())})
+        self.look(box)
+        self.assertNotIn("inspect", [argv[1] for argv in box.ran if argv[0] == "docker"])
+
+
+class StartedAt(unittest.TestCase):
+    def test_dockers_time_with_nanoseconds(self):
+        self.assertAlmostEqual(mrc.started_at("2026-11-30T19:02:56.029195837Z"),
+                               calendar.timegm((2026, 11, 30, 19, 2, 56, 0, 0, 0)) + 0.029195,
+                               places=5)
+
+    def test_a_time_with_no_fraction(self):
+        self.assertEqual(mrc.started_at("2026-11-30T19:02:56Z"),
+                         calendar.timegm((2026, 11, 30, 19, 2, 56, 0, 0, 0)))
+
+    def test_text_that_is_no_such_time_is_none(self):
+        for text in ("", "0001-01-01T00:00:00", "2026-11-30T19:02:56+01:00", "yesterday",
+                     "2026-13-45T99:99:99Z"):
+            self.assertIsNone(mrc.started_at(text), text)
 
 
 class Main(unittest.TestCase):

@@ -1165,7 +1165,9 @@ external-endpoints:
   # ten seconds apart), `<box>-far-relay-<client>-<zone>` (a client holds a relay outside
   # Frankfurt, the one city allowed — Daniel, 2026-11-30: "only frankfurt."), `unread-<N>m-
   # <box>-<subject>` (a read that has failed for N minutes; a younger one pushes nothing), or
-  # `checker-crashed`. A client with no relay drawn yet is not judged. Each box joins as it gets
+  # `checker-crashed`. A client with no relay drawn yet is not judged, nor a pod's client that
+  # does not answer within three minutes of its container's start — the canary, restarted every
+  # five minutes on a timer in step with this one, is often met logging in. Each box joins as it gets
   # a resolver of its own ([[boxes-stay-on-mesh]] #10–#13). Threshold 1/1: every look is a whole
   # verdict, the lookup retries inside it, and the checker holds its own nine minutes before an
   # unread subject is red. 20m, as the lan-accept row below and for its reason: an unread red

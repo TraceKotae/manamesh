@@ -20,7 +20,10 @@ things:
     (`streamline-de-fra1-8.relay.netbird.io` is Frankfurt, `de-fra`), and a client on any
     city but NEAR is `<box>-far-relay-<client>-<zone>`. A client that holds no relay yet —
     none listed, or the URL management hands out, not yet drawn — is not judged: it has
-    nothing to be near or far.
+    nothing to be near or far. Nor is a pod's client that does not answer while its container
+    is younger than STARTING_S: it is still logging in. The mesh canary is restarted every
+    five minutes by a timer set as this look's is, and every switch re-arms both together, so
+    without this the look met it logging in again and again (2026-11-30, 18:57Z).
 
 THREE ANSWERS, never two (a probe that could not look reports unread, never fine). Each thing
 read keeps its own unread clock: a read that could not be made — resolvectl did not run, the
@@ -44,6 +47,7 @@ minutes.
 """
 
 import argparse
+import calendar
 import json
 import os
 import re
@@ -59,6 +63,10 @@ DEFER_S = 540
 # The lookup's in-run retries: a resolver restarting under a switch answers again in seconds.
 ROUNDS = 3
 PAUSE_S = 10
+# How long a pod's client may not answer after its container started: a sidecar logs in within
+# seconds (the canary's own probe waits for that up to 120 s), so one still silent after three
+# minutes is unread.
+STARTING_S = 180
 # Every NetBird client seat of a pod is the compose service `sidecar` (modules/service-pod.nix,
 # `sidecarSeats`); the one other container on the sidecar's image, silverbullet-sync's fence,
 # runs no client and is a service of another name.
@@ -133,10 +141,28 @@ def client_name(container):
     return container[:-len("-sidecar")] if container.endswith("-sidecar") else container
 
 
+STARTED = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z$")
+
+
+def started_at(text):
+    """Seconds since the epoch of docker's `State.StartedAt` (RFC 3339 in UTC, nanoseconds),
+    or None when the text is no such time."""
+    m = STARTED.match(text.strip())
+    if not m:
+        return None
+    try:
+        whole = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+    return whole + float("0." + (m.group(2) or "0")[:6])
+
+
 def observe(names, host_client, run=run, sleep=time.sleep):
     """Everything one look reads, as plain values — `verdict` below is a pure function of it.
-    `clients` maps a client's name to its relay host ("" = none drawn, None = unread)."""
-    seen = {"lookup": ask_lookup(names, run=run, sleep=sleep), "sidecars": None, "clients": {}}
+    `clients` maps a client's name to its relay host ("" = none drawn, None = unread), and
+    `started` a pod's client to when its container started, where docker could say."""
+    seen = {"lookup": ask_lookup(names, run=run, sleep=sleep), "sidecars": None, "clients": {},
+            "started": {}}
     rc, out = run([host_client, "status", "--json"], 30)
     seen["clients"]["host"] = relay_host(out) if rc == 0 else None
     rc, out = run(["docker", "ps", "--filter", "label=" + SIDECAR_LABEL,
@@ -151,13 +177,21 @@ def observe(names, host_client, run=run, sleep=time.sleep):
                           30) if answering else (None, "")
             answering = answering and rc is not None
             seen["clients"][client_name(container)] = relay_host(out) if rc == 0 else None
+        # Read after the statuses, so a container that started again meanwhile shows it.
+        if answering and seen["sidecars"]:
+            rc, out = run(["docker", "inspect", "--format", "{{.Name}} {{.State.StartedAt}}"]
+                          + seen["sidecars"], 30)
+            for line in out.splitlines() if rc == 0 else []:
+                name, _, when = line.strip().lstrip("/").partition(" ")
+                if name in seen["sidecars"] and started_at(when) is not None:
+                    seen["started"][client_name(name)] = started_at(when)
     return seen
 
 
 def verdict(seen, box, near, state, now):
     """("ok" | "red" | "hold", text, summary) for one look; `state` is {subject: unread_since}
     and is updated in place — a subject read well this time is dropped from it."""
-    red, unread, held = [], [], {"near": 0, "undrawn": 0}
+    red, unread, held = [], [], {"near": 0, "undrawn": 0, "starting": 0}
 
     if seen["lookup"] is False:
         red.append("%s-resolver-silent" % box)
@@ -168,7 +202,10 @@ def verdict(seen, box, near, state, now):
         unread.append("sidecars")
 
     for client, host in sorted(seen["clients"].items()):
-        if host is None:
+        started = seen.get("started", {}).get(client)
+        if host is None and started is not None and 0 <= now - started < STARTING_S:
+            held["starting"] += 1
+        elif host is None:
             unread.append(client)
         elif host == "" or host == UNDRAWN:
             held["undrawn"] += 1
@@ -187,9 +224,9 @@ def verdict(seen, box, near, state, now):
     late = ["unread-%dm-%s-%s" % (int(now - state[s]) // 60, box, s)
             for s in unread if now - state[s] > DEFER_S]
 
-    summary = "lookup %s; %d near %s, %d not drawn yet%s" % (
+    summary = "lookup %s; %d near %s, %d not drawn yet, %d starting%s" % (
         {True: "answered", False: "SILENT", None: "unread"}[seen["lookup"]],
-        held["near"], near, held["undrawn"],
+        held["near"], near, held["undrawn"], held["starting"],
         "; unread: " + ",".join(unread) if unread else "")
     if red or late:
         return "red", ",".join(red + late), summary
