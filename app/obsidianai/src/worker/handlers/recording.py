@@ -32,7 +32,8 @@ Lifecycle (the git-as-queue, authoritative in docs/plan-agentic-recording-notes)
   pending/?) -> assemble prompt (recording_notes.md + entity index + task) ->
   run the agent in its box (Read/Write/Edit/Glob/Grep, opus, the box's 4-hour ceiling) ->
   take back only the lane's paths, any other write failing the job -> (notes) link every
-  mention of a name the session note links (mention_links.py) -> land it with
+  mention of a name the session note links (mention_links.py) and give the note its title
+  line (page_titles.py) -> land it with
   the job-file's archive pending->done in one commit -> the content repo's publish CI fires.
 
 The job-file leaving pending/ on success is what stops the scanner re-enqueuing
@@ -64,6 +65,7 @@ from claude.runner import run_claude_in_box
 from config import Settings
 from mention_links import link_mentions
 from note_links import Notes
+from page_titles import session_note_title, titled
 from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.git_ops import (
     TOKEN_ENV,
@@ -118,7 +120,8 @@ _MODE_LABELS = {"dm": "DM analysis", "player": "Player analysis"}
 DYNAMICS_LABEL = "Table dynamics"
 
 # The notes agent links an entity once, where the note first names it; the worker links the rest of
-# the session note's mentions before it lands (mention_links.py, [[session-notes-link-every-mention]]).
+# the session note's mentions before it lands (mention_links.py, [[session-notes-link-every-mention]]),
+# then writes the note's title line and drops a title heading (page_titles.py, [[session-notes-title-line]]).
 SESSIONS_DIR = "vault/Sessions"
 _RECORDING_ID = re.compile(r"""^recording_id:[ \t]*["']?([^"'\s]+)""", re.M)
 
@@ -285,7 +288,7 @@ def _run_recording_job(
     writes: dict[str, tuple[bytes, bool]] = {}
     deletes: list[str] = []
     if commit_kind == "notes":
-        writes = _link_session_note(run, payload["recording_id"])
+        writes = _finish_session_note(run, payload["recording_id"])
     elif commit_kind == "analysis":
         writes, deletes = _name_analysis(run, payload)
     push = _land_job(profile, run.base, run.taken, job_file,
@@ -409,39 +412,52 @@ def _build_task_block(payload: dict) -> str:
     )
 
 
-def _link_session_note(run: "_BoxRun", recording_id: str) -> dict[str, tuple[bytes, bool]]:
+def _finish_session_note(run: "_BoxRun", recording_id: str) -> dict[str, tuple[bytes, bool]]:
     """The session note this run wrote — the one under vault/Sessions/ whose frontmatter carries the
-    job's recording_id — with every mention of a name its links use linked (mention_links.py), as
-    {path: (bytes, executable)} for the landing; {} when the run wrote no such note, which the journal
-    says. Links resolve in the vault as the run left it: the copy it was shown, less what it deleted,
-    with what it wrote. A pass that fails lands the note as the agent wrote it and says so — the
-    links are not worth a four-hour run's retry."""
+    job's recording_id — as it lands, {path: (bytes, executable)}: every mention of a name its links
+    use linked (mention_links.py), then its title line written and a title heading of the agent's own
+    dropped (page_titles.py, [[session-notes-title-line]]). {} when the run wrote no such note, which
+    the journal says. Links resolve in the vault as the run left it: the copy it was shown, less what
+    it deleted, with what it wrote. A pass that fails leaves the note as it found it and says so —
+    neither the links nor the title is worth a four-hour run's retry."""
     files = [p for p in run.sent.digests if p not in run.taken.deletes] + list(run.taken.writes)
     notes = Notes(p.removeprefix("vault/") for p in files if p.startswith("vault/"))
-    linked: dict[str, tuple[bytes, bool]] = {}
+    finished: dict[str, tuple[bytes, bool]] = {}
     found = False
     for path, (data, executable) in run.taken.writes.items():
         if not (path.startswith(SESSIONS_DIR + "/") and path.endswith(".md")):
             continue
         try:
             text = data.decode("utf-8")
-            head = text.split("\n---", 1)[0] if text.startswith("---") else ""
-            rid = _RECORDING_ID.search(head)
-            if not rid or rid.group(1) != recording_id:
-                continue
-            found = True
-            result = link_mentions(text, notes, path.removeprefix("vault/"))
-        except Exception:
-            logger.exception("Could not link the mentions of %s; it lands as the agent wrote it", path)
+        except UnicodeDecodeError:
+            logger.exception("Could not read %s; it lands as the agent wrote it", path)
             continue
-        logger.info("Linked %s: %d mention(s) linked, %d folder link(s) given their text",
-                    path, result.mentions, result.shown)
-        if result.text != text:
-            linked[path] = (result.text.encode("utf-8"), executable)
+        head = text.split("\n---", 1)[0] if text.startswith("---") else ""
+        rid = _RECORDING_ID.search(head)
+        if not rid or rid.group(1) != recording_id:
+            continue
+        found = True
+        landing = text
+        try:
+            result = link_mentions(text, notes, path.removeprefix("vault/"))
+            landing = result.text
+            logger.info("Linked %s: %d mention(s) linked, %d folder link(s) given their text",
+                        path, result.mentions, result.shown)
+        except Exception:
+            logger.exception("Could not link the mentions of %s; it lands with the agent's links alone",
+                             path)
+        try:
+            title = session_note_title(path, landing)
+            landing = titled(landing.encode("utf-8"), title).decode("utf-8")
+            logger.info("Titled %s: %r", path, title)
+        except Exception:
+            logger.exception("Could not title %s; it lands without its title line", path)
+        if landing != text:
+            finished[path] = (landing.encode("utf-8"), executable)
     if not found:
-        logger.warning("The run wrote no session note carrying recording_id %s; nothing linked",
+        logger.warning("The run wrote no session note carrying recording_id %s; nothing linked or titled",
                        recording_id)
-    return linked
+    return finished
 
 
 def _session_plan(vault_path: str, payload: dict) -> str | None:
@@ -522,24 +538,6 @@ def _page_title(payload: dict, label: str) -> str:
     return " · ".join(parts)
 
 
-def _titled(data: bytes, title: str) -> bytes:
-    """An analysis as it lands: a `title:` line at its top — the DM site titles a page that has none
-    by its file's name — and no title heading of the agent's own, which would show as a second
-    title (Daniel, 2026-11-15: "DA a"). Frontmatter the agent wrote keeps its other lines."""
-    text = data.decode("utf-8")
-    front: list[str] = []
-    if text.startswith("---\n"):
-        end = text.find("\n---\n", 3)
-        if end != -1:
-            front = [ln for ln in text[4:end].split("\n") if ln and not ln.startswith("title:")]
-            text = text[end + 5:]
-    body = text.lstrip("\n")
-    if body.startswith("# "):
-        body = body.split("\n", 1)[1].lstrip("\n") if "\n" in body else ""
-    head = "\n".join(["---", f"title: {json.dumps(title, ensure_ascii=False)}", *front, "---"])
-    return f"{head}\n\n{body}".encode("utf-8")
-
-
 def _of_recording(path: str, adir: str, rid: str) -> bool:
     """`path` is a file of recording `rid` in the analysis dir `adir`: named the way the analyses
     were since 2026-06-26 (`<date>_<code>_<kind>.md`) or are now (`<date>_<kind>[_<Title>]_<code>.md`)."""
@@ -550,8 +548,8 @@ def _of_recording(path: str, adir: str, rid: str) -> bool:
 
 
 def _name_analysis(run: "_BoxRun", payload: dict) -> tuple[dict[str, tuple[bytes, bool]], list[str]]:
-    """The run's two documents as they land, each titled (`_titled`), and every other file of the
-    recording its copy held in the analysis dir, to delete in the same commit — the code-named pair
+    """The run's two documents as they land, each titled (`page_titles.titled`), and every other file
+    of the recording its copy held in the analysis dir, to delete in the same commit — the code-named pair
     of before, an untitled pair the notes' title now replaces — so a recording keeps one pair. A run
     that did not write both documents, or wrote another file of the recording, fails the job by name:
     the files it would replace must never go with nothing in their place."""
@@ -569,7 +567,7 @@ def _name_analysis(run: "_BoxRun", payload: dict) -> tuple[dict[str, tuple[bytes
     writes = {}
     for path, label in zip(files, labels):
         data, executable = run.taken.writes[path]
-        writes[path] = (_titled(data, _page_title(payload, label)), executable)
+        writes[path] = (titled(data, _page_title(payload, label)), executable)
     deletes = sorted(p for p in run.sent.digests
                      if p not in files and p not in run.taken.deletes and _of_recording(p, adir, rid))
     if deletes:

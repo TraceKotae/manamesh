@@ -42,7 +42,8 @@ composite-system case, `docs/README.md` "The estate graph").
    only door (ADR-0095). The **notes** job writes the session note and merges the
    entities it touches into the content repo's `vault/`; the agent links each entity
    once, and the worker links every other mention of the names those links use before
-   the note lands (`app/obsidianai/README.md`). The **analysis** job —
+   the note lands, and gives the note its title line — `2026-11-28 · Of Sisters and
+   Sister Ships`, the page's one title (`app/obsidianai/README.md`). The **analysis** job —
    Avernus in the DM's mode, the pirates in the player's — writes two private
    documents into `avernus-dm-vault`'s `vault/session-analysis/`; in the DM's mode it
    first reads the session's plan and the vault's running notes, and says so when

@@ -173,10 +173,10 @@ _NOTE_TEXT = ("---\nrecording_id: lChSYKIUxyBz\ndate: 2026-03-29\n---\n\n"
               "[[PlayerCharacter/Holly]] hides. Holly waits.\n")
 
 
-def _box_writing_notes(monkeypatch, others=None):
+def _box_writing_notes(monkeypatch, others=None, note=_NOTE_TEXT):
     """A run that wrote the session's note, the entity it links (new in this run) and `others`."""
     def run(job, profile, prompt_text, **k):
-        writes = {_NOTE: (_NOTE_TEXT.encode(), False), "vault/PlayerCharacter/Holly.md": (b"# Holly\n", False)}
+        writes = {_NOTE: (note.encode(), False), "vault/PlayerCharacter/Holly.md": (b"# Holly\n", False)}
         writes.update(others or {})
         return recording._BoxRun(Taken(writes=writes), "base", Sent(digests={"vault/Location/Amn.md": "d"}),
                                  "wrote the note")
@@ -194,22 +194,39 @@ def _notes_job(tmp_path, monkeypatch):
     return prof, {"id": "j7", "type": "recording_notes", "payload": payload}
 
 
-def test_notes_land_with_every_mention_of_the_session_note_linked(tmp_path, monkeypatch):
+_TITLED_HEAD = '---\ntitle: "2026-03-29 · The Stealthy Hand"\nrecording_id: lChSYKIUxyBz\ndate: 2026-03-29\n---\n\n'
+
+
+def test_notes_land_with_every_mention_of_the_session_note_linked_and_its_title_line(tmp_path, monkeypatch):
     prof, job = _notes_job(tmp_path, monkeypatch)
     other = "vault/Sessions/Session_2026-03-28_Another.md"
     other_text = b"---\nrecording_id: someoneelse\n---\n\n[[PlayerCharacter/Holly]] and Holly.\n"
     _box_writing_notes(monkeypatch, others={other: (other_text, False)})
     landed = _landing(monkeypatch)
     recording.handle_recording_notes(job, object(), _config(), prof)
+    # no title line and no heading of its own: the title is the note's name past its date
     assert landed["writes"][_NOTE] == (
-        _NOTE_TEXT.replace("[[PlayerCharacter/Holly]] hides. Holly waits.",
-                           "[[PlayerCharacter/Holly|Holly]] hides. [[PlayerCharacter/Holly|Holly]] waits.")
+        (_TITLED_HEAD + "[[PlayerCharacter/Holly|Holly]] hides. [[PlayerCharacter/Holly|Holly]] waits.\n")
         .encode(), False)
     assert landed["writes"][other] == (other_text, False)      # another session's note: as written
     assert landed["writes"]["vault/PlayerCharacter/Holly.md"] == (b"# Holly\n", False)
 
 
-def test_a_linking_pass_that_fails_lands_the_note_as_the_agent_wrote_it(tmp_path, monkeypatch):
+def test_a_note_lands_with_the_agents_title_dated_and_without_its_title_heading(tmp_path, monkeypatch, caplog):
+    prof, job = _notes_job(tmp_path, monkeypatch)
+    note = ("---\nrecording_id: lChSYKIUxyBz\ndate: 2026-03-29\ntitle: \"The Kenku's Hood\"\n---\n\n"
+            "# The Kenku's Hood\n\n## A Portrait\n[[PlayerCharacter/Holly]] hides.\n")
+    _box_writing_notes(monkeypatch, note=note)
+    landed = _landing(monkeypatch)
+    caplog.set_level("INFO")
+    recording.handle_recording_notes(job, object(), _config(), prof)
+    assert landed["writes"][_NOTE] == (
+        ('---\ntitle: "2026-03-29 · The Kenku\'s Hood"\nrecording_id: lChSYKIUxyBz\ndate: 2026-03-29\n---\n\n'
+         "## A Portrait\n[[PlayerCharacter/Holly|Holly]] hides.\n").encode(), False)
+    assert f"Titled {_NOTE}: \"2026-03-29 · The Kenku's Hood\"" in caplog.text
+
+
+def test_a_linking_pass_that_fails_lands_the_note_unlinked_and_titled(tmp_path, monkeypatch):
     prof, job = _notes_job(tmp_path, monkeypatch)
     _box_writing_notes(monkeypatch)
     landed = _landing(monkeypatch)
@@ -219,7 +236,25 @@ def test_a_linking_pass_that_fails_lands_the_note_as_the_agent_wrote_it(tmp_path
     monkeypatch.setattr(recording, "link_mentions", broken)
     out = recording.handle_recording_notes(job, object(), _config(), prof)
     assert out["status"] == "ok"
-    assert landed["writes"][_NOTE] == (_NOTE_TEXT.encode(), False)
+    assert landed["writes"][_NOTE] == ((_TITLED_HEAD + "[[PlayerCharacter/Holly]] hides. Holly waits.\n")
+                                       .encode(), False)
+
+
+def test_a_title_that_fails_lands_the_note_linked_without_its_title_line(tmp_path, monkeypatch, caplog):
+    prof, job = _notes_job(tmp_path, monkeypatch)
+    _box_writing_notes(monkeypatch)
+    landed = _landing(monkeypatch)
+
+    def broken(*a, **k):
+        raise ValueError("a title that breaks")
+    monkeypatch.setattr(recording, "session_note_title", broken)
+    out = recording.handle_recording_notes(job, object(), _config(), prof)
+    assert out["status"] == "ok"
+    assert landed["writes"][_NOTE] == (
+        _NOTE_TEXT.replace("[[PlayerCharacter/Holly]] hides. Holly waits.",
+                           "[[PlayerCharacter/Holly|Holly]] hides. [[PlayerCharacter/Holly|Holly]] waits.")
+        .encode(), False)
+    assert f"Could not title {_NOTE}; it lands without its title line" in caplog.text
 
 
 def test_task_block_carries_transcript_and_campaign():
@@ -302,14 +337,6 @@ def test_analysis_is_named_for_its_session():
 def test_analysis_refuses_a_name_part_that_is_not_plain(bad):
     with pytest.raises(RuntimeError, match="not (a )?plain"):
         recording._analysis_files(_analysis_payload(**bad))
-
-
-def test_titled_writes_the_title_line_and_drops_the_agents_heading():
-    out = recording._titled(b"# DM Analysis \xe2\x80\x94 Descent\n\n## Arc\ntext\n", "2026-03-29 · DM analysis")
-    assert out.decode() == '---\ntitle: "2026-03-29 · DM analysis"\n---\n\n## Arc\ntext\n'
-    # frontmatter the agent wrote keeps its other lines; a heading below level 1 is a section, kept
-    out = recording._titled(b"---\ntitle: old\ntags: [x]\n---\n## Table Dynamics\n", "T \"q\"")
-    assert out.decode() == '---\ntitle: "T \\"q\\""\ntags: [x]\n---\n\n## Table Dynamics\n'
 
 
 def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, monkeypatch):

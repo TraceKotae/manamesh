@@ -49,17 +49,23 @@ issues, and off-topic jokes.
    session (the title is not — it is yours to choose and may differ run to run).
    - **If a note for this `recording_id` already exists, UPDATE that file in
      place.** Read it first, then rewrite/extend its body. **Keep its existing
-     filename** — the published site URL and inbound `[[links]]` depend on it, so
-     do not rename it even if you would now pick a different title. Never create a
+     filename and its `title:` line** — the published site URL and inbound
+     `[[links]]` depend on the name, so do not rename it or retitle it even if you
+     would now pick a different title. Never create a
      second note for the same session. (This is what makes re-running a session —
      e.g. re-noting the back-catalog through this pipeline — safe and idempotent.)
    - **Otherwise create a new note** at `vault/Sessions/Session_<date>_<Title>.md`
      with a short, evocative title (3–6 words, like a chapter title — "The
      Serpent's Feather", "Krakkan's First Hunt").
    - Either way the note carries: frontmatter with `recording_id` and `date` from
-     the job; a well-structured narrative of what happened, in your own words,
-     capturing the meaningful events, decisions, and character moments; and a
-     `[[Category/Name]]` wikilink where the note first names each entity.
+     the job and a `title:` line with the session's title as you would write it,
+     punctuation and all (`title: "The Serpent's Feather"`); a well-structured
+     narrative of what happened, in your own words, capturing the meaningful
+     events, decisions, and character moments; and a `[[Category/Name]]` wikilink
+     where the note first names each entity.
+   - **Begin the body with its first section, never a title heading:** the system
+     puts the session's date before your title, and the site shows that line as the
+     page's title — a heading of your own would show as a second one.
    - **Link each entity once.** When your prose calls an entity by a shorter name
      than its file's — "Krakkan" for `Krakkan Tukktun`, "the Hand" for `Die Hand` —
      write that first link with the name you use: `[[PlayerCharacter/Krakkan Tukktun|Krakkan]]`.

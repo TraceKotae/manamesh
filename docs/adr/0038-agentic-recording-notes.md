@@ -326,3 +326,17 @@ so a recording keeps one pair. A run that did not write both documents fails its
 would replace never go with nothing in their place. The cost is time: an analysis lands after its
 notes instead of beside them. The older pairs were renamed and titled by hand in the DM vault
 (Daniel: *"D5 yes"*). `app/obsidianai/src/worker/recording_scan.py`, `handlers/recording.py`.
+
+## Amendment 2026-11-30 — the session note is titled by the worker (session-notes-title-line)
+
+Quartz v5, which builds the players' wikis since 2026-11-21, titles a page that has no `title:` line
+by its file's name, so every session page showed `Session_2026-11-28_Of_Sisters_and_Sister_Ships`
+and the note's own heading below it as a second title. The notes handler now writes the title line
+after the link pass, in the note's own commit, as it does for the analyses since 2026-11-15:
+`2026-11-28 · Of Sisters and Sister Ships`, the date first because the players' explorer sorts a
+folder's pages by title (Daniel, 2026-11-30: *"D1 a"*), and drops a title heading of the agent's
+own. The title is the agent's — its `title:` line, which the prompt asks for, else the heading the
+note opens with, else the filename past the date — so a note run again keeps its title, as it keeps
+its filename. A title that fails lands the note without the line, as a link pass that fails lands it
+without its links. The older session notes of both campaigns are titled by the same code
+(`app/obsidianai/src/page_titles.py`), never by re-running their notes jobs.

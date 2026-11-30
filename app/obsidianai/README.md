@@ -219,8 +219,17 @@ mention of the names those links use, in the same commit (`src/mention_links.py`
 `handlers/recording.py`). It links nothing the agent did not: a link's names are its file's name and
 its text, only a name with a capital letter spreads, and a name two files share links neither. Every
 link it writes — and every link with a folder the note had — carries its text, so a page reads the
-same under Quartz v4 and v5. A pass that fails lands the note as the agent wrote it, and the journal
-says so (`Could not link the mentions of …`); a good one logs `Linked <note>: N mention(s) linked`.
+same under Quartz v4 and v5. A pass that fails lands the note with the agent's links alone, and the
+journal says so (`Could not link the mentions of …`); a good one logs `Linked <note>: N mention(s) linked`.
+
+**A session note carries its title line** (since 2026-11-30, [[session-notes-title-line]], ADR-0038's
+amendment of that day): after the links, the worker writes the note's `title:` line —
+`2026-11-28 · Of Sisters and Sister Ships`, the date first because the players' explorer sorts a
+folder's pages by title — and drops a title heading of the agent's own, so the players' page shows one
+title (`src/page_titles.py`, the analyses' titling too). The title is the agent's own `title:` line, else
+the heading the note opens with, else its filename past the date; a note run again keeps its title. A
+title that fails lands the note without the line, and the journal says so (`Could not title …`); a good
+one logs `Titled <note>: '<title>'`. The older notes are titled by the same code, run by hand.
 
 **The DM's analysis waits for its session's notes and is named for the session** (since 2026-11-15,
 [[dm-analysis-filenames]], ADR-0038's amendment of that day). The scanner holds an analysis job-file
