@@ -275,6 +275,41 @@ sudo hub-demand poke omada && sudo systemctl start omada-stats   # normal run he
 sudo systemctl start omada-reporter          # row green, resolved notice
 ```
 
+### Reading a link: the access point's uplink, and Wi-Fi against a wired box
+
+The Viewer app reads the access point's own link to the switch — speed, duplex, the switch port, and
+the link's error and drop counters since the access point started — and each radio's channel and
+width. The switch's side of a port it does not read: `switches/<mac>/ports` answers `-1600`
+(*Unsupported request path*), and the switch's own record lists its ports' settings alone (profile,
+override, PoE mode), so that side is read on the controller's page (2026-11-30, [[ap-uplink-gigabit]]).
+
+```sh
+B=sites/6674379b6b9920278859b257
+sudo omada-stats --env-file "$ENV" --raw "$B/aps/00-00-5E-00-53-08/wired-uplink"  # rate "1000"/"100"; duplex 2 = full; linkSpeed 3 = 1000M, 2 = 100M
+sudo omada-stats --env-file "$ENV" --raw "$B/aps/00-00-5E-00-53-08/radios"        # wp2g/wp5g: actualChannel, bandWidth, maxTxRate
+sudo omada-stats --env-file "$ENV" --raw "$B/lan-profiles?page=1&pageSize=50"     # port profiles: EEE, flow control, PoE — no speed
+```
+
+What Wi-Fi carries to a wired box: nixci pulls a large file from msa2's nix cache for 30 s — msa2,
+the switch, port 3, the access point, nixci — over a path that already exists (`srv_acc_nixcache`)
+and runs direct: msa2's `netbird-mesh status -d` shows nixci P2P on its `192.168.36.x` address. For
+numbers that compare, nixci is on the 5 GHz radio: `radioId` 1 in its row of
+`"$B/clients?page=1&pageSize=100"`. After the access point restarts, the boxes on 36 wait on 2.4 GHz
+until wifi.nix brings them back (`control/lan/README.md`, «Wi-Fi»).
+
+```sh
+# on msa2: a big store path, sent as it is (its narinfo reads Compression: none)
+nix path-info -rs /run/current-system | sort -k2 -n | tail -3
+# on nixci, as daniel: the narinfo's URL, then 30 s of it
+curl -s http://100.94.12.253:5000/<hash>.narinfo | grep -E '^(URL|Compression):'
+curl -s -o /dev/null -m 30 -w '%{size_download} %{speed_download}\n' "http://100.94.12.253:5000/<URL>"
+# bytes/s × 8 / 1e6 = Mbit/s; exit 28 with bytes is the 30 s running out, as meant —
+# 0 bytes or any other exit is a failed read, not a slow link
+```
+
+nixci on the 5 GHz radio read 86.0 Mbit/s through the 100 Mbit link and 337.3 once it ran at
+gigabit; forgebee, at −70 dBm, 249.2 (2026-11-30, [[ap-uplink-gigabit]]).
+
 ## The stranger check (`lan-stranger`)
 
 The same tool, app and token do a second job on msa2. Once an hour (`lan-stranger.timer`, at

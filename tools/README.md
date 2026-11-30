@@ -158,14 +158,23 @@ in: manamesh, or estate-lib (below).
   `squash_commit_message`, and main's tip read back as that commit — or, for a branch of one
   commit, unsquashed (`squash=false`), so that main's tip is the branch's commit itself and a
   system built from it beforehand, for `switch-to-configuration dry-activate` on the box, is
-  the very one the box builds (forgebee, 2026-11-25 and 2026-11-29). On the forge the box
-  repos squash by default (`squash_option` `default_on`: probepi, wallbee), so a merge request
-  opened there carries `squash=true`, and the merge call's `squash=false` does not clear it —
-  probepi !38 was squashed anyway, its message cut to the title (2026-11-29). There, clear the
-  merge request's own `squash` first (untried), and pass `squash_commit_message` either way.
+  the very one the box builds (forgebee, 2026-11-25 and 2026-11-29). The box repos squash by
+  default on both GitLabs (`squash_option` `default_on`: probepi and wallbee on the forge, nixci
+  and forgebee on msa2's, read 2026-11-30), so a merge request opened in the web page carries
+  `squash=true`, and the merge call's `squash=false` does not clear it — probepi !38 was squashed
+  anyway, its message cut to the title (2026-11-29). Open it through the API with `squash=false`
+  instead: nixci !102, forgebee !42 and wallbee !51 carried `squash=false` and merged unsquashed,
+  each branch's commit main's tip (2026-11-30); pass `squash_commit_message` either way, and take
+  the `sha=` from `git rev-parse`, never typed — a sha typed wrong is refused, as it should be.
   It merges once `estate-sync.sh` says the estate is in sync. A free turn is not that: a run
   frees its turn when main's gate has finished, before the boxes have applied, so wait for them
-  with `tools/merge-watch.sh watch <main's tip> --all`, then ask `estate-sync.sh`.
+  with `tools/merge-watch.sh watch <main's tip> --all`, then ask `estate-sync.sh`. Read a box after
+  its switch, never by logging in again and again during it: a session that ends while
+  `switch-to-configuration` reloads the logged-in users' units can fail the switch — *"Error: Failed
+  to get GID for daniel"* on forgebee at 15:48:11Z on 2026-11-30, daniel's user manager stopping that
+  second while a watcher logged in every 30 s (the cause inferred). The system part had gone live; the
+  self-update's receipt said `failed`, and its next tick, started by hand, found main's tip running
+  and recorded it applied.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
   ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), two runs started together

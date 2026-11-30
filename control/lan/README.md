@@ -153,7 +153,7 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 |---|---|---|
 | 1 | All | trunk to the router |
 | 2 | 22 | admin seat |
-| 3 | All | trunk to the access point — the link negotiates 100 Mbit/s (the port is on auto; ports 1, 2, 5, 7 and 8 negotiate 1000), and traffic between Wi-Fi and the wired boxes ran at ~85 Mbit/s both ways (NixMain ↔ msa2, 2026-10-16). A power cycle of the access point brought the link back at 100 again, on both sides (2026-10-16), and it stays so for now (Daniel: *"Its still 6 times as fast as relayed."*) |
+| 3 | All | trunk to the access point, which takes its power over this cable — at 1000 Mbit/s since 2026-11-30, when its 15 cm patch cable was swapped for one of another make: the old one, of the model most of the gear's patch cables are (the trunk on port 1 among them, at 1000), had held the link at 100 since at least 2026-10-16, through power cycles and a cold start, with ports, access point and settings unchanged. Wi-Fi to a wired box then: nixci on 5 GHz pulled from msa2 at 86 Mbit/s before the swap and 337 after, forgebee at 249 ([[ap-uplink-gigabit]]; how both are read: [`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md), «Reading a link») |
 | 4 | 23 | the Hue bridge alone (on 23 since 2026-11-28; on 31 from 2026-10-15 through a VLAN override) — the port follows its profile, no override, and with it spanning tree is off, as on ports 5, 7 and 8 |
 | 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
 | 6 | 26 | empty since watchpi retired (2026-11-13; its wire from 2026-10-16) |
@@ -169,7 +169,9 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 
 The access point carries HouseWiFi on both its radios: 2.4 GHz as `00-00-5E-00-53-09` on
 channel 11, and 5 GHz as `00-00-5E-00-53-0A` on channel 100, which the radio must watch for radar
-before it may send (read from forgebee, 2026-11-24). A dual-band client picks between them by
+before it may send (read from forgebee, 2026-11-24). A restart can move both: after the access
+point's on 2026-11-30 they were 6 and 104, the 5 GHz one again watched for radar, at 80 MHz (the
+controller's radio read, 11 and 100 just before). A dual-band client picks between them by
 signal. On the evening of 2026-11-24 forgebee, on the 2.4 GHz radio at −68 dBm, lost its internet
 paths a minute or two at a time for four hours, while the boxes on 5 GHz kept theirs, and so did
 probepi on 31, 2.4 GHz alone, at −50 dBm ([[forge-sidecar-mesh-drops]]). So the estate's boxes on 36 —
@@ -180,6 +182,18 @@ way back red on its host row: estate-lib's `wifi.nix` ([[wifi-5ghz-fallback]]). 
 radio and stay there until the way back first runs, five minutes after the boot: forgebee did on
 2026-11-25, its first scan probably taken before it heard the 5 GHz radio, which a client may only
 listen for on a channel watched for radar ([[wifi-5ghz-evening-readback]]).
+
+The access point's restart of 2026-11-30, when its cable was swapped (Changing it), ran the fallback
+on all three outside a VM for the first time: each came back on the 2.4 GHz radio while the 5 GHz one
+listened for radar, and the way back took wallbee and forgebee to channel 104 at 12:07 and 12:09Z,
+each off the network for about a second. nixci's scans, taken while joined to the 2.4 GHz radio,
+never listed that radio — four in 33 minutes, which listed the GL.iNet's on channel 36 — so its way
+back never tried, and its row paged at 12:32Z; a join asked for by name scanned unjoined and took it
+there in 9 s. Since then the way back joins whether or not its scan saw the radio (estate-lib's
+`wifi.nix`, [[ap-uplink-gigabit]]): fired on nixci that afternoon, the 5 GHz radio gone from its list
+2 min 21 s after it was put on the 2.4 GHz one, it was back in about a second. Where no 5 GHz radio
+answers at all, each run's join costs about half a minute off the network before NetworkManager falls
+back by itself (32 and 33 s in the module's VM test), and the second such run reds the box's row.
 
 ## The power plugs
 
@@ -436,13 +450,21 @@ power plugs among them, were associated again when read five and a half minutes 
 Until it reconnects, the controller shows it at status 13 with the uptime it had before the
 cut; its own uptime, once it reads connected again, is the witness that it restarted.
 
+Gatus and the estate's off-switch check run on Wi-Fi boxes now (wallbee, forgebee), so a cut blinds
+them too. At the cable swap of 2026-11-30 — the access point up again at 12:03Z ([[ap-uplink-gigabit]])
+— Gatus failed its probes from 12:02 to 12:06Z with no page, and forgebee's `estate-off-check`,
+started inside the cut, found no route to any box in three tries over 180 s and paged
+`hosts/forgebee` at 12:06:38Z, until its next run passed at 12:32Z. The boxes on 36 came back on the
+2.4 GHz radio (Wi-Fi, above).
+
 A cold start of all four — plug-gear's power off for thirty seconds by its own timer,
 2026-10-16 21:14Z — took the network about six minutes: HouseWiFi carried again about
 three and three-quarter minutes after the power came back, TempM a minute later, and the
 router, the controller and the internet answered NixMain six minutes after the cut; the
 access point re-provisioned once more as the controller came up, a drop of about ten seconds.
 Every device came back at its reserved address, the controller's whole configuration read back
-unchanged, and the access point's link on port 3 came back at 100 Mbit/s again.
+unchanged, and the access point's link on port 3 came back at 100 Mbit/s again — its patch
+cable's fault, found on 2026-11-30 (Switch ports).
 
 **Firmware and restarts.** The gear takes its firmware by itself: the controller's Periodic
 Upgrade (Global View → Firmware → Periodic Upgrade) checks every day on the Stable channel — the
