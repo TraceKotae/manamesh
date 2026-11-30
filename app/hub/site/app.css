@@ -1687,6 +1687,10 @@ body { overscroll-behavior-y: contain; }
 .pl-slug:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .pl-many { margin-left: auto; flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
            font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+/* A goal with no session planned: a row and no bar, Daniel's priority word where a lane says how
+   many wait on it ([[board-goals-without-sessions]]) — a word, in --dim, never a hue. */
+.pl-prio { margin-left: auto; flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
+           font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .pl-next { margin-top: 1px; font-size: 11.5px; color: var(--dim); overflow: hidden;
            text-overflow: ellipsis; white-space: nowrap; }
 .pl-next b { font-weight: 400; color: var(--ink-2); }

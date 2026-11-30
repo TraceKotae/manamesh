@@ -402,7 +402,7 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(self.lane(p, "q")["sessions"][0]["waits"]["on"], ["loose"])
         self.assertEqual(self.at(p, "r"), [(1, 1, "waits")])
         self.assertEqual(p["edges"], [])
-        self.assertEqual(p["unplanned"], ["intent"])
+        self.assertEqual([u["goal"] for u in p["unplanned"]], ["intent"])
 
     def test_a_closed_blocker_is_satisfied(self):
         self.t.add("gone", task(title="Gone", description="d", area="a", type="change",
@@ -487,14 +487,51 @@ class ThePlan(unittest.TestCase):
         self.assertEqual([lane["state"] for lane in p["lanes"]],
                          ["ready", "ready", "once", "waits", "waits"])
 
-    def test_a_goal_whose_sessions_have_all_settled_is_named_with_those_never_planned(self):
+    def test_a_goal_whose_sessions_have_all_settled_has_a_row_with_those_never_planned(self):
+        """Daniel, 2026-11-30: a goal whose every session has settled is among the goals with no
+        session planned, marked so; one whose sessions were all dropped has none yet, as the tool's
+        board says."""
         self.add("x", parent="g")
         self.goal("g", (1, "done", {"tasks": "[[x]]", "record": "done"}),
                   (2, "dropped", {"tasks": "[[x]]", "record": "dropped"}))
         self.add("bare", type="goal")
+        self.goal("gone", (1, "dropped", {"tasks": "[[x]]", "record": "dropped"}))
         p = self.plan()
         self.assertEqual(p["lanes"], [])
-        self.assertEqual(p["unplanned"], ["bare", "g"])
+        self.assertEqual(p["unplanned"], [
+            {"goal": "bare", "waits": None, "settled": False, "tasks": 0, "priority": "later"},
+            {"goal": "g", "waits": None, "settled": True, "tasks": 1, "priority": "later"},
+            {"goal": "gone", "waits": None, "settled": False, "tasks": 0, "priority": "later"}])
+
+    def test_a_goal_with_no_session_planned_says_what_it_holds_and_waits_on_in_the_pages_order(self):
+        """What waits on nothing first, then by Daniel's priority word — a goal nested under a goal
+        riding its parent's — then by name ([[board-goals-without-sessions]]). The tasks it holds
+        are its own work: a task under a task under it counts, an epic's task and a watch do not."""
+        self.add("dep")                                                  # open work, in no goal
+        self.add("zz-front", type="goal", priority="front")
+        self.add("t1", parent="zz-front")
+        self.add("t2", parent="t1")                                      # its work too
+        self.add("w1", parent="zz-front", type="watch")                  # a watch is no task
+        self.add("mm-next", type="goal", priority="next", blocked_by="dep")
+        self.add("aa-later", type="goal", priority="later")
+        self.add("epic", type="goal", parent="zz-front")                 # rides front
+        self.add("e1", parent="epic")                                    # the epic's, not its parent's
+        self.add("kk-held", type="goal", status="blocked")
+        self.add("sub", type="goal", parent="kk-held")                   # waits through it
+        p = self.plan()
+        rows = {u["goal"]: u for u in p["unplanned"]}
+        self.assertEqual([u["goal"] for u in p["unplanned"]],
+                         ["epic", "zz-front", "aa-later", "mm-next", "kk-held", "sub"])
+        self.assertEqual({g: u["tasks"] for g, u in rows.items()},
+                         {"epic": 1, "zz-front": 2, "aa-later": 0, "mm-next": 0, "kk-held": 0,
+                          "sub": 0})
+        self.assertEqual(rows["epic"]["priority"], "front")
+        self.assertEqual(rows["mm-next"]["waits"],
+                         {"on": ["dep"], "until": None, "blocked": False, "via": None})
+        self.assertEqual(rows["sub"]["waits"],
+                         {"on": [], "until": None, "blocked": True, "via": "kk-held"})
+        self.assertEqual({g for g, u in rows.items() if u["waits"] is None},
+                         {"epic", "zz-front", "aa-later"})
 
     def test_a_cycle_places_nothing_and_never_hangs(self):
         """Lint's to refuse; the collector must still finish and draw every session."""

@@ -145,38 +145,53 @@ const knows = () => Boolean(snap?.counts && "waiting" in snap.counts);
 // place is its next session's, as the collector's plan says it (`plan`, board/v4): it waits when
 // it, a goal above it, or a task of that session waits on open work. quiet-hours-removed shows why:
 // its own row waits on nothing, but its first session's task waits on pi-consolidation's work, so
-// the board filed it under "once its precondition holds" while the plan drew it waiting. A goal no
-// session is planned for has only its own wait; a feed from before the plan keeps the rule the page
-// used before it — the goal's own wait, then its next session's precondition.
-let laneIdx = { of: undefined, by: new Map() };
-function laneOf(slug) {
+// the board filed it under "once its precondition holds" while the plan drew it waiting.
+//
+// ⭐ A goal no session is planned for has a place of its own (Daniel, 2026-11-30,
+// [[board-goals-without-sessions]]: "same group as plan"). The plan gives each a row (board/v6,
+// `unplanned`) with what it waits on: one that waits goes with what waits, and one that waits on
+// nothing sits under "no session planned" — never under "can start now", where it sat while the
+// arcs gave it its own wait alone, 18 such goals on 2026-11-30 among 5 that could start. A feed
+// from before board/v6 names those goals only, and a feed from before the plan names nothing: the
+// page then keeps the rule it used before them — the goal's own wait, then its next session's
+// precondition.
+let laneIdx = { of: undefined, by: new Map(), bare: new Map() };
+function planIndex() {
   if (laneIdx.of !== snap) {
     const lanes = Array.isArray(snap?.plan?.lanes) ? snap.plan.lanes : [];
-    laneIdx = { of: snap, by: new Map(lanes.map((l) => [l.goal, l])) };
+    const rows = Array.isArray(snap?.plan?.unplanned) ? snap.plan.unplanned : [];
+    laneIdx = { of: snap, by: new Map(lanes.map((l) => [l.goal, l])),
+                bare: new Map(rows.filter((u) => u && typeof u === "object").map((u) => [u.goal, u])) };
   }
-  return laneIdx.by.get(slug) ?? null;
+  return laneIdx;
 }
+const laneOf = (slug) => planIndex().by.get(slug) ?? null;
+const bareOf = (slug) => planIndex().bare.get(slug) ?? null;
 function startOf(g) {
   const lane = laneOf(g.slug);
   if (lane) return lane.state;
+  const bare = bareOf(g.slug);
+  if (bare) return bare.waits ? "waits" : "unplanned";
   if (g.waits) return "waits";
   const n = g.walk?.next;
   return n && n.status !== "running" && n.precondition ? "once" : "ready";
 }
 // What a goal waits on, as its arc says it: its next session's wait, which holds its own.
 const goalWait = (g) => (startOf(g) === "waits"
-  ? laneOf(g.slug)?.sessions?.[0]?.waits ?? g.waits : null);
+  ? laneOf(g.slug)?.sessions?.[0]?.waits ?? bareOf(g.slug)?.waits ?? g.waits : null);
 const waitOf = (n) => (n.walk ? goalWait(n) : n.waits);
 const readyFirst = (ns) => (knows()
   ? [...ns.filter((n) => !waitOf(n)), ...ns.filter((n) => waitOf(n))] : ns);
 
 // An arc's place: 0 can start now, or runs; 1 can start once its next session's precondition
 // holds — prose, which nothing can read, so it may still have to wait — or once the work it is
-// planned after is done; 2 waits on other work or a date.
-const TIER_OF = { ready: 0, running: 0, once: 1, waits: 2 };
+// planned after is done; 2 has no session planned, so none can start, and waits on nothing — its
+// sessions are designed when it is picked up; 3 waits on other work or a date.
+const TIER_OF = { ready: 0, running: 0, once: 1, unplanned: 2, waits: 3 };
 const tierOf = (g) => TIER_OF[startOf(g)] ?? 0;
-const TIER_LABEL = [null, "once its precondition holds", "waits on other work or a date"];
-const byTier = (gs) => (knows() ? [0, 1, 2].flatMap((k) => gs.filter((g) => tierOf(g) === k)) : gs);
+const TIER_LABEL = [null, "once its precondition holds", "no session planned",
+                    "waits on other work or a date"];
+const byTier = (gs) => (knows() ? [0, 1, 2, 3].flatMap((k) => gs.filter((g) => tierOf(g) === k)) : gs);
 
 // The day a row waits for, in the page's words — "Fri 27 Nov", the year only when it is not the
 // year the board was read in — or as written, should it be no date a calendar has (the tool's
@@ -410,7 +425,7 @@ function renderBoard() {
       : "";
   }
 
-  // The arcs in three groups, each in the tool's order, and a legend where each later one
+  // The arcs in four groups, each in the tool's order, and a legend where each later one
   // starts — so an arc's place says why it is there.
   const arcs = $("arcs");
   arcs.textContent = "";
@@ -764,7 +779,13 @@ function drawHistory(force = false) {
 // is a faint line; a finger or the pointer on a goal brightens its own and its soft `after:`, and
 // dims every goal it shares none with. The goals
 // others wait on come first with how many, then by name; what waits comes last, dimmed. A goal no
-// session is planned for is named beneath the plan, never drawn. A tap on a goal's name opens its
+// session is planned for has a row and no bar (Daniel, 2026-11-30, [[board-goals-without-sessions]]:
+// "Own group, before waits"): under a legend of its own between what can start and what waits, by his
+// priority word, then by name, saying whether it has no sessions yet or every session settled and the
+// open tasks it holds — and one that waits goes with what waits, saying what it waits on. A feed from
+// before board/v6 names those goals only, and the plan names them beneath it as it did then. It
+// dims with every goal a finger does not touch, and brightens nothing of its own: no wait between
+// goals can reach a goal that has no session to hold it. A tap on a goal's name opens its
 // file, as everywhere on the board.
 //
 // ⚠ A feed from before the field has no plan, which is not "nothing is planned": the plan says
@@ -776,9 +797,11 @@ const PL_WHY = { ready: "can start now", running: "running", queued: "after the 
 const PL_KEYS = [["ready", "can start now"], ["running", "running"],
                  ["once", "can start once its precondition holds"],
                  ["queued", "after the session before it"], ["waits", "waits on other work or a date"]];
+const PL_PRIORITIES = ["front", "next", "later"];
 
 // The collector's plan, checked before a single bar is drawn from it and joined to each goal's own
-// sessions for their titles — or {unread: why}.
+// sessions for their titles — or {unread: why}. `named` is what a feed from before board/v6 says of
+// the goals no session is planned for, and `bare` what a board/v6 feed does: never both.
 function planModel() {
   if (!snap || snap.collected_at === null) return { unread: "the board has not been read" };
   const p = snap.plan;
@@ -806,7 +829,26 @@ function planModel() {
     lanes.push({ goal: l.goal, state: l.state, sessions,
                  unblocks: Array.isArray(l.unblocks) ? l.unblocks : [] });
   }
-  return { lanes, edges: p.edges, unplanned: p.unplanned };
+  const named = p.unplanned.filter((u) => typeof u === "string");
+  if (named.length && named.length !== p.unplanned.length) return bad;
+  const bare = [];
+  for (const u of named.length ? [] : p.unplanned) {
+    if (!goals.get(u?.goal) || !PL_PRIORITIES.includes(u.priority) || !Number.isInteger(u.tasks)
+        || typeof u.settled !== "boolean" || !(u.waits === null || Array.isArray(u.waits?.on))) {
+      return bad;
+    }
+    bare.push({ goal: u.goal, waits: u.waits, settled: u.settled, tasks: u.tasks,
+                priority: u.priority });
+  }
+  return { lanes, edges: p.edges, named, bare };
+}
+
+// What a goal no session is planned for says beside its name: what it waits on, if anything, whether
+// it has no sessions yet or every one it had has settled, and the open tasks it holds.
+function bareLine(U) {
+  const held = U.tasks === 0 ? "no open task" : `${U.tasks} open task${U.tasks === 1 ? "" : "s"}`;
+  return [U.waits ? waitLine(U.waits) : null,
+          U.settled ? "every session settled" : "no sessions yet", held].filter(Boolean).join(" · ");
 }
 
 // The readout under a finger: what the session is, why it sits where it does, and what it holds.
@@ -846,16 +888,29 @@ function drawPlan(force = false) {
     box.innerHTML = `<p class="hc-unread">unread — ${esc(M.unread)}</p>`;
     return;
   }
-  const named = M.unplanned.length
-    ? ` ${M.unplanned.length === 1 ? "One goal has" : `${M.unplanned.length} goals have`} no session `
-      + `planned and ${M.unplanned.length === 1 ? "is" : "are"} not drawn: `
-      + M.unplanned.map((g) => `<a class="pl-un" href="#${esc(g)}">${esc(g)}</a>`).join(", ") + "."
+  // A feed from before board/v6 names the goals no session is planned for, beneath the plan.
+  const named = M.named.length
+    ? ` ${M.named.length === 1 ? "One goal has" : `${M.named.length} goals have`} no session `
+      + `planned and ${M.named.length === 1 ? "is" : "are"} not drawn: `
+      + M.named.map((g) => `<a class="pl-un" href="#${esc(g)}">${esc(g)}</a>`).join(", ") + "."
     : "";
-  if (!M.lanes.length) {
+  if (!M.lanes.length && !M.bare.length) {
     box.innerHTML = '<p class="hc-unread">no session is planned</p>';
-    note.innerHTML = `<p>${named.trim()}</p>`;
+    note.innerHTML = named ? `<p>${named.trim()}</p>` : "";
     return;
   }
+
+  // The rows in the order they are drawn: the goals whose next session waits on nothing; the goals no
+  // session is planned for that wait on nothing, under a legend of their own; then everything that
+  // waits, under its legend — the goals with a planned session first, then those with none. The
+  // collector's lanes and rows each come with what waits last.
+  const free = M.bare.filter((U) => !U.waits), held = M.bare.filter((U) => U.waits);
+  const firstWait = M.lanes.findIndex((L) => L.state === "waits");
+  const cut = firstWait < 0 ? M.lanes.length : firstWait;
+  const rows = [...M.lanes.slice(0, cut).map((L) => ({ L, waits: false })),
+                ...free.map((U) => ({ U, waits: false })),
+                ...M.lanes.slice(cut).map((L) => ({ L, waits: true })),
+                ...held.map((U) => ({ U, waits: true }))];
 
   // The names, beside the rows they name: two columns that must line up, so every height here is
   // the stylesheet's too, and check.py measures that each name sits on its own row.
@@ -867,44 +922,59 @@ function drawPlan(force = false) {
   const head = document.createElement("div");
   head.className = "pl-head";
   labs.appendChild(head);
-  const firstWait = M.lanes.findIndex((L) => L.state === "waits");
-  const ys = [], labEls = [];
-  let y = PL_HEAD;
-  M.lanes.forEach((L, li) => {
-    if (li === firstWait) {
+  const ys = [], laneY = new Map(), labEls = [], bareEls = [];
+  let y = PL_HEAD, legend = 0;
+  for (const row of rows) {
+    const tier = row.waits ? 3 : row.U ? 2 : 0;
+    if (tier > legend) {
       const g = document.createElement("div");
       g.className = "pl-group";
-      g.textContent = TIER_LABEL[2];
+      g.textContent = TIER_LABEL[tier];
       labs.appendChild(g);
       y += PL_GROUP;
+      legend = tier;
     }
     ys.push(y);
+    if (row.L) laneY.set(row.L, y);
     y += PL_ROW;
+    const goal = row.L ? row.L.goal : row.U.goal;
     const lab = document.createElement("div");
-    lab.className = `pl-lab${L.state === "waits" ? " waits" : ""}`;
-    lab.dataset.goal = L.goal;
+    lab.className = `pl-lab${row.U ? " bare" : ""}${row.waits ? " waits" : ""}`;
+    lab.dataset.goal = goal;
     const top = document.createElement("div");
     top.className = "pl-top";
     const a = document.createElement("a");
     a.className = "pl-slug";
-    a.href = `#${L.goal}`;
-    a.textContent = L.goal;
+    a.href = `#${goal}`;
+    a.textContent = goal;
     top.appendChild(a);
-    if (L.unblocks.length) {
-      const many = document.createElement("span");
-      many.className = "pl-many";
-      many.textContent = `${L.unblocks.length} wait${L.unblocks.length > 1 ? "" : "s"} on it`;
-      top.appendChild(many);
-    }
-    lab.appendChild(top);
-    const s0 = L.sessions[0], nx = document.createElement("div");
+    const nx = document.createElement("div");
     nx.className = "pl-next";
-    nx.innerHTML = (L.state === "waits" ? `${esc(waitLine(s0.waits))} · `
-      : L.state === "running" ? "running " : "") + `<b>#${s0.n} ${esc(s0.title)}</b>`;
-    lab.appendChild(nx);
+    if (row.L) {
+      const L = row.L;
+      if (L.unblocks.length) {
+        const many = document.createElement("span");
+        many.className = "pl-many";
+        many.textContent = `${L.unblocks.length} wait${L.unblocks.length > 1 ? "" : "s"} on it`;
+        top.appendChild(many);
+      }
+      const s0 = L.sessions[0];
+      nx.innerHTML = (L.state === "waits" ? `${esc(waitLine(s0.waits))} · `
+        : L.state === "running" ? "running " : "") + `<b>#${s0.n} ${esc(s0.title)}</b>`;
+      labEls[M.lanes.indexOf(L)] = lab;
+    } else {
+      // Daniel's priority word where a lane says how many wait on it: no wait between goals reaches
+      // a goal that has no session to hold one.
+      const pr = document.createElement("span");
+      pr.className = "pl-prio";
+      pr.textContent = row.U.priority;
+      top.appendChild(pr);
+      nx.textContent = bareLine(row.U);
+      bareEls.push(lab);
+    }
+    lab.append(top, nx);
     labs.appendChild(lab);
-    labEls.push(lab);
-  });
+  }
 
   const Ht = y;
   const N = Math.max(1, ...M.lanes.flatMap((L) => L.sessions.map((s) => s.col + 1)));
@@ -912,7 +982,8 @@ function drawPlan(force = false) {
   const W = Math.ceil(colW * N) + 8;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${Ht}`, width: W, height: Ht, role: "img",
                              "aria-label": "the plan: every planned session in order — what can "
-                                         + "start now, and what waits on what" }, plot);
+                                         + "start now, and what waits on what — and a row for "
+                                         + "each goal with no session planned" }, plot);
   const x = (k) => 1 + k * colW;
   for (let k = 1; k < N; k++) {
     svgEl("line", { class: "pl-col", x1: x(k), x2: x(k), y1: PL_HEAD - 4, y2: Ht }, svg);
@@ -933,11 +1004,11 @@ function drawPlan(force = false) {
     const g = svgEl("g", { class: `pl-lane${L.state === "waits" ? " waits" : ""}`,
                            "data-goal": L.goal }, svg);
     laneGs.push(g);
-    const yc = ys[li] + PL_ROW / 2;
+    const ly = laneY.get(L), yc = ly + PL_ROW / 2;
     for (const s of L.sessions) {
       const x0 = x(s.col) + 3, w = colW - 6;
       geo.set(`${L.goal}#${s.n}`, { x0, x1: x0 + w, y: yc });
-      const hit = svgEl("rect", { class: "pl-hit", x: x0 - 3, y: ys[li] + 3, width: colW,
+      const hit = svgEl("rect", { class: "pl-hit", x: x0 - 3, y: ly + 3, width: colW,
                                   height: PL_ROW - 6 }, g);
       const bar = svgEl("rect", { class: `pl-bar s-${s.state}`, x: x0, y: yc - PL_BAR / 2, width: w,
                                   height: PL_BAR, rx: 4, "data-goal": L.goal, "data-n": s.n }, g);
@@ -985,6 +1056,7 @@ function drawPlan(force = false) {
     const off = (k) => li !== null && k !== li && !near[li].has(k);
     laneGs.forEach((g, k) => g.classList.toggle("dim", off(k)));
     labEls.forEach((e, k) => e.classList.toggle("dim", off(k)));
+    bareEls.forEach((e) => e.classList.toggle("dim", li !== null));
     base.classList.toggle("dim", li !== null);
     if (li === null) return;
     for (const e of M.edges) {
@@ -1003,7 +1075,9 @@ function drawPlan(force = false) {
   const n = (st) => M.lanes.filter((L) => L.state === st).length;
   const total = M.lanes.reduce((acc, L) => acc + L.sessions.length, 0);
   sum.textContent = [n("running") ? `${n("running")} running` : null, `${n("ready")} can start now`,
-                     `${n("once")} once a precondition holds`, `${n("waits")} waiting`,
+                     `${n("once")} once a precondition holds`,
+                     free.length ? `${free.length} with no session planned` : null,
+                     `${n("waits") + held.length} waiting`,
                      `${total} sessions in ${M.lanes.length} goals`].filter(Boolean).join(" · ");
   const keys = PL_KEYS.filter(([st]) => st !== "running" || n("running"));
   note.innerHTML = `<div class="pl-keys">${keys.map(([st, w]) => plKey(st, w)).join("")}</div>`
@@ -1011,7 +1085,10 @@ function drawPlan(force = false) {
     + "before it in its goal and after anything it waits on, so its column counts the steps in "
     + "front of it, never days. A date, or a wait on work no session holds, is one step too, so "
     + "nothing that waits sits in <b>now</b>. A precondition written in prose cannot be read, so an "
-    + `outlined bar may still have to wait.${named}</p>`;
+    + "outlined bar may still have to wait."
+    + (M.bare.length ? " A goal with <b>no session planned</b> has a row and no bar: its sessions "
+      + "are designed when it is picked up." : "")
+    + `${named}</p>`;
 }
 
 $("board-views").addEventListener("click", (ev) => {

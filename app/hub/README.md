@@ -2102,10 +2102,15 @@ orders and dims by that alone:
   what it waits on: `waits on house-resolver`, `waits until Wed 2 Dec` — the year too when it is not
   the year the board was read in, and no reason beside it — or `waits on pi-consolidation · through
   press-refinements` for a task whose goal waits;
-* the arcs come in three groups, each under a legend: can start now; once its precondition holds,
-  since a session's `precondition:` is prose that nothing can read and may hold already; and waits
-  on other work or a date, dimmed, each naming what it waits on. An arc's group is its next session's place
-  in the plan (below) — one rule in both views. `next up` names the first arc that can start now;
+* the arcs come in four groups, each under a legend: can start now; once its precondition holds,
+  since a session's `precondition:` is prose that nothing can read and may hold already; no session
+  planned, a goal with no sessions yet or with every session settled that waits on nothing — no
+  session of it can start, and its sessions are designed when it is picked up; and waits on other
+  work or a date, dimmed, each naming what it waits on. An arc's group is its next session's place
+  in the plan (below), and a goal no session is planned for takes its row's — one rule in both
+  views. Until 2026-11-30 such a goal had its own wait alone, so one that waited on nothing sat
+  under can start now: 18 of the 23 arcs there, beside the plan's 5 ([[board-goals-without-sessions]]).
+  `next up` names the first arc that can start now;
 * the band counts the **tasks** that can start and the tasks that wait — a goal and a watch are
   rows, not work that starts. The `blocked` count, which counted goals and missed every task
   that waits through its goal, is gone, and so are `front` and `next`, which the buckets' own
@@ -2167,9 +2172,21 @@ nothing that waits is drawn there (below).
 * **The collector places every session; the page draws it.** `plan` on the feed (`board/v4`, and
   since `board/v5` every wait says the day it waits for, `until`): each
   goal's running session, then its planned ones in file order — the schedule — each with its column,
-  its state and what it waits on; the waits between goals as edges; and the goals no session is
-  planned for (`unplanned`). The page decides no column, no state and no order, and joins each
-  session to its goal's row only for its title.
+  its state and what it waits on; the waits between goals as edges; and a row for each goal no
+  session is planned for (`unplanned`, since `board/v6`; below). The page decides no column, no
+  state and no order, and joins each session to its goal's row only for its title.
+* **Every goal no session is planned for has a row, and no bar** (Daniel, 2026-11-30,
+  [[board-goals-without-sessions]]: *"display goals without sessions on the wall and gantt as
+  well, just as "without sessions" and with their blocked status"* — the plan is where he starts
+  work). Each row says what it waits on, whether it has no sessions yet or every session it had has
+  settled, the open tasks it holds — a goal's own, never an epic's — and its priority, his word,
+  where a lane says how many wait on it. Those that wait on nothing sit under a legend of their own,
+  *no session planned*, between what can start and what waits, front first, then next, then later,
+  then by name; one that waits goes last with what waits, saying what. No session is planned, so
+  none is drawn and no wait between goals can reach it: a finger on a goal dims it with the rest.
+  Until then the plan named those goals in one sentence under its key — 20 of the 44 on
+  2026-11-30, 5 of them front, since the goalless tasks were grouped into goals two days before.
+  A `board/v5` feed names them only, and the page names them beneath the plan as it did then.
 * **Five looks, told by shape and never by hue:** can start now (solid, `--ink-2`), running (solid,
   `--ink`), once its precondition holds (outlined) — prose nothing can read, or an open soft
   `after:`, so it may still have to wait — after the session before it (dark), and waits on other
@@ -2207,11 +2224,14 @@ nothing that waits is drawn there (below).
   landing, 2026-11-25.
 
 `check.py --scenario board` holds the drawn plan against the payload in every pass — the rows in the
-payload's order with their counts, legend and links, every session in its column and state, nothing
-that waits in now, each name on its own row of bars, the lines, a finger on a goal, the sum, the key
-and the goals named beneath,
-no hue, nothing off the panel — on goals of the check's own (`boardplan`), whatever the queue holds
-that day, and on the old feed (`boardv3`).
+payload's order with their counts, legends and links, every goal no session is planned for in its
+group with its priority and its line, every session in its column and state, nothing
+that waits in now, each name on its own row of bars, the lines, a finger on a goal, the sum, the key,
+no hue, nothing off the panel — on goals of the check's own (`boardplan`, and its goals with no
+session planned: one with no sessions yet, one whose every session has settled, one that waits),
+whatever the queue holds that day, and on the old feeds: `boardv3`, with no plan, and `boardv5`,
+whose goals with no session planned are named beneath. `boardwaits` brings two such goals to the
+arcs, one under their own legend and one with what waits.
 
 It adds **no device**. A goal's sessions are an ordered walk, so they draw as the
 **pipe** — the same `.cistage` + `.node` + `.rlink` object the press ladder and the CI
@@ -2238,7 +2258,8 @@ Five things the page will not do, each of them a law it would otherwise break:
   computed colours back, since a dropped rule keeps the class and loses the look.
 * **A goal with no sessions draws no track.** *Intent before decomposition* is a
   legitimate state and the absence is the fact; an empty rail would read as stations
-  that failed to load.
+  that failed to load. In the plan it draws no bar for the same reason: its row says
+  *no sessions yet* under its legend.
 * **Two clocks, kept apart.** The legend's `age` is the **collector** — has anything
   read the queue recently? The source line is the **board's own commit** — how old is
   the work state? A board unchanged for three days is fine; a collector silent for

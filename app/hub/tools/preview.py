@@ -927,7 +927,10 @@ def scenario_boardwaits(fx):
     whose next session has a precondition; a task with an open blocker of its own, one blocked
     with nothing to name, and their blocker, which can start; a goal and a task that wait for a
     date (`until`, board/v5) — and no row the collector says can start carries one, since from its
-    day a date is no wait at all ([[board-blocked-until]]). Whatever the queue holds that day,
+    day a date is no wait at all ([[board-blocked-until]]); and, on a board/v6 capture, a goal no
+    session is planned for that waits on nothing and one that waits, which the arcs group under
+    their own legend and with what waits ([[board-goals-without-sessions]]). Whatever the queue
+    holds that day,
     every shape the page must draw is here. Each slug starts with `_`, which sorts it first in
     the collector's order, so the page has to move every one that waits — and with nothing
     running, `next up` is drawn and has to pass over both goals.
@@ -967,6 +970,18 @@ def scenario_boardwaits(fx):
              waits={"on": [blk], "blocked": True, "via": None},
              children=[row("_wait-via", "a task in a goal that waits", parent="_wait-goal",
                            waits={"on": [blk], "blocked": True, "via": "_wait-goal"})])]
+    bare = _board_v6(b) and isinstance((b.get("plan") or {}).get("unplanned"), list)
+    if bare:
+        held = {"on": [blk], "until": None, "blocked": False, "via": None}
+        for slug, what, w in (("_wait-bare", "a goal no session is planned for", None),
+                              ("_wait-bare-held", "a goal no session is planned for that waits",
+                               held)):
+            g = row(slug, what, type="goal", waits=w)
+            g["sessions"], g["walk"] = [], {"total": 0, "done": 0, "next": None}
+            b["goals"].insert(0, g)
+            b["plan"]["unplanned"].append({"goal": slug, "waits": w, "settled": False, "tasks": 0,
+                                           "priority": "later"})
+        b["plan"]["unplanned"].sort(key=_bare_order)
     b["buckets"]["front"][:0] = [row(blk, "the blocker, which can start", priority="front")]
     b["buckets"]["later"][:0] = [
         row("_wait-blocked", "a task blocked with nothing to name", status="blocked",
@@ -994,8 +1009,8 @@ def scenario_boardwaits(fx):
                       {"n": 1, "col": 1, "state": "waits", "waits": dict(dated), "after": []}]}]
         lanes.sort(key=_plan_order)
     c = b["counts"]
-    for k, n in (("tasks", 5), ("ready", 1), ("waiting", 4), ("goals", 3), ("front", 1),
-                 ("later", 3)):
+    for k, n in (("tasks", 5), ("ready", 1), ("waiting", 4), ("goals", 5 if bare else 3),
+                 ("front", 1), ("later", 3)):
         c[k] += n
     # The scene's five tasks are open today, so the line's last day holds them too: the line ends
     # at the band's count ([[board-open-tasks-chart]]).
@@ -1054,10 +1069,38 @@ def scenario_boardv3(fx):
     return fx
 
 
+def scenario_boardv5(fx):
+    """The feed a board/v5 collector wrote — the goals no session is planned for named, not rows.
+    What the page reads in the minutes between a landing and the collector's first run on the new
+    code: the plan names them beneath it and the arcs give each its own wait alone, as the page did
+    before board/v6 — never a plan that lost them ([[board-goals-without-sessions]])."""
+    b = fx.get("board")
+    p = b.get("plan") if isinstance(b, dict) else None
+    if not isinstance(p, dict) or not isinstance(p.get("unplanned"), list):
+        return fx
+    b["schema"] = "board/v5"
+    p["unplanned"] = sorted((u["goal"] if isinstance(u, dict) else u for u in p["unplanned"]),
+                            key=str.encode)
+    return fx
+
+
 def _plan_order(lane):
     """The collector's order of the plan's lanes (board_stats.py, `plan`): the goals others wait
     on first, with how many, then by name; what waits last."""
     return (lane["state"] == "waits", -len(lane["unblocks"]), lane["goal"].encode())
+
+
+def _bare_order(row):
+    """The collector's order of the goals no session is planned for (board_stats.py,
+    `unplanned_rows`): what waits on nothing first, then by priority, then by name."""
+    return (row["waits"] is not None, ("front", "next", "later").index(row["priority"]),
+            row["goal"].encode())
+
+
+def _board_v6(b):
+    """Whether a board feed is board/v6 or later: its goals with no session planned are rows."""
+    m = re.fullmatch(r"board/v(\d+)", str(b.get("schema") or ""))
+    return bool(m) and int(m.group(1)) >= 6
 
 
 def scenario_boardplan(fx):
@@ -1070,8 +1113,10 @@ def scenario_boardplan(fx):
     in now ([[board-blocked-until]]); a
     goal whose own row waits on nothing while its first session's task waits on another goal's
     work — quiet-hours-removed's shape, which the arcs must group as waiting too; a wait between
-    goals and a soft `after:`; and a goal no session is planned for, named beneath the plan.
-    Each slug starts with `_`, which no task file's does.
+    goals and a soft `after:`; and the goals no session is planned for, as rows of their own
+    ([[board-goals-without-sessions]]) — one with no sessions yet, one whose every session has
+    settled, and one that waits, which goes with what waits — or, on a capture from before
+    board/v6, named beneath the plan. Each slug starts with `_`, which no task file's does.
 
     A capture from before the plan cannot carry the scene: it is left unset, and the check fails
     it by name."""
@@ -1090,7 +1135,8 @@ def scenario_boardplan(fx):
                 "type": "goal", "status": status, "priority": "", "size": "", "adr": "",
                 "blocked_by": [], "parent": "", "opened": "2026-11-25", "waits": waits,
                 "children": [], "sessions": sessions,
-                "walk": {"total": len(sessions), "done": 0,
+                "walk": {"total": len(sessions),
+                         "done": sum(1 for s in sessions if s["status"] == "done"),
                          "next": None if nx is None else {k: nx[k] for k in (
                              "n", "title", "status", "kind", "precondition")}}}
 
@@ -1120,6 +1166,10 @@ def scenario_boardplan(fx):
              [ses(1, "waits on another goal's work", tasks=["_plan-wt"]),
               ses(2, "after the session before it", tasks=["_plan-wt"])]),
         goal("_plan-intent", "a goal no session is planned for", []),
+        goal("_plan-settled", "a goal whose every session has settled",
+             [ses(1, "a session done", status="done", tasks=["_plan-st"])]),
+        goal("_plan-held", "a goal no session is planned for that waits on other work", [],
+             waits=dict(wait_ft)),
     ]
     p = b["plan"]
     p["lanes"] += [
@@ -1136,8 +1186,17 @@ def scenario_boardplan(fx):
                    "soft": True},
                   {"from": {"goal": "_plan-first", "n": 3}, "to": {"goal": "_plan-waits", "n": 1},
                    "soft": False}] + p["edges"]
-    p["unplanned"] = sorted(p["unplanned"] + ["_plan-intent"], key=str.encode)
-    b["counts"]["goals"] += 6
+    if _board_v6(b):
+        p["unplanned"] += [
+            {"goal": "_plan-intent", "waits": None, "settled": False, "tasks": 0, "priority": "front"},
+            {"goal": "_plan-settled", "waits": None, "settled": True, "tasks": 2, "priority": "next"},
+            {"goal": "_plan-held", "waits": dict(wait_ft, until=None), "settled": False, "tasks": 1,
+             "priority": "later"}]
+        p["unplanned"].sort(key=_bare_order)
+    else:
+        p["unplanned"] = sorted(p["unplanned"] + ["_plan-held", "_plan-intent", "_plan-settled"],
+                                key=str.encode)
+    b["counts"]["goals"] += 8
     return fx
 
 
@@ -3463,6 +3522,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "boardwaits": scenario_boardwaits, "boardv1": scenario_boardv1,
              "boardv2": scenario_boardv2, "boardhistory": scenario_boardhistory,
              "boardv3": scenario_boardv3, "boardplan": scenario_boardplan,
+             "boardv5": scenario_boardv5,
              "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
              "agendav1": scenario_agendav1, "agendafollow": scenario_agendafollow,
              "boardfollow": scenario_boardfollow}

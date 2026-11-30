@@ -43,7 +43,10 @@ from datetime import date, datetime, timezone
 # what, for the plan view; the board's arcs take each goal's place from it too.
 # v5 (2026-11-26): a wait can be a date — `until` on every wait, a task's or a goal's
 # `blocked-until` while the run's UTC day has not reached it; from that day on, no wait at all.
-SCHEMA = "board/v5"
+# v6 (2026-11-30): `plan.unplanned` is a row for every goal no session is planned for — what it
+# waits on, whether every session it had has settled, the tasks it holds and its priority, in the
+# order the page draws them — where v5 named them only ([[board-goals-without-sessions]]).
+SCHEMA = "board/v6"
 SCHEMA_CLOSED = "board-closed/v1"
 
 # ── the file format (docs/tasks/README.md is the law) ────────────────────────────
@@ -473,16 +476,67 @@ def history(live, done, today):
 # A goal's state is its first session's, and the board's arcs group by it, so the two views can
 # never disagree about a goal (Daniel, session 4: one rule for both).
 #
+# ⭐ EVERY GOAL NO SESSION IS PLANNED FOR HAS A ROW OF ITS OWN (Daniel, 2026-11-30,
+# [[board-goals-without-sessions]]'s Log: "display goals without sessions on the wall and gantt as
+# well, just as "without sessions" and with their blocked status"). The plan is where he starts
+# work, and on 2026-11-30 it named 20 of the 44 goals in one sentence under its key, five of them
+# front. Each is a row in `unplanned`: what it waits on as its own row says it (`waits`, the goal's
+# wait or one through a goal above it), whether every session it had has settled (`settled` — a
+# goal with only dropped ones has none yet, as the tool's board says), the tasks it holds (a goal's
+# own, never an epic's), and its priority, Daniel's word (a goal nested under a goal rides its
+# parent's, as the tool's form says children do; `later` when nothing says otherwise). It draws no
+# bar, since no session is planned, and holds no column. The rows come in the order the page draws
+# them: what waits on nothing first, then by priority — front, next, later — then by name; the page
+# draws the first part under a legend of its own between what can start and what waits, and the
+# rest with what waits. The board's arcs group by the same rule (Daniel: "same group as plan").
+#
 # ⚠ A cycle — what lint refuses — is never ours to hang on: a session met again on its own path
 # places nothing.
 
 PLANNED = ("running", "planned")
+PRIORITIES = ("front", "next", "later")
+
+
+def priority_of(live, g):
+    """G's priority as Daniel wrote it, its parent's when it says none — `later` by the form."""
+    s, n = g, 0
+    while s and s in live and n < 32:
+        if live[s]["priority"] in PRIORITIES:
+            return live[s]["priority"]
+        s, n = live[s]["parent"], n + 1
+    return "later"
+
+
+def goal_of(live, s):
+    """The nearest goal above S — the one whose work S is — or None."""
+    p, n = live[s]["parent"], 0
+    while p and p in live and n < 32:
+        if live[p]["type"] == "goal":
+            return p
+        p, n = live[p]["parent"], n + 1
+    return None
+
+
+def unplanned_rows(live, lanes, today):
+    """A row for each goal no session is planned for, in the order the page draws them."""
+    held = {}
+    for s, t in live.items():
+        if t["type"] not in ("goal", "watch"):
+            g = goal_of(live, s)
+            held[g] = held.get(g, 0) + 1
+    rows = [{"goal": g, "waits": waits(live, g, today),
+             "settled": any(x["status"] == "done" for x in t["sessions"]),
+             "tasks": held.get(g, 0), "priority": priority_of(live, g)}
+            for g, t in live.items() if t["type"] == "goal" and g not in lanes]
+    rows.sort(key=lambda u: (u["waits"] is not None, PRIORITIES.index(u["priority"]),
+                             u["goal"].encode()))
+    return rows
 
 
 def plan(live, today):
     """{lanes, edges, unplanned}: each goal with a planned session, its sessions' columns and
-    states in order; the waits between goals as edges; and the goals no session is planned for.
-    TODAY is the run's UTC day, which a `blocked-until` is judged against."""
+    states in order; the waits between goals as edges; and a row for each goal no session is
+    planned for. TODAY is the run's UTC day, which a `blocked-until` is judged against."""
     lanes = {}
     for g, t in live.items():
         if t["type"] == "goal":
@@ -634,7 +688,7 @@ def plan(live, today):
                        "soft": soft}
                       for hg, hi, g, i, soft in sorted(edges, key=lambda e: (
                           e[0].encode(), e[1], e[2].encode(), e[3], e[4]))],
-            "unplanned": [g for g, t in live.items() if t["type"] == "goal" and g not in lanes]}
+            "unplanned": unplanned_rows(live, lanes, today)}
 
 
 # ── the payload ─────────────────────────────────────────────────────────────────

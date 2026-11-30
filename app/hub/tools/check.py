@@ -1049,8 +1049,10 @@ async function readOrder() {
     labs: [...box.querySelectorAll(".pl-labs > .pl-group, .pl-labs > .pl-lab")].map((e) =>
       (e.matches(".pl-group") ? { group: e.textContent.trim() }
         : { goal: e.dataset.goal, waits: e.classList.contains("waits"),
+            bare: e.classList.contains("bare"),
             href: e.querySelector(".pl-slug")?.getAttribute("href") ?? null,
             many: e.querySelector(".pl-many")?.textContent ?? null,
+            prio: e.querySelector(".pl-prio")?.textContent ?? null,
             next: e.querySelector(".pl-next")?.textContent ?? null, mid: mid(e) })),
     lanes: [...box.querySelectorAll(".pl-lane")].map((g) => ({
       goal: g.dataset.goal,
@@ -1111,7 +1113,7 @@ async function readOrder() {
             once: st(".pl-bar.s-once", "stroke"), waits: st(".pl-bar.s-waits", "stroke"),
             waitsDash: st(".pl-bar.s-waits", "stroke-dasharray"), edge: st(".pl-edge", "stroke"),
             name: st(".pl-lab:not(.waits) .pl-slug", "color"),
-            nameWaits: st(".pl-lab.waits .pl-slug", "color") };
+            nameWaits: st(".pl-lab.waits .pl-slug", "color"), prio: st(".pl-prio", "color") };
   return o;
 }
 async function readPlan() {
@@ -3882,7 +3884,8 @@ def assert_board(m, r, scenario):
 # alone, so each assertion holds the drawn page against the payload it was served. Daniel's
 # words: what can start comes first, and what waits sinks and dims with what it waits on beside it.
 
-TIER_LABEL = {1: "once its precondition holds", 2: "waits on other work or a date"}
+TIER_LABEL = {1: "once its precondition holds", 2: "no session planned",
+              3: "waits on other work or a date"}
 
 
 def board_nodes(board):
@@ -3897,18 +3900,55 @@ def board_nodes(board):
     return out
 
 
+def schema_at_least(board, n):
+    """Whether the feed is board/vN or later — read off its schema, never off what a scene added."""
+    m = re.fullmatch(r"board/v(\d+)", str(board.get("schema") or ""))
+    return bool(m) and int(m.group(1)) >= n
+
+
 def plan_lanes(board):
-    """The feed's plan by goal ([[board-plan-view]]), or nothing for a feed from before it."""
+    """The feed's plan by goal ([[board-plan-view]]): each goal's lane, and since board/v6 the row of
+    each goal no session is planned for, marked `bare` ([[board-goals-without-sessions]]) — or
+    nothing for a feed from before the plan."""
     p = board.get("plan")
-    lanes = p.get("lanes") if isinstance(p, dict) else None
-    return {lane["goal"]: lane for lane in lanes} if isinstance(lanes, list) else {}
+    if not isinstance(p, dict):
+        return {}
+    out = {lane["goal"]: lane for lane in p.get("lanes") or []}
+    out.update({u["goal"]: {**u, "bare": True} for u in p.get("unplanned") or []
+                if isinstance(u, dict)})
+    return out
+
+
+def plan_rows(p):
+    """The plan's goals in the order the page draws them, each as (goal, lane or row, waits): the
+    lanes that wait on nothing, the goals no session is planned for that wait on nothing, then what
+    waits — the lanes first, then the goals with none. A feed from before board/v6 has lanes only."""
+    lanes = p.get("lanes") or []
+    bare = [u for u in p.get("unplanned") or [] if isinstance(u, dict)]
+    return ([(x["goal"], x, False) for x in lanes if x["state"] != "waits"]
+            + [(u["goal"], u, False) for u in bare if not u["waits"]]
+            + [(x["goal"], x, True) for x in lanes if x["state"] == "waits"]
+            + [(u["goal"], u, True) for u in bare if u["waits"]])
+
+
+def bare_line(u, read_in):
+    """What the page says beside a goal no session is planned for."""
+    held = ("no open task" if u["tasks"] == 0
+            else f"{u['tasks']} open task{'' if u['tasks'] == 1 else 's'}")
+    return " · ".join(x for x in [wait_line(u["waits"], read_in) if u["waits"] else None,
+                                  "every session settled" if u["settled"] else "no sessions yet",
+                                  held] if x)
 
 
 def start_of(g, lanes):
     """A goal's place, one rule for the arcs and the plan (Daniel, [[board-shows-what-can-start]]
-    session 4): its next session's state as the plan says it; a goal with no planned session has
-    only its own wait; a feed from before the plan, the goal's own wait then its precondition."""
+    session 4): its next session's state as the plan says it; a goal no session is planned for, its
+    row's wait, and with none `unplanned` (board/v6, [[board-goals-without-sessions]]); in a feed
+    from before board/v6, the goal's own wait alone; and in one from before the plan, the goal's own
+    wait then its precondition."""
     lane = lanes.get(g["slug"])
+    if lane and lane.get("bare"):
+        return "waits" if lane.get("waits") else "unplanned"
     if lane:
         return lane["state"]
     if g.get("waits"):
@@ -3918,18 +3958,21 @@ def start_of(g, lanes):
 
 
 def arc_tier(g, lanes):
-    """0 can start now or runs; 1 once its next session's precondition holds; 2 waits on other work
-    or a date."""
-    return {"once": 1, "waits": 2}.get(start_of(g, lanes), 0)
+    """0 can start now or runs; 1 once its next session's precondition holds; 2 no session planned,
+    and waits on nothing; 3 waits on other work or a date."""
+    return {"once": 1, "unplanned": 2, "waits": 3}.get(start_of(g, lanes), 0)
 
 
 def wait_of(n, lanes):
-    """What a row says it waits on: a goal its next session's wait, which holds its own; a task its own."""
+    """What a row says it waits on: a goal its next session's wait, which holds its own, or its
+    row's when no session is planned; a task its own."""
     if "walk" not in n:
         return n.get("waits")
     if start_of(n, lanes) != "waits":
         return None
     lane = lanes.get(n["slug"])
+    if lane and lane.get("bare"):
+        return lane.get("waits") or n.get("waits")
     return (lane["sessions"][0].get("waits") if lane else None) or n.get("waits")
 
 
@@ -4039,9 +4082,12 @@ def assert_board_waits(m, r, scenario, board):
             not bad and (moved > 0 or scenario != "boardwaits"),
             "; ".join(bad[:2]) if bad else f"{groups} lists, {moved} reordered by what waits")
 
-    # The arcs in three groups, each in the tool's order, and a legend where each later one starts.
+    # The arcs in four groups, each in the tool's order, and a legend where each later one starts. A
+    # goal no session is planned for has its group, or waits with what waits, never "can start now"
+    # (Daniel, 2026-11-30, [[board-goals-without-sessions]]) — on a board/v6 feed; one from before it
+    # keeps the rule the page used then.
     want = []
-    for k in (0, 1, 2):
+    for k in (0, 1, 2, 3):
         gs = [g["slug"] for g in board["goals"] if arc_tier(g, lanes) == k]
         if gs and k:
             want.append(("legend", TIER_LABEL[k], str(len(gs))))
@@ -4050,10 +4096,12 @@ def assert_board_waits(m, r, scenario, board):
              for it in b["arcList"]]
     at = next((i for i in range(max(len(drawn), len(want)))
                if (drawn + [None] * len(want))[i] != (want + [None] * len(drawn))[i]), None)
-    r.check("the arcs come in three groups — can start now, once its precondition holds, waits "
-            "on other work or a date — each in the tool's order",
+    v6 = schema_at_least(board, 6)
+    r.check("the arcs come in four groups — can start now, once its precondition holds, no session "
+            "planned, waits on other work or a date — each in the tool's order",
             at is None and (scenario != "boardwaits"
-                            or {1, 2} <= {arc_tier(g, lanes) for g in board["goals"]}),
+                            or {1, 3} | ({2} if v6 else set())
+                            <= {arc_tier(g, lanes) for g in board["goals"]}),
             f"{sum(d[0] == 'arc' for d in drawn)} arcs, legends "
             f"{[(i, d[1], d[2]) for i, d in enumerate(drawn) if d[0] == 'legend']}" if at is None
             else f"at {at}: drawn {(drawn + [None] * len(want))[at]}, want {(want + [None] * len(drawn))[at]}")
@@ -4520,7 +4568,8 @@ def run_press_close(fixtures_dir, chromium) -> int:
 # `boardhistory` brings the plan view's own series and opens on it from the URL, as a reload after a
 # merge does; `boardv2` is the feed from before `history` ([[board-open-tasks-chart]]).
 # `boardplan` brings the plan's own goals, every shape it draws among the captured ones; `boardv3`
-# is the feed from before `plan` ([[board-plan-view]]).
+# is the feed from before `plan` ([[board-plan-view]]); `boardv5` the feed from before the goals no
+# session is planned for became rows ([[board-goals-without-sessions]]).
 BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
                    ("boardunread", None, "unread"),
@@ -4530,7 +4579,8 @@ BOARD_SCENARIOS = (("boardreader", preview.READER_SPECIMEN, "live"),
                    ("boardv2", None, "v2"),
                    ("boardhistory", None, "history"),
                    ("boardv3", None, "v3"),
-                   ("boardplan", None, "plan"))
+                   ("boardplan", None, "plan"),
+                   ("boardv5", None, "v5"))
 BOARD_QUERY = {"boardhistory": "view=plan&days=180"}
 
 
@@ -4799,29 +4849,45 @@ def assert_board_order(m, r, scenario, board):
     read_in = str(board.get("collected_at") or "")[:4]
     own = {(g, s["n"]): s for g, n in idx.items() for s in n.get("sessions") or []}
     mine = scenario == "boardplan"     # the check's own goals: every shape must be there to look at
+    v6 = schema_at_least(board, 6)
+    rows = plan_rows(p)
+    bare = [x for _, x, _ in rows if "sessions" not in x]
 
-    # The goals in the payload's order, each name on its own row and a link to its file; the
-    # legend where what waits begins, and only there.
-    want_labs, grouped = [], False
-    for lane in lanes:
-        if lane["state"] == "waits" and not grouped:
-            want_labs.append({"group": TIER_LABEL[2]})
-            grouped = True
-        s0, k = lane["sessions"][0], len(lane["unblocks"])
-        o0 = own.get((lane["goal"], s0["n"]), {})
+    # The goals in the payload's order, each name on its own row and a link to its file: the lanes
+    # that wait on nothing; the goals no session is planned for that wait on nothing, under their
+    # legend — each with Daniel's priority word, saying it has no sessions yet or every session has
+    # settled and the open tasks it holds; then what waits under its legend, the lanes first, the
+    # goals with no session after them ([[board-goals-without-sessions]]). A legend where each
+    # group begins, and only there.
+    want_labs, legend = [], 0
+    for goal, x, waits in rows:
+        tier = 3 if waits else 2 if "sessions" not in x else 0
+        if tier > legend:
+            want_labs.append({"group": TIER_LABEL[tier]})
+            legend = tier
+        if "sessions" not in x:
+            want_labs.append({"goal": goal, "waits": waits, "bare": True, "href": f"#{goal}",
+                              "many": None, "prio": x["priority"], "next": bare_line(x, read_in)})
+            continue
+        s0, k = x["sessions"][0], len(x["unblocks"])
+        o0 = own.get((goal, s0["n"]), {})
         nxt = f"#{s0['n']} {o0.get('title')}"
         want_labs.append({
-            "goal": lane["goal"], "waits": lane["state"] == "waits", "href": f"#{lane['goal']}",
-            "many": f"{k} wait{'s' if k == 1 else ''} on it" if k else None,
-            "next": (f"{wait_line(s0['waits'], read_in)} · {nxt}" if lane["state"] == "waits"
-                     else f"running {nxt}" if lane["state"] == "running" else nxt)})
+            "goal": goal, "waits": waits, "bare": False, "href": f"#{goal}",
+            "many": f"{k} wait{'s' if k == 1 else ''} on it" if k else None, "prio": None,
+            "next": (f"{wait_line(s0['waits'], read_in)} · {nxt}" if x["state"] == "waits"
+                     else f"running {nxt}" if x["state"] == "running" else nxt)})
     got_labs = [{k: v for k, v in lab.items() if k != "mid"} for lab in o["labs"]]
     at = next((i for i, (x, y) in enumerate(zip(got_labs + [None] * len(want_labs),
                                                 want_labs + [None] * len(got_labs))) if x != y), None)
-    r.check("one row per goal in the payload's order — what others wait on first with how many, "
-            "what waits last under its legend — each name a link to its file",
-            at is None and (not mine or any("group" in x for x in want_labs)),
-            f"{sum('goal' in x for x in got_labs)} goals" if at is None else
+    shapes = {("held" if u["waits"] else "settled" if u["settled"] else "intent") for u in bare}
+    r.check("one row per goal in the payload's order — what others wait on first with how many, the "
+            "goals with no session planned under their legend, what waits last under its own — each "
+            "name a link to its file",
+            at is None and (not mine or (any(x.get("group") == TIER_LABEL[3] for x in want_labs)
+                                         and (not v6 or {"intent", "settled", "held"} <= shapes))),
+            f"{sum('goal' in x for x in got_labs)} goals, {len(bare)} with no session planned "
+            f"({sorted(shapes)})" if at is None else
             f"at {at}: drawn {(got_labs + [None] * len(want_labs))[at]}, want "
             f"{(want_labs + [None] * len(got_labs))[at]}")
 
@@ -4881,17 +4947,20 @@ def assert_board_order(m, r, scenario, board):
         touch = [e for e in p["edges"] if g in (e["from"]["goal"], e["to"]["goal"])]
         near = {g} | {e[k]["goal"] for e in touch for k in ("from", "to")}
         apart = [lane["goal"] for lane in lanes if lane["goal"] not in near]
+        # Every name the finger's goal shares no wait with dims, a goal with no session planned
+        # among them — none can share one — in the order the rows are drawn.
+        apart_labs = [goal for goal, _, _ in rows if goal not in near]
         lane = next(x for x in lanes if x["goal"] == g)
         s0 = lane["sessions"][0]
         tip = plan_tip(g, s0, own.get((g, s0["n"]), {}), read_in)
         r.check("a finger on a goal brightens its own waits, dims what shares none, and says why "
                 "its session sits where it does — and all of it goes when the finger does",
                 f["hot"] == len(touch) and f["soft"] == sum(e["soft"] for e in touch)
-                and f["dimLanes"] == apart and f["dimLabs"] == apart and f["baseDim"] is True
+                and f["dimLanes"] == apart and f["dimLabs"] == apart_labs and f["baseDim"] is True
                 and f["tip"] == tip and f["after"] == {"tipGone": True, "dim": 0, "hot": 0},
                 f"{g}: {f['hot']} lines ({f['soft']} soft), want {len(touch)}; "
-                f"{len(f['dimLanes'])} goals dimmed, want {len(apart)}; tip {f['tip']}, want {tip}; "
-                f"after {f['after']}")
+                f"{len(f['dimLanes'])} goals dimmed, want {len(apart)}; {len(f['dimLabs'])} names "
+                f"dimmed, want {len(apart_labs)}; tip {f['tip']}, want {tip}; after {f['after']}")
     elif mine or any(True for _ in p["edges"]):
         r.check("a finger on a goal brightens its own waits", False,
                 "no goal with a wait between goals was found to put a finger on")
@@ -4912,30 +4981,39 @@ def assert_board_order(m, r, scenario, board):
 
     total = sum(len(lane["sessions"]) for lane in lanes)
     cnt = {st: sum(lane["state"] == st for lane in lanes) for st in dict(PL_KEYS)}
+    free = sum(1 for u in bare if not u["waits"])
     want_sum = " · ".join(x for x in [
         f"{cnt['running']} running" if cnt["running"] else None, f"{cnt['ready']} can start now",
-        f"{cnt['once']} once a precondition holds", f"{cnt['waits']} waiting",
-        f"{total} sessions in {len(lanes)} goals"] if x) if lanes else ""
-    r.check("the plan's sum counts the goals by what their next session can do",
+        f"{cnt['once']} once a precondition holds",
+        f"{free} with no session planned" if free else None,
+        f"{cnt['waits'] + len(bare) - free} waiting",
+        f"{total} sessions in {len(lanes)} goals"] if x) if lanes or bare else ""
+    r.check("the plan's sum counts the goals by what their next session can do, and those with no "
+            "session planned",
             o["sum"] == want_sum, f"{o['sum']!r}, want {want_sum!r}")
-    want_keys = [w for st, w in PL_KEYS if st != "running" or cnt["running"]] if lanes else []
-    r.check("the key names every look drawn, and the goals with no session are named beneath",
-            o["keys"] == want_keys and o["named"] == p["unplanned"]
+    # A board/v6 feed draws every goal with no session planned as a row, and names none beneath the
+    # plan; a feed from before it names them there, as the page did then.
+    want_keys = [w for st, w in PL_KEYS if st != "running" or cnt["running"]] if lanes or bare else []
+    want_named = [] if v6 else p["unplanned"]
+    r.check("the key names every look drawn, and a goal with no session planned is drawn as a row "
+            "— or, from a feed before board/v6, named beneath",
+            o["keys"] == want_keys and o["named"] == want_named
             and (not mine or bool(p["unplanned"])),
-            f"keys {o['keys']}; named {o['named'][:4]}…, want {p['unplanned'][:4]}…")
+            f"keys {o['keys']}; named {o['named'][:4]}…, want {want_named[:4]}…")
 
     # Hue is severity: every look is --ink, --ink-2 or --dim, and what waits is told by its shape.
     h, hue = o.get("hue") or {}, (m.get("plan") or {}).get("hue") or {}
     ink, ink2, dim = hue.get("ink"), hue.get("ink2"), hue.get("dim")
     r.check("the plan wears no hue: can start now in --ink-2, running in --ink, once outlined in "
             "--ink-2, after the one before in --dim at .4, what waits dashed in --dim, its waits in "
-            "--dim",
+            "--dim, and the priority of a goal with no session planned in --dim",
             bool(ink) and bool(ink2) and bool(dim) and h.get("ready") == ink2
             and (h.get("running") == ink if mine else h.get("running") in (None, ink))
             and h.get("once") == ink2
             and h.get("queued") == dim and h.get("queuedOp") == "0.4" and h.get("waits") == dim
             and h.get("waitsDash") not in (None, "none") and h.get("edge") == dim
-            and (h.get("nameWaits") is None or h.get("nameWaits") == dim != h.get("name")),
+            and (h.get("nameWaits") is None or h.get("nameWaits") == dim != h.get("name"))
+            and (not bare or h.get("prio") == dim),
             f"{h}; --ink {ink}, --ink-2 {ink2}, --dim {dim}")
     r.check("nothing in the plan runs off the panel", not o["overflow"] and not o["docOverflow"],
             f"box past the panel {o['overflow']}, page {o['docOverflow']}")
