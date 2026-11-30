@@ -2664,7 +2664,10 @@
         # lanes, the recording queue — and each lane's tool offer, read from the CLI the worker
         # runs: logged out, it prints its init event (the offered tools) before it refuses, so a
         # press that moves claude-code to a version where --tools means something else reds here
-        # ([[obsidianai-lane-tools]]). Invocation as the retired lane's, verbatim.
+        # ([[obsidianai-lane-tools]]). Invocation as the retired lane's, but for a short --basetemp:
+        # the gate builds outside a sandbox, under /nix/var/nix/builds/nix-<pid>-<n>, where pytest's
+        # own pytest-of-<user>/pytest-<n> and a test's name left the stand-in launchers' sockets 2-3
+        # bytes inside the 108 a unix socket's path may have ([[obsidianai-test-socket-margin]]).
         obsidianai-tests =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -2722,7 +2725,7 @@
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}
-            PYTHONPATH=.:worker python3 -m pytest -q -p no:cacheprovider tests/
+            PYTHONPATH=.:worker python3 -m pytest -q -p no:cacheprovider --basetemp="$TMPDIR/t" tests/
             touch $out
           '';
 
