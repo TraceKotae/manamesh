@@ -179,10 +179,12 @@ class TestUnitRuns(unittest.TestCase):
 
     def test_a_skipped_attempt_is_not_a_run(self):
         # agenda-stats on msa2, turned away by its demand gate three seconds before the
-        # read: fresh stamps, Result=exec-condition, no work. It ends nothing.
+        # read: fresh stamps, Result=exec-condition, no work. It ends nothing and has no
+        # length; when it happened is kept, and only as a skip (collector_resting).
         got = self._runs(_unit_block("agenda-stats.service", result="exec-condition",
                                      began=self.T - 3, ended=self.T - 3))
-        self.assertEqual(got, {"agenda-stats.service": {"running": False}})
+        self.assertEqual(got, {"agenda-stats.service": {"running": False,
+                                                        "skipped": self.T - 3}})
 
     def test_a_unit_that_has_not_run_since_boot_has_no_end(self):
         # nixcache-build on msa2: loaded, Result=success, and no stamp at all.
@@ -330,7 +332,7 @@ class TestTimers(unittest.TestCase):
         self.assertEqual((got["ok"], got["result"]), (False, "exit-code"))
 
     def test_a_skip_and_a_unit_that_never_ran_add_nothing_to_the_row(self):
-        runs = {"agenda-stats.service": {"running": False}}
+        runs = {"agenda-stats.service": {"running": False, "skipped": self.T - 3}}
         got = hs.parse_timers(self._timers("agenda-stats", "gone"), runs, now=self.T)
         for row in got:
             self.assertEqual(set(row), {"unit", "activates", "next", "last", "running"})
@@ -387,6 +389,27 @@ class TestTimers(unittest.TestCase):
         with mock.patch.object(hs, "_run", side_effect=fake_run):
             self.assertEqual(hs.list_timers(degraded), [])
         self.assertEqual(degraded, ["timer inventory unavailable"])
+        # …and the records beside the rows are unread, never "no unit ran".
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            self.assertEqual(hs.timer_records([]), ([], None))
+
+    def test_the_records_come_back_beside_the_rows_with_the_skip_kept(self):
+        """What the relays ask (collector_resting): the same one read of each unit's record
+        the rows were joined from, a skip in it that the row does not carry."""
+        listed = self._timers("kestra-stats")
+
+        def fake_run(cmd, timeout):
+            if "list-timers" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=listed, stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stderr="", stdout=_unit_block(
+                "kestra-stats.service", result="exec-condition",
+                began=self.T - 20, ended=self.T - 20))
+
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            rows, runs = hs.timer_records([])
+        self.assertEqual(runs, {"kestra-stats.service": {"running": False,
+                                                         "skipped": self.T - 20}})
+        self.assertEqual(set(rows[0]), {"unit", "activates", "next", "last", "running"})
 
 
 class TestKopiaBox(unittest.TestCase):
@@ -946,6 +969,127 @@ class TestBambuStats(unittest.TestCase):
                  mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
                 snap = hs.snapshot(os.path.join(d, "hoststats.json"))
         self.assertIn(self.LANE, snap["jobs"])
+
+
+class TestIdleIsNotDead(unittest.TestCase):
+    """A demand-gated collector's stale file: at rest, or dead
+    ([[hoststats-idle-collectors-read-dead]]). After a dark spell the wall's first look named
+    the kestra, CI, recording and status-page collectors dead until each had ticked once;
+    systemd's own record of the unit tells the two apart."""
+
+    T = 1796073900
+    UNIT = "kestra-stats.service"
+
+    def _timer(self, next_in):
+        """The collector's timer row as parse_timers ships it; None is a timer that will not
+        fire again (stopped, failed)."""
+        return [{"unit": "kestra-stats.timer", "activates": self.UNIT, "last": self.T - 20,
+                 "next": None if next_in is None else self.T + next_in, "running": False}]
+
+    def _file(self, d, name, payload, age_s):
+        path = os.path.join(d, f"{name}.json")
+        with open(path, "w") as fh:
+            json.dump(payload, fh)
+        t = time.time() - age_s
+        os.utime(path, (t, t))
+        return path
+
+    def test_the_verdict_is_systemds_own_record(self):
+        T, unit = self.T, self.UNIT
+        cases = [
+            # what · the unit's block · seconds to its timer's next firing · at rest
+            ("its demand gate turned the last start away",
+             _unit_block(unit, result="exec-condition", began=T - 20, ended=T - 20), 35, True),
+            ("its first start since boot is still to come", _unit_block(unit), 90, True),
+            ("its run is under way, whatever the timer says",
+             _unit_block(unit, state="activating", sub="start", began=T - 4, ended=T - 600),
+             None, True),
+            ("a skip, then its timer stopped",
+             _unit_block(unit, result="exec-condition", began=T - 20, ended=T - 20), None, False),
+            ("its run failed", _unit_block(unit, state="failed", sub="failed",
+                                           result="exit-code", began=T - 30, ended=T - 29),
+             26, False),
+            ("its run ended well and the file is still old",
+             _unit_block(unit, began=T - 30, ended=T - 29), 26, False),
+            ("systemd does not know the unit", _unit_block(unit, load="not-found"), 55, False),
+        ]
+        for what, shown, next_in, want in cases:
+            with self.subTest(what):
+                got = hs.collector_resting(unit, self._timer(next_in), hs.parse_unit_runs(shown))
+                self.assertIs(got, want)
+
+    def test_records_that_could_not_be_read_claim_no_rest(self):
+        self.assertIs(hs.collector_resting(self.UNIT, self._timer(35), None), False)
+        skipped = hs.parse_unit_runs(_unit_block(self.UNIT, result="exec-condition",
+                                                 began=self.T - 20, ended=self.T - 20))
+        # …nor does a unit no timer starts: nothing will ask it again.
+        self.assertIs(hs.collector_resting(self.UNIT, [], skipped), False)
+
+    def test_every_gated_relay_drops_a_stale_file_and_names_it_unless_at_rest(self):
+        relays = [  # the file it reads · the relay · a payload · its age · what it returns
+            ("KESTRA_STATS", hs.kestra_jobs, {"jobs": [{"id": "k", "acts": []}]}, 700, []),
+            ("STATUSPAGE_STATS", hs.statuspage_jobs, {"jobs": [{"id": "s", "acts": []}]}, 700, []),
+            ("CI_STATS", hs.ci_stats, {"gitlab": [{"running": [{"iid": 1}]}]}, 700, None),
+            ("RECORDING_STATS", hs.recording_stats, {"sessions": [{"id": "x"}]}, 700, None),
+            ("NETLAT", hs.netlat, {"internet": {"rtt_ms": 20}}, 400, None),
+        ]
+        named = {"KESTRA_STATS": "kestra stats stale (collector dead?)",
+                 "STATUSPAGE_STATS": "statuspage stats stale (collector dead?)",
+                 "CI_STATS": "ci stats stale (collector dead?)",
+                 "RECORDING_STATS": "recording stats stale (collector dead?)",
+                 "NETLAT": "netlat stale (collector dead?)"}
+        self.assertEqual(sorted(hs.COLLECTOR_UNITS),
+                         ["ci", "kestra", "netlat", "recording", "statuspage"])
+        with tempfile.TemporaryDirectory() as d:
+            for const, relay, payload, age, dropped in relays:
+                path = self._file(d, const, payload, age)
+                for resting, want in ((False, [named[const]]), (True, [])):
+                    with self.subTest(const, resting=resting), \
+                            mock.patch.object(hs, const, path):
+                        degraded = []
+                        self.assertEqual(relay(degraded, resting), dropped)
+                        self.assertEqual(degraded, want)
+
+    def test_a_fresh_latency_passes_through_and_its_own_notes_ride_along(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._file(d, "netlat", {"internet": {"rtt_ms": 21}, "lan": {"rtt_ms": 1},
+                                            "collected_at": "2026-11-30T21:00:00Z",
+                                            "degraded": ["lan probe timeout"]}, 0)
+            with mock.patch.object(hs, "NETLAT", path):
+                degraded = []
+                got = hs.netlat(degraded)
+        self.assertEqual(got, {"internet": {"rtt_ms": 21}, "lan": {"rtt_ms": 1},
+                               "collected_at": "2026-11-30T21:00:00Z"})
+        self.assertEqual(degraded, ["net: lan probe timeout"])
+
+    def test_snapshot_names_the_stopped_collector_and_not_the_resting_one(self):
+        """Drives the REAL snapshot(), its records joined from systemd's own two outputs: after
+        a dark spell kestra-stats' last start was a skip and its timer will ask again, while
+        ci-stats' timer has stopped. Both files are old; one of them is named."""
+        T = int(time.time())
+        listed = json.dumps([
+            {"unit": "kestra-stats.timer", "activates": "kestra-stats.service",
+             "next": (T + 40) * 1_000_000, "last": (T - 15) * 1_000_000},
+            {"unit": "ci-stats.timer", "activates": "ci-stats.service", "next": None,
+             "last": (T - 900) * 1_000_000}])
+        runs = hs.parse_unit_runs("\n".join((
+            _unit_block("kestra-stats.service", result="exec-condition",
+                        began=T - 15, ended=T - 15),
+            _unit_block("ci-stats.service", began=T - 905, ended=T - 900))))
+        records = (hs.parse_timers(listed, runs, now=T), runs)
+        with tempfile.TemporaryDirectory() as d:
+            kestra = self._file(d, "kestra", {"jobs": [{"id": "k", "acts": []}]}, 1800)
+            ci = self._file(d, "ci", {"gitlab": []}, 900)
+            with mock.patch.object(hs, "timer_records", return_value=records), \
+                 mock.patch.object(hs, "KESTRA_STATS", kestra), \
+                 mock.patch.object(hs, "CI_STATS", ci), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
+                snap = hs.snapshot(os.path.join(d, "hoststats.json"))
+        self.assertIn("ci stats stale (collector dead?)", snap["degraded"])
+        self.assertNotIn("kestra stats stale (collector dead?)", snap["degraded"])
+        self.assertIsNone(snap["ci"])
+        self.assertEqual([t["unit"] for t in snap["timers"]],
+                         ["kestra-stats.timer", "ci-stats.timer"])
 
 
 class TestDeployState(unittest.TestCase):

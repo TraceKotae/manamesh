@@ -492,8 +492,9 @@ def parse_unit_runs(text: str) -> dict[str, dict]:
        "result": "success" | "exit-code" | …,
        "took_s": seconds}                          its last run, ended — `ok` is the unit's
                                                    own exit, nothing this collector judged
+      {"running": False, "skipped": epoch}         its last attempt was a skip, and when
       {"running": False}                           no run to speak of: never started since
-                                                   boot, or its last attempt was a skip
+                                                   boot
 
     ⭐ A name systemd does not know answers `LoadState=not-found` WITH `Result=success` — a
     guessed name reads as a clean run — so a block that is not `loaded` yields nothing.
@@ -501,7 +502,9 @@ def parse_unit_runs(text: str) -> dict[str, dict]:
     ⭐ A skipped attempt is not a run. A unit whose own `ExecCondition` turned the start
     away records `Result=exec-condition` with fresh stamps and no work behind them: the
     demand-gated collectors leave one at every tick while nobody is looking (measured the
-    same day: two of them, each three seconds old). It ends nothing and has no length.
+    same day: two of them, each three seconds old). It ends nothing and has no length, so
+    a timer row carries nothing of it; it is kept as `skipped` because it is what tells a
+    collector its demand gate is resting from one that has stopped (collector_resting).
     """
     runs: dict[str, dict] = {}
     for block in text.split("\n\n"):
@@ -516,6 +519,9 @@ def parse_unit_runs(text: str) -> dict[str, dict]:
             continue
         ended = _unit_stamp(props.get("InactiveEnterTimestamp"))
         result = props.get("Result") or None
+        if result == "exec-condition" and state != "active" and ended is not None:
+            runs[unit] = {"running": False, "skipped": ended}
+            continue
         if state == "active" or ended is None or result == "exec-condition":
             runs[unit] = {"running": False}
             continue
@@ -601,14 +607,66 @@ def parse_timers(text: str, runs: dict[str, dict] | None = None,
     return rows
 
 
-def list_timers(degraded: list[str]) -> list[dict]:
+def timer_records(degraded: list[str]) -> tuple[list[dict], dict[str, dict] | None]:
+    """The timer inventory as `timers` ships it, and the record of each unit a timer starts
+    (unit_runs) — read once a tick, ahead of the relays, which ask the records whether a
+    stale file is a collector at rest (collector_resting). The records are None when systemd
+    could not be asked, and `degraded` says which read failed."""
     try:
         out = _run(["systemctl", "list-timers", "--all", "--output=json"], timeout=5)
         units = [t.get("activates") for t in json.loads(out.stdout)]
     except (subprocess.TimeoutExpired, OSError, ValueError):
         degraded.append("timer inventory unavailable")
-        return []
-    return parse_timers(out.stdout, unit_runs(units, degraded))
+        return [], None
+    runs = unit_runs(units, degraded)
+    return parse_timers(out.stdout, runs), runs
+
+
+def list_timers(degraded: list[str]) -> list[dict]:
+    return timer_records(degraded)[0]
+
+
+# ⭐ IDLE IS NOT DEAD ([[hoststats-idle-collectors-read-dead]]). These collectors carry the
+# demand gate (hub-demand's `due host`, hosts/msa2/hub-demand.nix) and run only while someone
+# looks at the wall, so after a dark spell their files are old by design — and until
+# 2026-11-30 the wall's first look after one named all four dead, for the minute until each
+# had ticked once. A stale file alone cannot tell the two apart; the collector's unit can: its
+# demand gate turning a start away leaves a skip (parse_unit_runs). The name each relay goes
+# by, and the unit that writes its file.
+COLLECTOR_UNITS = {
+    "kestra": "kestra-stats.service",
+    "ci": "ci-stats.service",
+    "recording": "recording-stats.service",
+    "statuspage": "statuspage-stats.service",
+    "netlat": "netlat.service",
+}
+
+
+def collector_resting(unit: str, timers: list[dict], runs: dict[str, dict] | None) -> bool:
+    """Whether a collector whose file is stale is at rest rather than dead, in systemd's
+    own words: its last attempt was a skip, or it has not had its first since boot, and its
+    timer will ask again — or its run is under way. Anything else leaves a stale file a
+    fault, named on the wall: a run that ended, well or not, and left the file old (a live
+    collector writes a fresh file every run, its source down or not); a timer no longer
+    scheduled — stopped, failed or gone; a unit systemd does not know; and records systemd
+    could not give, which claim nothing (`degraded` says so beside it).
+
+    What it cannot see: a gate that turns a collector away while the wall IS looked at.
+    Those skips read as rest. hoststats rides the same gate on the same feed, so that fault
+    shows as its own payload falling back to the two-minute floor, and the page greys msa2's
+    rings once its payload is 30 s old (`setAge` in app/hub/site/app.js).
+    """
+    if runs is None:
+        return False
+    run = runs.get(unit)
+    timer = next((t for t in timers if t.get("activates") == unit), None)
+    if run is None or timer is None:
+        return False
+    if run["running"]:
+        return True
+    if timer.get("next") is None:
+        return False
+    return "skipped" in run or "ended" not in run
 
 
 def read_nas_pool(degraded: list[str]) -> dict | None:
@@ -633,14 +691,17 @@ def read_nas_pool(degraded: list[str]) -> dict | None:
         return None
 
 
-def _relay_lanes(path: str, name: str, degraded: list[str]) -> list[dict]:
+def _relay_lanes(path: str, name: str, degraded: list[str],
+                 resting: bool = False) -> list[dict]:
     """A sibling collector's contract lanes, for `jobs` — the relay `kestra_jobs` and
     `statuspage_jobs` share. The records are ADR-0081 lanes already and pass through as
     records. What is not a record is a payload this relay does not understand, and it
-    says so rather than quietly drawing less."""
+    says so rather than quietly drawing less. A stale file is dropped, and named unless
+    its collector is at rest (`resting`, collector_resting)."""
     try:
         if time.time() - os.stat(path).st_mtime > 600:
-            degraded.append(f"{name} stats stale (collector dead?)")
+            if not resting:
+                degraded.append(f"{name} stats stale (collector dead?)")
             return []
         with open(path) as fh:
             data = json.load(fh)
@@ -661,13 +722,14 @@ def _relay_lanes(path: str, name: str, degraded: list[str]) -> list[dict]:
     return records
 
 
-def kestra_jobs(degraded: list[str]) -> list[dict]:
+def kestra_jobs(degraded: list[str], resting: bool = False) -> list[dict]:
     """Relay kestra-stats' lanes into `jobs` ([[timers-kestra-finished-work]]).
 
     A live collector always writes FRESH files (kestra-down = no lanes +
     its own degraded note), so a stale mtime here means the COLLECTOR died —
-    report and drop rather than show ghost runs on the wall. Absent = not
-    deployed / first boot: silent.
+    report and drop rather than show ghost runs on the wall — unless its demand
+    gate is resting it (`resting`, collector_resting): then drop it in silence.
+    Absent = not deployed / first boot: silent.
 
     Which runs are lanes is kestra-stats' to say — past the bar for load, or just ended
     having passed it — and how long an ended one draws is the wall's: this only carries
@@ -675,15 +737,16 @@ def kestra_jobs(degraded: list[str]) -> list[dict]:
     A file from that collector has no `jobs` list and is named as one, for the one tick
     between this relay landing and the collector's first run.
     """
-    return _relay_lanes(KESTRA_STATS, "kestra", degraded)
+    return _relay_lanes(KESTRA_STATS, "kestra", degraded, resting)
 
 
-def ci_stats(degraded: list[str]) -> dict | None:
+def ci_stats(degraded: list[str], resting: bool = False) -> dict | None:
     """Relay the ci-stats snapshot (the forge gate + in-house GitLab pipelines).
 
     Same contract as kestra_jobs above: a live collector always writes FRESH files, so
     a stale mtime means the COLLECTOR died — report and drop rather than pulse a run
-    that finished twenty minutes ago. Absent = not deployed yet: silent.
+    that finished twenty minutes ago — unless it is at rest (`resting`): dropped in
+    silence. Absent = not deployed yet: silent.
 
     ⭐ The relay NAMES its keys rather than forwarding the blob, so a section the
     collector stops emitting has to be dropped here too. `github` went that way on
@@ -692,7 +755,8 @@ def ci_stats(degraded: list[str]) -> dict | None:
     """
     try:
         if time.time() - os.stat(CI_STATS).st_mtime > 600:
-            degraded.append("ci stats stale (collector dead?)")
+            if not resting:
+                degraded.append("ci stats stale (collector dead?)")
             return None
         with open(CI_STATS) as fh:
             data = json.load(fh)
@@ -706,21 +770,23 @@ def ci_stats(degraded: list[str]) -> dict | None:
     return {"gitlab": data.get("gitlab", [])}
 
 
-def recording_stats(degraded: list[str]) -> dict | None:
+def recording_stats(degraded: list[str], resting: bool = False) -> dict | None:
     """Relay the recording-story snapshot (the in-flight zone's session strips).
 
     Same contract as kestra_jobs above: a live collector always writes FRESH files, so
     a stale mtime means the COLLECTOR died — report and drop rather than leave a
-    session strip walking acts that finished half an hour ago. Absent = not deployed
-    yet: silent. The relay NAMES its keys rather than forwarding the blob — the
-    collector's `repos` carry-forward cache and `timing` are its own business. Beside
+    session strip walking acts that finished half an hour ago — unless it is at rest
+    (`resting`): dropped in silence. Absent = not deployed yet: silent. The relay NAMES
+    its keys rather than forwarding the blob — the collector's `repos` carry-forward
+    cache and `timing` are its own business. Beside
     `sessions` it names the two things `claim_last` asks before it calls a finished
     whisper job nobody's: when the collector looked (`collected_at`) and whether it could
     read every pipelines page that tick (`pipelines_read`).
     """
     try:
         if time.time() - os.stat(RECORDING_STATS).st_mtime > 600:
-            degraded.append("recording stats stale (collector dead?)")
+            if not resting:
+                degraded.append("recording stats stale (collector dead?)")
             return None
         with open(RECORDING_STATS) as fh:
             data = json.load(fh)
@@ -736,15 +802,16 @@ def recording_stats(degraded: list[str]) -> dict | None:
             "pipelines_read": data.get("pipelines_read") is True}
 
 
-def statuspage_jobs(degraded: list[str]) -> list[dict]:
+def statuspage_jobs(degraded: list[str], resting: bool = False) -> list[dict]:
     """Relay a vendor's status-page lanes into `jobs` ([[netbird-status-on-wall]]).
 
     Same contract as kestra_jobs above: the collector writes a FRESH file every run — a
     green one too, which sent nothing to the vendor and says `skipped` — so a stale mtime
     means the COLLECTOR died: report and drop rather than keep an incident walking on the
-    wall after it resolved. Absent = not deployed yet: silent.
+    wall after it resolved — unless it is at rest (`resting`): dropped in silence. Absent
+    = not deployed yet: silent.
     """
-    return _relay_lanes(STATUSPAGE_STATS, "statuspage", degraded)
+    return _relay_lanes(STATUSPAGE_STATS, "statuspage", degraded, resting)
 
 
 def bambu_jobs(degraded: list[str]) -> list[dict]:
@@ -752,8 +819,9 @@ def bambu_jobs(degraded: list[str]) -> list[dict]:
 
     Same contract as kestra_jobs above: the collector writes a FRESH file every run — probepi
     unread too, as no lanes and a degraded note of its own — so a stale mtime means the
-    COLLECTOR died: report and drop rather than keep a print walking that has ended. Absent =
-    not deployed yet: silent.
+    COLLECTOR died: report and drop rather than keep a print walking that has ended. It has no
+    demand gate and is never at rest, so a stale file is always named. Absent = not deployed
+    yet: silent.
     """
     return _relay_lanes(BAMBU_STATS, "bambu", degraded)
 
@@ -2027,18 +2095,22 @@ def gpu(prev: dict | None, degraded: list[str]) -> dict:
     return out
 
 
-def netlat(degraded: list[str]) -> dict | None:
+def netlat(degraded: list[str], resting: bool = False) -> dict | None:
     """Relay the WAN latency sample (the home screen's third internet dial).
 
-    ⭐ The staleness rule here is DIFFERENT from its siblings, and deliberately so. This
-    collector is demand-gated on the same feed hoststats itself is, so when nobody is
-    looking BOTH stop — and the first run after the wall wakes is legitimately a minute
-    behind. Reporting that as "collector dead?" would put a false fault on the panel
-    every single morning. So: drop a stale sample (the dial must never show a stale
-    latency as if it were now), but say nothing about it.
+    A stale sample is dropped: the dial must never show a stale latency as if it were
+    now. This collector is demand-gated on the same feed hoststats itself is, so when
+    nobody is looking it stops, and the first run after the wall wakes is legitimately a
+    minute behind. Until 2026-11-30 that kept this relay silent about a stale sample
+    altogether — calling it "collector dead?" would have put a false fault on the panel
+    every morning — so a netlat that had really died was never named. Now it says what
+    its siblings say, and holds its peace for the same reason they do: while its unit is
+    at rest (`resting`, collector_resting).
     """
     try:
         if time.time() - os.stat(NETLAT).st_mtime > 300:
+            if not resting:
+                degraded.append("netlat stale (collector dead?)")
             return None
         with open(NETLAT) as fh:
             data = json.load(fh)
@@ -2458,11 +2530,18 @@ def snapshot(output: str | None = None) -> dict:
 
     prev_snapshot = read_prev(output)
     heavy = heavy_lane(prev_snapshot, degraded)
+    # The timer units' records, read ahead of the relays: a collector whose file is stale
+    # because its demand gate is resting it is not named dead (collector_resting).
+    timers, runs = timer_records(degraded)
+
+    def resting(name: str) -> bool:
+        return collector_resting(COLLECTOR_UNITS[name], timers, runs)
+
     # whisper's job, read once; claims are recorded on it by the lanes that own it
     # (obsidianai below; a recording session by its track list) — and on its LAST job,
     # which draws a lap of its own only when it was nobody's (claim_last).
     whisper = whisper_job(degraded)
-    recordings = recording_stats(degraded)
+    recordings = recording_stats(degraded, resting("recording"))
     claim_by_recordings(whisper, recordings)
     claim_last(whisper, recordings)
 
@@ -2492,14 +2571,14 @@ def snapshot(output: str | None = None) -> dict:
         **heavy,
         "fleet": fleet_block(heavy.get("nas_pool"), heavy.get("kopia_box")),
         "gc": gc_block(degraded, heavy.get("nas_pool"), heavy.get("kopia_box")),
-        "ci": ci_stats(degraded),
+        "ci": ci_stats(degraded, resting("ci")),
         "recordings": recordings,
         "obsidianai": oai,
         "whisper": whisper,
         # The card, read so that reading it cannot wake it (ADR-0083 §5). Fast lane: one
         # sysfs read while it sleeps, which is ~97 % of ticks.
         "gpu": gpu(prev_snapshot, degraded),
-        "netlat": netlat(degraded),
+        "netlat": netlat(degraded, resting("netlat")),
         "deploy": deploy_state(),
         "press": press_feed(degraded),
         # ADR-0081's generic lane path. The speech portal produces here
@@ -2508,12 +2587,12 @@ def snapshot(output: str | None = None) -> dict:
         # ([[probepi-wall]]) are relayed in; the queued collectors (kopia, nix builds) append
         # the same way and need no hub change at all. The Pi round produced here too until it
         # retired with round 2 ([[pi-consolidation]] #11).
-        "jobs": (tts + statuspage_jobs(degraded) + kestra_jobs(degraded)
-                 + bambu_jobs(degraded)),
+        "jobs": (tts + statuspage_jobs(degraded, resting("statuspage"))
+                 + kestra_jobs(degraded, resting("kestra")) + bambu_jobs(degraded)),
         "units": units,
         # No `kopia_active` since v7: a backup is a timer's unit like any other, and the
         # rows below carry each one's own record — running, and how its last run ended.
-        "timers": list_timers(degraded),
+        "timers": timers,
         "omada_age_s": omada_age,
     }
 

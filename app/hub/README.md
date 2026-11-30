@@ -375,6 +375,20 @@ Notes that are easy to get wrong, all of them silent when wrong:
   in-flight section, [[printer-stills-when-watched]]). So any reader of `/api/host` — a
   `curl` from a seat, a headless browser, `merge-watch.sh` — opens them as the wall does;
   a check that the cameras rest reads msa2 and probepi, never the feed.
+- **A collector the gate is resting is idle, not dead** ([[hoststats-idle-collectors-read-dead]],
+  2026-11-30). hoststats drops a sibling's stale file and names it in `degraded` — the
+  `feeds` rows under attention — as `… stale (collector dead?)`, and after every dark spell
+  the gated collectors' files are old by design: the first look named the kestra, CI,
+  recording and status-page collectors dead until each had ticked once. So the name waits
+  on systemd's own record of the collector's unit (`collector_resting` in `hoststats.py`):
+  its last start turned away by the gate, or none yet since boot, with its timer still
+  scheduled — or a run under way — is rest, and the file goes in silence; a run that failed,
+  one that ended and left the file old, a timer stopped or gone, or records systemd could
+  not give, are named. netlat is under the same rule, and named when it dies, where it had
+  been silent about any stale sample. What the rule cannot see is a gate that turns them
+  away while the wall IS looked at: that reads as rest, and shows instead as msa2's rings
+  going grey — hoststats rides the same gate on the same feed, falls back to its two-minute
+  floor, and the page greys a payload older than 30 s.
 - `hub-demand` truncates a demand log in place past 64 kB, **restoring its mtime**: the
   clock and the file are the same object, and a naive truncate reads as a fresh request.
 
