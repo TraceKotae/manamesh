@@ -55,10 +55,11 @@ To renew it, while the old one still works:
    ever in that box's memory and in the file.
 2. The recipient check (`docs/runbook-sops.md`), commit, land. `merge-watch` does not watch forgebee
    or wallbee.
-3. On forgebee, `sudo systemctl start manamesh-reconcile`, and read `reconcile: complete at <sha>`
-   in its journal. Then on wallbee `sudo systemctl start gatus-config`: it fetches `deploy`, opens
-   the new value and restarts the pod (`gatus-config: a secret changed`); the four rows answer at
-   their next round, five minutes at most.
+3. On forgebee, `sudo systemctl start manamesh-reconcile`, which waits for the tick and fails with
+   it; `sudo manamesh-applier status` then names a pass recorded after the start — a tick that
+   changes nothing writes no line of its own. Then on wallbee `sudo systemctl start gatus-config`:
+   it fetches `deploy`, opens the new value and restarts the pod (`gatus-config: a secret
+   changed`); the four rows answer at their next round, five minutes at most.
 4. `tools/netbird-token.sh list`, twice, more than five minutes apart: the old token's last use
    stands still while the new one's moves. A token still moving means a reader nobody listed, so
    find it before going on.
@@ -116,7 +117,8 @@ provider the box has not downloaded fails the tick BY NAME until someone runs th
    live in the same checkout as ignored files and `reset --hard` never touches those; never
    `git clean -x` there.
    Then `sudo systemctl start manamesh-reconcile` and read its journal: the apply must be the
-   MR's deliberate writes and nothing else.
+   MR's deliberate writes and nothing else, and a tick that writes nothing prints no line of its
+   own.
 5. **Dump again and diff, field by field, against the API — never against the provider's
    schema.** Touched objects may differ only in the fields the MR changed; every other object
    is byte-identical. A field already at its zero value taught you nothing; say which fields
@@ -133,8 +135,9 @@ the unit stays `failed` and the applier's host row — `hosts_forgebee`, `hosts_
 reds `1-failed-units` until a later run succeeds — measured 2026-09-17 at the imagegen name's landing:
 one tick lost, red for one report. The next tick retries by itself; to end the red sooner, check that
 the API answers again (a full dump, step 3 above, all `200`) and start it by hand on the applier —
-`sudo systemctl start manamesh-reconcile` — then read the plan in its journal exactly as for any other
-landing. A plan that fails on the resources the MR DID touch is a different matter:
+`sudo systemctl start manamesh-reconcile` — then read its journal exactly as for any other landing:
+the plan and the apply of what it still had to write, or no line of its own when nothing was left.
+A plan that fails on the resources the MR DID touch is a different matter:
 that is the change, not the weather.
 
 ## Verifying a grant landed ([[dnd-table-seats]])
@@ -165,16 +168,16 @@ error`) and NetBird's status (`https://status.netbird.io/api/v2/summary.json`, w
 
 **Without the API** — a dump needs the token: a YubiKey touch on a station, or root on the
 applier — the applier's own record answers most of it ([[nixsurfer-station-parity]]). On forgebee,
+before the merge, `sudo manamesh-tofu plan -concise -detailed-exitcode`: exit 0, `No changes`, says
+the mesh matches the repo on every field the provider models — the before-state. After it,
 `sudo systemctl start manamesh-reconcile`, then read that run in the unit's journal: the plan
 names every object it will write and every element it adds or removes, the apply ends
-`Resources: N added, M changed, K destroyed`, the run ends `reconcile: complete at <sha>`, and
-`/var/lib/manamesh/state/tofu-applied` holds that sha in full. Start it a second time:
-`No changes` says the mesh matches the repo on every field the provider models, and the same
-line on the tick before the merge is the before-state. Leave the refresh lines out when
-reading — `grep -v -E 'Refreshing state|Reading\.\.\.|Read complete'` — because a run writes
-hundreds of them ahead of its plan (357 on 2026-10-02), and a `head` over the journal comes
-back with no plan in it. What this cannot see is a field the provider does not model on the
-objects it wrote; that is what the dumps are for.
+`Resources: N added, M changed, K destroyed`, the root ends `reconcile: netbird — applied at <sha>`,
+and `/var/lib/manamesh/state/tofu-applied` holds that sha in full. The plan by hand again, exit 0,
+is the after-state. A tick that finds nothing to change writes no line of its own
+([[reduce-log-noise]]), so "no changes" is read from the plan's exit, never from a line that is not
+there. What this cannot see is a field the provider does not model on the objects it wrote; that is
+what the dumps are for.
 
 The daily `manamesh-drift-plan` on the applier is the standing drift signal. It sees only what the
 half-hourly reconcile has not already put back when it runs at 05:00, and nothing Terraform does not

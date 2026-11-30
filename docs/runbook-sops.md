@@ -209,9 +209,11 @@ files before the merge:
    2026-11-11, opens the two it reads — `secrets/netbird-token.yaml` and
    `secrets/cloudflare-tofu.yaml` — the same way, with its own key at the same path and the
    `sops` on `manamesh-tofu`'s PATH (`netbird/README.md`, «How the provider moves», step 2). Its
-   reconcile opens both on every tick, so after the landing one kicked tick that ends
-   `reconcile: complete` is the proof (2026-11-11: both boxes opened the re-keyed files before
-   the merge, and the files as they were on main refused forgebee).
+   reconcile opens both on every tick, so after the landing one kicked tick that passes is the
+   proof (2026-11-11: both boxes opened the re-keyed files before the merge, and the files as
+   they were on main refused forgebee): `sudo systemctl start manamesh-reconcile` waits for the
+   tick and fails with it, and `sudo manamesh-applier status` names a pass recorded after the
+   start — a tick that changes nothing writes no line of its own.
 6. **Each box with its own repo** — nixci and probepi (wallpi, watchpi and buildpi until they retired), when
    their repo is re-keyed — proves itself the way a flake host does, except that msa2
    builds its system and the box only downloads it. The branch's tree goes to msa2
