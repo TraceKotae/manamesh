@@ -6,7 +6,7 @@ description: |
   that retired at the ADR-0070 cutover, but for the Kestra exec sandbox. A script task must NOT be able to: reach the network, see Kestra's secret
   env, or reach the podman control socket. The task EXITS NON-ZERO if any hole is found, so a green run is
   the isolation property holding — re-checkable after any change to the sandbox. The strongest property
-  (a task-container breakout maps to the unprivileged host uid 1100, never root/reaper) is asserted
+  (a task-container breakout maps to the unprivileged host uid 1100, never root or uid 1000) is asserted
   host-side and documented in app/kestra/README.md (a container can only ever see itself as uid 0).
 
 tasks:
