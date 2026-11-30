@@ -187,7 +187,9 @@ so that everything the chain makes of it is kept for the day it is folded in (Da
 4. **A task on the board holds the release**, so the hold outlives the session that made it.
 
 To fold it in, revert the revert — or, once the vault has moved under it, merge from the notes
-commit by hand; it publishes like any session. The DM's analysis lands in `avernus-dm-vault` in a
+commit by hand; it publishes like any session. A session note written before 2026-11-30 has no
+title line: give it one in the same commit, by the code the notes handler uses
+(`app/obsidianai/README.md`, "A session note carries its title line"). The DM's analysis lands in `avernus-dm-vault` in a
 commit of the same shape, its job-file moved in it too: when the DM is not to read it yet either,
 its `vault/` part is reverted the same way once it has landed, and folded in with the notes
 (Daniel, 2026-11-28).

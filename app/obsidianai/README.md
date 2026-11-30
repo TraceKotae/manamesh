@@ -229,7 +229,10 @@ folder's pages by title — and drops a title heading of the agent's own, so the
 title (`src/page_titles.py`, the analyses' titling too). The title is the agent's own `title:` line, else
 the heading the note opens with, else its filename past the date; a note run again keeps its title. A
 title that fails lands the note without the line, and the journal says so (`Could not title …`); a good
-one logs `Titled <note>: '<title>'`. The older notes are titled by the same code, run by hand.
+one logs `Titled <note>: '<title>'`. The older notes were titled by the same code, run by hand
+(2026-11-30: pirate-campaign !18, descent-into-avernus !13); a note written before then, folded in
+later, takes it the same way, from the content repo's root:
+`python3 -c 'import sys; sys.path.insert(0, "<manamesh>/app/obsidianai/src"); from page_titles import session_note_title, titled; p = sys.argv[1]; t = open(p, encoding="utf-8").read(); open(p, "wb").write(titled(t.encode(), session_note_title(p, t)))' vault/Sessions/<note>.md`.
 
 **The DM's analysis waits for its session's notes and is named for the session** (since 2026-11-15,
 [[dm-analysis-filenames]], ADR-0038's amendment of that day). The scanner holds an analysis job-file
