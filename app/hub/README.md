@@ -431,7 +431,11 @@ switch the wall. All of it is `site/wall.js`, which every page loads before its 
   whole page and stops the estate's polls (`hubWall.mayAsk()`) — home's, the agenda's and
   the board's, and the cams page lets its cameras go — which is what rests msa2's
   collectors; no answer, or one the box could not read, is the wall as it was before it had
-  a button — lit as far as the page knows, asking, no button.
+  a button — lit as far as the page knows, asking, no button. The panel's own power switch is
+  not the button: neither the box nor the page can see it, so a panel switched off at the wall
+  leaves the page asking all night. On 2026-11-30, after Daniel switched the panel off for the
+  night, `kiosk-screen` still read `power: on` and the host feed was asked every few seconds
+  until the button was tapped ([[hoststats-idle-collectors-read-dead]]'s Log).
 - **Waking has two hands.** The box lights its screen by itself at any input, with no help
   from the page. The cover takes that same touch, so it presses nothing under it, and asks
   for the screen in the same moment — the page is back at once instead of at its next read.
