@@ -36,8 +36,10 @@ turns red on a box it cannot read.
 
 **Read back:** Gatus takes its config by wallbee's `gatus-config`, a 30-minute fetch of `deploy`
 that no landing tool watches; `sudo systemctl start gatus-config` there takes it at once. The proof
-is Gatus's reload line in its pod — `sudo docker logs gatus 2>&1 | grep "Validated .* external
-endpoints"` — with the count the config now has, the rows answering 404 on the API, and no row red.
+is Gatus's API: every removed row answers 404 — a reload drops the history of each row its new
+config lacks — and no row is red. Gatus's journal says only that a reload happened, a `Canceling
+current execution` line for each row of the config it left, never what it loaded: it logs
+warnings and errors only since 2026-11-30 (wallbee's `app/gatus/README.md`, «Reading it»).
 
 **By hand, once it has landed:** `kopia server user delete root@<box>` on kopia — the loop only ever
 adds; whether its snapshots stay is an explicit choice, recorded. The cache's leftovers on msa2,

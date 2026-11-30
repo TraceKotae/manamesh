@@ -42,7 +42,10 @@
 # watchpi's own gatus journal → `reset-failed` 19:36:16Z → RESOLVED 19:36:17Z. A drill on this
 # endpoint costs Daniel a page and a resolve, every time. Tell him before you run one, keep the
 # red as short as this, and read the ALERT DISPATCH from Gatus's log on wallbee rather than inferring
-# it from the tile — a threshold that changes elsewhere is invisible from here.
+# it from the tile — a threshold that changes elsewhere is invisible from here. Since 2026-11-30
+# Gatus logs warnings and errors only, yet still writes `Sending initial <type> alert … endpoint=msa2`
+# for each page it sends, the row's name and not its key; the resolve leaves no line there, and
+# ntfy's history shows it ([[gatus-log-noise]]).
 #
 # FIRING THE JOURNAL CHECKS WITHOUT A PAGE ([[force-kill-check-reads-quotes]]). A line that only
 # quotes their words is safe while the filters hold, and the row staying green is the proof:

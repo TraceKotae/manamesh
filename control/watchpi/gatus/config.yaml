@@ -811,12 +811,13 @@ endpoints:
 # ⚠ READING A ROW BACK AFTER LANDING IT: Gatus does NOT list an external endpoint in
 #   /api/v1/endpoints/statuses until it has its FIRST RESULT. An absent row therefore means
 #   "nothing has pushed yet", NOT "the config failed to load" — measured 2026-08-25 landing
-#   hosts_wallpi, where it looked exactly like a failed reload. The authoritative check that
-#   a new row is live is Gatus's own reload log, in its pod on wallbee:
-#       sudo docker logs gatus 2>&1 | grep "Validated .* external endpoints"
-#   (the count must include your row; it also prints "Total endpoint keys to preserve").
+#   hosts_wallpi, where it looked exactly like a failed reload. So wait out the pusher's first
+#   push and read the row then. Gatus's log no longer says what a reload loaded: it logs
+#   warnings and errors only since 2026-11-30 ([[gatus-log-noise]]).
 #   And per the three-clocks rule, a push landing before that reload 404s and is SWALLOWED by
-#   the fail-open pushers — measured the same day, an 11 s gap (push 09:57:42, reload 09:57:53).
+#   the fail-open pushers — measured the same day, an 11 s gap (push 09:57:42, reload 09:57:53);
+#   Gatus keeps an error line for each such push, in its journal on wallbee:
+#       sudo journalctl CONTAINER_NAME=gatus --since -1h | grep "key=<row's key> not found"
 #   Prove a row/pusher pair by READING THE ROW, never by the push's exit code.
 external-endpoints:
   # ⭐ threshold 1/1 on every 11m host row (2026-08-13 audit — the alerting header holds the
