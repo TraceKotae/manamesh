@@ -1156,12 +1156,13 @@
     # maintenance (`services_jellyfin` reds until then). hosts/msa2/storage.nix is tuned for this.
     unitConfig.RequiresMountsFor = "/tank/media";
     # Before every start, the transcode config and the network settings, DECLARED (ADR-0040): installed,
-    # so a dashboard edit lasts until the next restart. Jellyfin writes each file back at start with its
-    # defaults filled in, so a copy of the file it replaces would be a new identical copy at every start;
-    # none is kept (Daniel, 2026-11-22: "lets skip it"). network.xml names the pod's nginx as Jellyfin's
-    # one known proxy, so it records each viewer by its mesh address ([[jellyfin-known-proxies]]). The
-    # uid is the tree's, 1200 (tmpfiles above). The iGPU's kernel name is resolved by a start step of
-    # the pod module's own (`renderNodes` above).
+    # so a dashboard edit lasts until the next restart. Jellyfin's encoder writes encoding.xml back at
+    # start with its defaults filled in, so a copy of the file it replaces would be a new identical copy
+    # at every start; none is kept (Daniel, 2026-11-22: "lets skip it"). network.xml, which it leaves as
+    # installed (measured 2026-11-30), names the pod's nginx as Jellyfin's one known proxy, so it records
+    # each viewer by its mesh address ([[jellyfin-known-proxies]]). The uid is the tree's, 1200 (tmpfiles
+    # above). The iGPU's kernel name is resolved by a start step of the pod module's own (`renderNodes`
+    # above).
     preStart = ''
       install -o 1200 -g 1200 -m 0600 ${../../app/jellyfin/config/encoding.xml} \
         /var/lib/jellyfin/config/config/encoding.xml

@@ -3497,11 +3497,11 @@
               echo "  - $PROBLEMS" >&2
               fail=1
             fi
-            # Jellyfin replaces a settings file it cannot read with its defaults and says nothing
-            # (ConfigurationHelper.GetXmlConfiguration, 12.4): a declared file that is not well-formed
-            # would ship as no setting at all.
+            # A settings file Jellyfin cannot parse it runs without, on its defaults, with one line in its
+            # own log (BaseConfigurationManager.LoadConfiguration, 12.4), which nothing on the estate reads:
+            # a declared file that is not well-formed would ship as no setting at all.
             if ! xmllint --noout ${pkgs.writeText "encoding.xml" encoding} ${pkgs.writeText "network.xml" network}; then
-              echo "jellyfin pod invariants VIOLATED: a declared settings file is not well-formed XML — Jellyfin would replace it with its defaults, saying nothing" >&2
+              echo "jellyfin pod invariants VIOLATED: a declared settings file is not well-formed XML — Jellyfin would run on its defaults instead, its only sign a line in its own log" >&2
               fail=1
             fi
             [ "$fail" = 0 ] || exit 1

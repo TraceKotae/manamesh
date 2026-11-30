@@ -161,9 +161,10 @@ its local networks (loopback and the private ranges), and `network.xml` declares
 
 The address Jellyfin advertises (`LocalAddress` in `/System/Info`, and its discovery answer) is
 compose's `JELLYFIN_PublishedServerUrl`, `https://jellyfin.manamesh.org`; unset, it was
-`http://127.0.0.1:8096`. `jellyfin-invariants` holds the three files in step, and refuses a declared
-file that is not well-formed XML: Jellyfin replaces a settings file it cannot read with its
-defaults and says nothing.
+`http://127.0.0.1:8096`. Jellyfin leaves `network.xml` as installed, where its encoder writes
+`encoding.xml` back at every start. `jellyfin-invariants` holds the three files in step, and refuses
+a declared file that is not well-formed XML: a settings file Jellyfin cannot parse it runs without,
+on its defaults, and its only sign is a line in its own log.
 
 ## Access
 

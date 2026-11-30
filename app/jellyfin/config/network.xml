@@ -3,9 +3,10 @@
      amendment, [[jellyfin-known-proxies]]): the pod's unit installs this file before every start
      (hosts/msa2/services.nix), as it does encoding.xml, so a change made in the dashboard's Networking
      page lasts until the next restart. Change this file instead. A field it does not name is Jellyfin's
-     default, which is what the live file held for every field when it was declared. Jellyfin writes the
-     file back at start with those filled in, and a file it cannot read it replaces with its defaults,
-     saying nothing: jellyfin-invariants refuses one that is not well-formed.
+     default, which is what the live file held for every field when it was declared. Jellyfin reads the
+     file at start and leaves it as installed (measured 2026-11-30). A file it cannot parse it runs
+     without, on its defaults, and its only sign is a line in its own log, which nothing on the estate
+     reads: jellyfin-invariants refuses one that is not well-formed.
        * KnownProxies: the one proxy Jellyfin trusts, the pod's nginx, which reaches it from 127.0.0.1
          (config/nginx.conf). From it Jellyfin takes X-Forwarded-For, X-Forwarded-Proto and
          X-Forwarded-Host, and so records each viewer by its mesh address. With the list empty it takes
