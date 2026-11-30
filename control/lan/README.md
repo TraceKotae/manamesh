@@ -53,7 +53,9 @@ network the router's own address there answers DHCP, DNS, ping and the way out, 
 the management LAN keep all of it, and a guest network's isolation filters even ping. Its
 SNMP agent answers there too, over UDP: an SNMPv3 request without credentials draws its
 report on every network a box looks from, and the `wallpi` passphrase is all that guards
-what it tells (2026-10-23, ADR-0004 #7).
+what it tells (2026-10-23, ADR-0004 #7). `wallpi` is the SNMPv3 user's name, from the wall's
+Pi that first read the router; msa2 reads its counters as it now (`hosts/msa2/omada-stats.nix`),
+and the name stays though wallpi is retired (Daniel, 2026-11-30).
 **Over IPv6 the router still answers:** IPv6 is off for every network, yet the router
 keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its login page answers
 there to any device on 23, 25–28, 31, 35 and 36 — no rule this controller offers matches IPv6
