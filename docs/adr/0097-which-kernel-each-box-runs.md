@@ -59,7 +59,8 @@ wants kernel fixes to arrive faster and leaned towards the newest line for every
 - A slow card job now pages (`services_tts-lane`, ADR-0085 §7's amendment), the failure signal this move
   would otherwise lack: the bug that prompted it ran three days with every row green.
 - A bad line's way back is deleting one line. 6.18 stays available, with the speech bug until stable
-  takes `342981fff328`; the previous short-lived line does not stay.
+  takes `342981fff328`; the previous short-lived line does not stay. *(Stable took it in 6.18.63, and
+  the estate's 6.18 carries it since the press of 2026-11-29: the amendment of 2026-11-22.)*
 - A panic now reboots msa2 instead of leaving its message on the screen.
 - Nothing says when nixci lags its installed kernel; [[nixci-reboot-into-kernel]] holds that.
 
@@ -157,4 +158,7 @@ Daniel:
 
 Every box but msa2 now runs nixpkgs' default, and none runs a vendor's kernel. The Consequences'
 *"with the speech bug until stable takes `342981fff328`"* holds for the estate's 6.18 until a press
-lands 6.18.63 or later; msa2's kernel docs say so then ([[msa2-kernel-upstream-reports]]).
+lands 6.18.63 or later; msa2's kernel docs say so then ([[msa2-kernel-upstream-reports]]). The press
+of 2026-11-29 (`d46df95a`) landed 6.18.65, which every box but msa2 runs since (read on each on
+2026-11-30), and 6.18.64 to 6.18.66 leave the fix in: the estate's 6.18 carries it, and
+`hosts/msa2/kernel.nix` and `hosts/msa2/dgpu.md` say so.

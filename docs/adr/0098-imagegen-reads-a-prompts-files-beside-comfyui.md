@@ -82,7 +82,9 @@ The seven routes laid out for Daniel on 2026-11-03, with what each would buy
   read-ahead is off, but they use the disk.
 - **Upstream.** A report to linux-mm, which is Daniel's to send. A revert carried on msa2 would mean a
   kernel compile per press, a shape ADR-0097 turned down for the speech fix. Moving msa2 back to 6.18
-  would wait on stable taking the speech fix.
+  would wait on stable taking the speech fix. *(Stable took it in 6.18.63, the estate's 6.18 since the
+  press of 2026-11-29; msa2 stays on the newest line by Daniel's call, ADR-0097's amendment of
+  2026-11-22.)*
 - **Keep the cost** and say so in the docs.
 
 ## Measurements

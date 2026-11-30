@@ -1,13 +1,16 @@
 { pkgs, ... }:
 # msa2's kernel (ADR-0097): nixpkgs' newest line, not its default.
 #
-# msa2 is the one box with a bug a newer line fixes: the speech engine's model load needs
-# 342981fff328 (hosts/msa2/dgpu.md), which is in 7.x and in no 6.18 release. This name follows the
-# line, so the press moves it with no hand, and it never becomes a `throw` the way a short-lived
-# line's own name does. nas and kopia cannot follow: ZFS refuses a line it does not know yet.
+# msa2 moved to it for a bug only a newer line fixed then: the speech engine's model load needs
+# 342981fff328 (hosts/msa2/dgpu.md). 6.18 has carried it since 6.18.63, and the estate's 6.18 since
+# the press of 2026-11-29; msa2 stays on the newest line by Daniel's call (ADR-0097's amendment of
+# 2026-11-22). This name follows the line, so the press moves it with no hand, and it never becomes
+# a `throw` the way a short-lived line's own name does. nas and kopia cannot follow: ZFS refuses a
+# line it does not know yet.
 #
-# The way back from a bad line is deleting the kernelPackages line. 6.18 is always there, and it
-# still has the bug.
+# The way back from a bad line is deleting the kernelPackages line. 6.18 is always there, and it has
+# neither of the card's two kernel faults: the speech fix is in it, and the read-around fault of 7.2
+# and later (ADR-0098) never was.
 {
   boot.kernelPackages = pkgs.linuxPackages_latest;
 

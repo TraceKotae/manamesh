@@ -229,7 +229,11 @@ no stable tag. It is in 7.2, 7.3, 7.0.13 and 7.1.1. [read 2026-11-01] 6.12.114 a
 first half too; 6.18.60, 6.12.115 and 6.6.161 still have the loop, and the stable queue of 10-31 does
 not hold the follow-up. Against 6.18.60 only its first hunk's context differs; 6.6.161 refuses both
 hunks. [ROCm/TheRock#9257](https://github.com/ROCm/TheRock/issues/9257) reports the same on other
-Radeon cards: safetensors' default mapping is writable, the case that spins.
+Radeon cards: safetensors' default mapping is writable, the case that spins. [read 2026-11-11] Asked
+of stable on 2026-11-05, the follow-up shipped in 6.18.63 and 6.12.117 (2026-11-10); 6.6 would need a
+backport of its own, which no box here can test ([[msa2-kernel-upstream-reports]]). [read 2026-11-30]
+6.18.64 to 6.18.66 keep it, and the estate's 6.18 is 6.18.65 since the press of 2026-11-29, so 6.18
+is a way back without this fault.
 
 **Who else.** whisper was not affected ([measured 2026-10-23] large-v3 loads in 6.0 s; 6.1 s on
 7.3.0). imagegen probably was [inferred 2026-11-01 from its `receipts.jsonl`, which names no model]:
