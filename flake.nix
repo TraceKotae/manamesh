@@ -840,28 +840,45 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
-        # msa2's resolver line in the deploy health check (modules/own-resolver.nix, ADR-0105),
-        # its failure fired at build: the very line msa2 runs, in the health check's own script
-        # (modules/deploy-pull/health.nix), here where no resolver answers, must fail — and fail
-        # as resolvectl's own refusal, named by the script's trap, never as a command that could
-        # not be found. That it passes where unbound answers is read at msa2's landing, and that
-        # it fails with unbound stopped is read on msa2 by hand (Daniel, 2026-11-30: "a").
+        # msa2's resolver lines in the deploy health check (modules/own-resolver.nix, ADR-0105),
+        # their failure fired at build: msa2's own line and each lane-1 container's, each the very
+        # line msa2 runs, in the health check's own script (modules/deploy-pull/health.nix), here
+        # where no resolver answers and no container runs, must fail — msa2's as resolvectl's own
+        # refusal, a container's as systemd-run's, each named by the script's trap, never as a
+        # command that could not be found. That they pass where unbound answers is read at msa2's
+        # landing, and that they fail with unbound stopped is read on msa2 by hand (Daniel,
+        # 2026-11-30: "a") — a container's on claudeusage ([[own-resolver-lane1]]).
         own-resolver-health-line =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
-              line = self.nixosConfigurations.msa2.config.manamesh.ownResolver.healthCheck;
-              script = import ./modules/deploy-pull/health.nix { inherit pkgs; } line;
-          in pkgs.runCommand "own-resolver-health-line" { } ''
-            rc=0; said=$(${script} 2>&1) || rc=$?
-            printf '%s\n' "$said"
-            case "$rc" in
-              0) echo "FAIL: the resolver line passed where no resolver answers"; exit 1 ;;
-              126|127) echo "FAIL: the resolver line could not run its command (exit $rc)"; exit 1 ;;
-            esac
-            case "$said" in
-              *"failed (exit $rc): "*/bin/resolvectl" query"*) ;;
-              *) echo "FAIL: the script failed, but not on the resolver line"; exit 1 ;;
-            esac
-            echo "ok: the resolver line fails where no resolver answers (exit $rc)"
+              lib = nixpkgs.lib;
+              resolver = self.nixosConfigurations.msa2.config.manamesh.ownResolver;
+              health = import ./modules/deploy-pull/health.nix { inherit pkgs; };
+              lines = [{ what = "msa2"; script = health resolver.healthCheck; says = "/bin/resolvectl query"; }]
+                ++ lib.mapAttrsToList (name: line: {
+                  what = "the container ${name}";
+                  script = health line;
+                  says = "/bin/systemd-run --machine=${name} ";
+                }) resolver.containerHealthChecks;
+          in
+          assert lib.assertMsg (resolver.containerHealthChecks != { })
+            "checks.own-resolver-health-line: msa2 has no lane-1 container with a resolver of its own, so no container's line would be fired";
+          pkgs.runCommand "own-resolver-health-line" { } ''
+            fire() {  # what, its script, the command the script's trap must name
+              rc=0; said=$("$2" 2>&1) || rc=$?
+              printf '%s: %s\n' "$1" "$said"
+              case "$rc" in
+                0) echo "FAIL: $1's resolver line passed where no resolver answers"; exit 1 ;;
+                126|127) echo "FAIL: $1's resolver line could not run its command (exit $rc)"; exit 1 ;;
+              esac
+              case "$said" in
+                *"failed (exit $rc): "*"$3"*) ;;
+                *) echo "FAIL: $1's script failed, but not on its resolver line"; exit 1 ;;
+              esac
+              echo "ok: $1's resolver line fails where no resolver answers (exit $rc)"
+            }
+            ${lib.concatMapStrings (l: ''
+              fire ${lib.escapeShellArg l.what} ${l.script} ${lib.escapeShellArg l.says}
+            '') lines}
             touch $out
           '';
 

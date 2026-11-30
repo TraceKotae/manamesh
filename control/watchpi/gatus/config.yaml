@@ -1160,12 +1160,14 @@ external-endpoints:
   # «Relays»): which relay server a client is handed depends on the resolver its box asks, and
   # the client keeps it until it connects again. msa2's `mesh-relay-reporter` looks every ~5m:
   # its lookup is asked for two public names with the cache bypassed, and every NetBird client
-  # on msa2 outside lane 1 — the host's agent and each running pod's sidecar — for the relay it
-  # holds. Red = `<box>-resolver-silent` (the box's lookup answered neither name, three rounds
-  # ten seconds apart), `<box>-far-relay-<client>-<zone>` (a client holds a relay outside
-  # Frankfurt, the one city allowed — Daniel, 2026-11-30: "only frankfurt."), `unread-<N>m-
-  # <box>-<subject>` (a read that has failed for N minutes; a younger one pushes nothing), or
-  # `checker-crashed`. A client with no relay drawn yet is not judged, nor a pod's client that
+  # on msa2 — the host's agent, each running pod's sidecar and each lane-1 container's client —
+  # for the relay it holds; a lane-1 container that runs a resolver of its own has its lookup
+  # asked too, from inside it ([[own-resolver-lane1]]). Red = `<box>-resolver-silent` (the box's
+  # lookup answered neither name, three rounds ten seconds apart), `<box>-<container>-resolver-
+  # silent` (that container's did not), `<box>-far-relay-<client>-<zone>` (a client holds a relay
+  # outside Frankfurt, the one city allowed — Daniel, 2026-11-30: "only frankfurt."), `unread-
+  # <N>m-<box>-<subject>` (a read that has failed for N minutes; a younger one pushes nothing),
+  # or `checker-crashed`. A client with no relay drawn yet is not judged, nor a pod's client that
   # does not answer within three minutes of its container's start — the canary, restarted every
   # five minutes on a timer in step with this one, is often met logging in. Each box joins as it gets
   # a resolver of its own ([[boxes-stay-on-mesh]] #10–#13). Threshold 1/1: every look is a whole
@@ -1185,7 +1187,7 @@ external-endpoints:
       - type: email
         failure-threshold: 1
         success-threshold: 1
-        description: "NetBird relay row red ([[mesh-relay-row]]; netbird/README.md «Relays»). '<box>-resolver-silent': the box's own lookup answered neither probe name — its resolver is down or cannot reach the internet; NetBird's own names keep a public fallback, so the box stays on the mesh, while everything else on it that looks a name up fails. '<box>-far-relay-<client>-<zone>': that client (host = the box's own agent, otherwise the pod) holds a relay outside Frankfurt and keeps it until it connects again — about 82 ms a round trip through Madrid against 22 through Frankfurt; `netbird down && netbird up` inside it draws again in seconds (in a sidecar: `docker exec <pod>-sidecar netbird down`, then `up`). 'unread-<N>m-<box>-<subject>': that read has failed for N minutes (resolver = resolvectl did not run, sidecars = docker could not list them, otherwise the client named). 'checker-crashed': the look itself crashed. Read `journalctl -u mesh-relay-reporter` on the box."
+        description: "NetBird relay row red ([[mesh-relay-row]]; netbird/README.md «Relays»). '<box>-resolver-silent': the box's own lookup answered neither probe name — its resolver is down or cannot reach the internet; NetBird's own names keep a public fallback, so the box stays on the mesh, while everything else on it that looks a name up fails. '<box>-<container>-resolver-silent': the same, for that lane-1 container's own resolver (`systemctl -M <container> status unbound` on msa2). '<box>-far-relay-<client>-<zone>': that client (host = the box's own agent, a lane-1 container by its name, otherwise the pod) holds a relay outside Frankfurt and keeps it until it connects again — about 82 ms a round trip through Madrid against 22 through Frankfurt; `netbird down && netbird up` inside it draws again in seconds (in a sidecar: `docker exec <pod>-sidecar netbird down`, then `up`; in a lane-1 container: `nixos-container run <container> -- netbird-<client> down`, then `up`). 'unread-<N>m-<box>-<subject>': that read has failed for N minutes (resolver = resolvectl did not run, sidecars = docker could not list them, <container>-resolver = that container's lookup could not be asked, otherwise the client or container named — a container not running reads so). 'checker-crashed': the look itself crashed. Read `journalctl -u mesh-relay-reporter` on the box."
 
   # Every estate box's LAN side, read back (ADR-0068 #9): msa2's `lan-accept-reporter` reads the
   # live filter table of every box it names every ~5m — msa2 its own, nas's off the tank, kopia's

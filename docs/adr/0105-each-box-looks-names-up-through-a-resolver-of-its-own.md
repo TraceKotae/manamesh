@@ -79,3 +79,26 @@ subnet on, and one resolver for the house on a Pi on the LAN, which Daniel chose
 replaced with a resolver on every box on 2026-11-29 ([[far-relay-worth-it]]'s table). Technitium on
 every box, which Daniel knows well: its settings are made in its own console, outside the repo, where
 unbound's whole configuration is Nix.
+
+## Amendment (2026-11-30): msa2's lane-1 containers run it too, and msa2's health check asks each ([[own-resolver-lane1]])
+
+A lane-1 container reaches msa2 on the mesh's port alone (ADR-0068 #3), so msa2's unbound cannot
+serve it, and each ran a resolved of its own on systemd's built-in list of public servers — two of
+the nine clients held Madrid on the day (2026-11-30). Decision 1 named them next. Each container
+imports `modules/own-resolver.nix` into its own configuration and runs unbound on its own loopback,
+in decision 2's shape: resolved inside asks it alone, and NetBird's names alone fall back to Google
+and Quad9's 9.9.9.11. Its lookups leave through msa2's NAT from the house's address, the exit
+container's too — only traffic that arrives on its mesh interface goes into the Mullvad tunnel.
+
+- **Decision 3, for a container.** A container has no deploy health check of its own. msa2's asks
+  each container that runs the resolver for the name its unbound holds itself, from outside
+  (`systemd-run -M`, with `--collect`), so a switch that leaves one container unable to look names
+  up rolls msa2 back whole — Daniel, 2026-11-30: *"ok"*. The row reads each such container from
+  inside, through its leader's namespaces and with no unit started there: its lookup
+  (`<box>-<container>-resolver-silent`) and its client's relay, by the container's name.
+- **Landed in two steps**, by the agent's plan Daniel took (*"go"*): claudeusage alone first, the
+  other eight after it.
+- A landing that changes a container's system restarts the whole container (nixpkgs' `container@`
+  units restart on it), so its client draws its relay again through the resolver the landing brings
+  — and, as any restart of a mesh peer, needs NetBird's management to answer at that moment
+  ([[landing-restarts-peer-in-netbird-outage]]).

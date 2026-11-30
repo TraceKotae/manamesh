@@ -10,12 +10,15 @@ The status text is the shape `netbird status --json` printed on msa2 on 2026-11-
 import calendar
 import json
 import os
+import subprocess
 import tempfile
+import threading
 import unittest
 
 import mesh_relay_check as mrc
 
 HOST_CLIENT = "/nix/store/x-netbird-wrapper-mesh/bin/netbird-mesh"
+CU_CLIENT = "/nix/store/x-netbird-wrapper-claude-usage/bin/netbird-claude-usage"
 PUSH = "http://100.94.182.150:8080/api/v1/endpoints/mesh_relays/external"
 NAMES = ["cache.nixos.org", "github.com"]
 FRA = "rels://streamline-de-fra1-8.relay.netbird.io:443"
@@ -52,10 +55,11 @@ class Msa2:
 
     `lookup` is a list of exit statuses resolvectl gives, one per call, the last repeated;
     `sidecars` maps a container to (exit status, stdout) of its status; `host` likewise;
-    `started` maps a container to its `State.StartedAt`, LONG_AGO where it is not named."""
+    `started` maps a container to its `State.StartedAt`, LONG_AGO where it is not named;
+    `lane1` maps a lane-1 container to a Lane1 of its own."""
 
     def __init__(self, lookup=(0,), host=(0, status()), sidecars=None, ps_rc=0, started=None,
-                 inspect_rc=0):
+                 inspect_rc=0, lane1=None):
         self.lookup = list(lookup)
         self.host = host
         self.sidecars = {"gitlab-sidecar": (0, status()), "hello-sidecar": (0, status())} \
@@ -63,10 +67,16 @@ class Msa2:
         self.ps_rc = ps_rc
         self.started = started or {}
         self.inspect_rc = inspect_rc
+        self.lane1 = lane1 or {}
         self.ran = []
 
     def run(self, argv, timeout):
         self.ran.append(argv)
+        if argv[:2] == ["machinectl", "show"]:
+            return self.lane1[argv[2]].show() if argv[2] in self.lane1 else (1, "")
+        if argv[0] == "nsenter":
+            ctr = next(c for c in self.lane1.values() if c.leader == argv[2])
+            return ctr.enter(argv[argv.index("-c") + 3:])
         if argv[0] == "resolvectl":
             rc = self.lookup.pop(0) if len(self.lookup) > 1 else self.lookup[0]
             return rc, "" if rc else "github.com IN A 140.82.121.4\n"
@@ -84,6 +94,37 @@ class Msa2:
             return 0, "".join("/%s %s\n" % (name, self.started.get(name, LONG_AGO))
                               for name in argv[4:])
         raise AssertionError("unexpected command: %r" % (argv,))
+
+
+class Lane1:
+    """A lane-1 container as the host meets it: machined names its leader (None = not
+    running), nsenter gets in (`enters`), and inside, resolvectl answers with `lookup` as the
+    box's does and the client's CLI with `client`. `sentinel` False plays a shell that never
+    printed its line."""
+
+    def __init__(self, leader="4242", lookup=(0,), client=(0, status()), enters=True,
+                 sentinel=True, cli=CU_CLIENT):
+        self.leader, self.lookup, self.client = leader, list(lookup), client
+        self.enters, self.sentinel, self.cli = enters, sentinel, cli
+
+    def show(self):
+        return (0, self.leader + "\n") if self.leader else (1, "")
+
+    def enter(self, inner):
+        if not self.enters:
+            return 1, ""
+        if inner[0] == "resolvectl":
+            rc = self.lookup.pop(0) if len(self.lookup) > 1 else self.lookup[0]
+            if rc is None:
+                return None, ""
+            body = "" if rc else "github.com IN A 140.82.121.4\n"
+        elif inner[0] == self.cli:
+            rc, body = self.client
+            if rc is None:
+                return None, ""
+        else:
+            raise AssertionError("unexpected command inside: %r" % (inner,))
+        return 0, body + ("\n%s%d\n" % (mrc.SENTINEL, rc) if self.sentinel else "")
 
 
 class Parsing(unittest.TestCase):
@@ -316,6 +357,151 @@ class Looks(unittest.TestCase):
         self.assertNotIn("inspect", [argv[1] for argv in box.ran if argv[0] == "docker"])
 
 
+class Lane1Looks(unittest.TestCase):
+    """The lane-1 containers that run a resolver of their own, each read from inside."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state.json")
+        self.pushed = []
+        self.slept = []
+
+    def post(self, url, token, ok, error):
+        self.pushed.append((ok, error))
+        return True
+
+    def look(self, box, now=NOW, run=None):
+        containers = [(name, ctr.cli) for name, ctr in sorted(box.lane1.items())]
+        return mrc.look("msa2", "de-fra", NAMES, HOST_CLIENT, self.state, PUSH, "s3cret",
+                        containers=containers, now=now, run=run or box.run, post=self.post,
+                        sleep=self.slept.append)
+
+    def saved(self):
+        with open(self.state, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_a_container_near_and_answering_is_green(self):
+        line = self.look(Msa2(lane1={"claudeusage": Lane1()}))
+        self.assertEqual(self.pushed, [(True, "")])
+        self.assertEqual(self.saved(), {})
+        self.assertIn("lookup answered, in 1 of 1 lane-1 containers; 4 near de-fra", line)
+
+    def test_a_containers_client_on_madrid_is_red_by_the_containers_name(self):
+        self.look(Msa2(lane1={"claudeusage": Lane1(client=(0, status(MAD)))}))
+        self.assertEqual(self.pushed, [(False, "msa2-far-relay-claudeusage-es-mad1")])
+
+    def test_a_silent_lookup_in_a_container_is_red_by_the_container(self):
+        box = Msa2(lane1={"claudeusage": Lane1(lookup=[1]), "status": Lane1(leader="77")})
+        line = self.look(box)
+        self.assertEqual(self.pushed, [(False, "msa2-claudeusage-resolver-silent")])
+        self.assertIn("lookup answered, in 1 of 2 lane-1 containers", line)
+        self.assertEqual(self.slept, [mrc.PAUSE_S] * (mrc.ROUNDS - 1))
+
+    def test_a_container_back_in_the_second_round_answered(self):
+        self.look(Msa2(lane1={"claudeusage": Lane1(lookup=[1, 1, 0])}))
+        self.assertEqual(self.pushed, [(True, "")])
+
+    def test_the_box_silent_and_a_container_far_together(self):
+        self.look(Msa2(lookup=[1], lane1={"claudeusage": Lane1(client=(0, status(CHI)))}))
+        self.assertEqual(self.pushed,
+                         [(False, "msa2-resolver-silent,msa2-far-relay-claudeusage-us-chi1")])
+
+    def test_a_container_with_no_relay_drawn_yet_is_not_judged(self):
+        line = self.look(Msa2(lane1={"claudeusage": Lane1(client=(0, status(relay=None)))}))
+        self.assertEqual(self.pushed, [(True, "")])
+        self.assertIn("3 near de-fra, 1 not drawn yet", line)
+
+    def test_a_container_that_is_not_running_is_held_then_red_by_name(self):
+        box = Msa2(lane1={"claudeusage": Lane1(leader=None)})
+        t0 = NOW
+        self.assertIn("hold claudeusage-resolver,claudeusage", self.look(box, now=t0))
+        self.assertEqual(self.pushed, [])
+        self.look(box, now=t0 + 610)
+        self.assertEqual(self.pushed, [(False, "unread-10m-msa2-claudeusage-resolver,"
+                                               "unread-10m-msa2-claudeusage")])
+        self.assertEqual([argv for argv in box.ran if argv[0] == "nsenter"], [])
+
+    def test_a_container_nsenter_cannot_enter_is_unread_never_silent(self):
+        self.look(Msa2(lane1={"claudeusage": Lane1(enters=False)}))
+        self.assertEqual(self.pushed, [])
+        self.assertEqual(sorted(self.saved()), ["claudeusage", "claudeusage-resolver"])
+
+    def test_output_with_no_sentinel_line_is_unread_never_silent(self):
+        self.look(Msa2(lane1={"claudeusage": Lane1(lookup=[1], sentinel=False)}))
+        self.assertEqual(self.pushed, [])
+        self.assertEqual(sorted(self.saved()), ["claudeusage", "claudeusage-resolver"])
+
+    def test_a_lookup_that_ran_out_of_time_inside_is_unread(self):
+        self.look(Msa2(lane1={"claudeusage": Lane1(lookup=[None])}))
+        self.assertEqual(self.pushed, [])
+        self.assertEqual(list(self.saved()), ["claudeusage-resolver"])
+
+    def test_a_containers_client_that_does_not_answer_is_unread_alone(self):
+        self.look(Msa2(lane1={"claudeusage": Lane1(client=(1, ""))}))
+        self.assertEqual(self.pushed, [])
+        self.assertEqual(list(self.saved()), ["claudeusage"])
+
+    def test_the_host_enters_by_the_leaders_namespaces(self):
+        box = Msa2(lane1={"claudeusage": Lane1()})
+        self.look(box)
+        self.assertIn(["machinectl", "show", "claudeusage", "--property=Leader", "--value"],
+                      box.ran)
+        entered = [argv for argv in box.ran if argv[0] == "nsenter"]
+        self.assertEqual(entered[0][:9], ["nsenter", "--target", "4242", "--mount", "--net",
+                                          "--pid", "--", "bash", "-c"])
+        self.assertEqual(entered[0][10:], ["-", "resolvectl", "query", "--cache=no",
+                                           "--search=no", "--legend=no", "-t", "A",
+                                           "cache.nixos.org"])
+        self.assertEqual(entered[-1][10:], ["-", CU_CLIENT, "status", "--json"])
+
+    def test_containers_are_read_side_by_side(self):
+        # Each container's first read waits for the other's: read one after the other, the
+        # first would wait out the barrier and break it.
+        barrier = threading.Barrier(2, timeout=5)
+        box = Msa2(lane1={"claudeusage": Lane1(), "status": Lane1(leader="77")})
+
+        def run(argv, timeout):
+            if argv[:2] == ["machinectl", "show"]:
+                barrier.wait()
+            return box.run(argv, timeout)
+
+        self.assertIn("in 2 of 2 lane-1 containers", self.look(box, run=run))
+
+
+class Inside(unittest.TestCase):
+    """The shell that says a command's status inside a container, run by a real bash: nsenter
+    is played by dropping its own words, so the script bash reads is the one msa2's reads."""
+
+    def run_real(self, argv, timeout):
+        self.assertEqual(argv[:7], ["nsenter", "--target", "4242", "--mount", "--net", "--pid",
+                                    "--"])
+        done = subprocess.run(argv[7:], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=timeout, check=False)
+        return done.returncode, done.stdout.decode()
+
+    def ask(self, *argv):
+        return mrc.inside("4242", run=self.run_real)(list(argv), 10)
+
+    def test_a_command_gives_its_own_status_and_output_with_no_newline(self):
+        self.assertEqual(self.ask("sh", "-c", "printf '{\"relays\": 1}'; exit 3"),
+                         (3, '{"relays": 1}'))
+
+    def test_output_that_ends_in_a_newline_is_kept_apart_from_the_status(self):
+        self.assertEqual(self.ask("sh", "-c", "echo answered"), (0, "answered\n"))
+
+    def test_a_command_with_no_output(self):
+        self.assertEqual(self.ask("true"), (0, ""))
+        self.assertEqual(self.ask("false"), (1, ""))
+
+    def test_a_command_the_shell_cannot_find_never_ran(self):
+        self.assertEqual(self.ask("/nonexistent/resolvectl", "query", "github.com"), (None, ""))
+
+    def test_a_shell_that_could_not_be_entered_is_none(self):
+        self.assertEqual(mrc.inside("4242", run=lambda argv, t: (1, ""))(["true"], 10),
+                         (None, ""))
+
+
 class StartedAt(unittest.TestCase):
     def test_dockers_time_with_nanoseconds(self):
         self.assertAlmostEqual(mrc.started_at("2026-11-30T19:02:56.029195837Z"),
@@ -363,18 +549,44 @@ class Main(unittest.TestCase):
     def test_a_probe_is_required(self):
         self.refused(self.argv(names=()))
 
+    def test_a_container_is_a_name_and_a_cli_in_the_store(self):
+        for spec in ("claudeusage", "claudeusage=", "=" + CU_CLIENT, "Claude=" + CU_CLIENT,
+                     "claudeusage=bin/netbird-claude-usage"):
+            self.refused(self.argv("--container", spec))
+
+    def test_a_container_named_twice_is_refused(self):
+        self.refused(self.argv("--container", "claudeusage=" + CU_CLIENT,
+                               "--container", "claudeusage=" + CU_CLIENT))
+
     def test_a_look_runs_on_the_arguments_it_is_given(self):
         seen = {}
 
-        def fake_look(box, near, names, host_client, state, push_url, token):
-            seen.update(box=box, near=near, names=names, token=token, host=host_client)
+        def fake_look(box, near, names, host_client, state, push_url, token, containers=()):
+            seen.update(box=box, near=near, names=names, token=token, host=host_client,
+                        containers=containers)
             return "mesh-relay: ok — stub"
 
         real, mrc.look = mrc.look, fake_look
         self.addCleanup(setattr, mrc, "look", real)
-        self.assertEqual(mrc.main(self.argv(names=("cache.nixos.org", "github.com"))), 0)
+        self.assertEqual(mrc.main(self.argv("--container", "claudeusage=" + CU_CLIENT,
+                                            "--container", "status=/nix/store/y/bin/netbird-status",
+                                            names=("cache.nixos.org", "github.com"))), 0)
         self.assertEqual(seen, {"box": "msa2", "near": "de-fra", "token": "s3cret",
-                                "names": ["cache.nixos.org", "github.com"], "host": HOST_CLIENT})
+                                "names": ["cache.nixos.org", "github.com"], "host": HOST_CLIENT,
+                                "containers": [("claudeusage", CU_CLIENT),
+                                               ("status", "/nix/store/y/bin/netbird-status")]})
+
+    def test_no_container_is_a_look_of_the_box_alone(self):
+        seen = {}
+
+        def fake_look(box, near, names, host_client, state, push_url, token, containers=()):
+            seen["containers"] = containers
+            return "mesh-relay: ok — stub"
+
+        real, mrc.look = mrc.look, fake_look
+        self.addCleanup(setattr, mrc, "look", real)
+        mrc.main(self.argv())
+        self.assertEqual(seen, {"containers": []})
 
 
 if __name__ == "__main__":

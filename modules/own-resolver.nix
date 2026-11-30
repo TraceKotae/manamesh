@@ -26,22 +26,39 @@
 # pair until resolved next reloads or the box reboots — by design, for these names alone. An
 # assertion below refuses this module without that fallback.
 #
-# BOOT ORDER. unbound starts before NetBird's agent, so the agent's first lookups find it and
-# the delegate is not moved onto the public pair at every boot. Declared on unbound's side, so
-# the agent's own unit is untouched and no landing restarts it for this.
+# BOOT ORDER. unbound starts before every NetBird client of the box — the host's agent, or a
+# container's client — so the client's first lookups find it and the delegate is not moved onto
+# the public pair at every boot. Declared on unbound's side, so the client's own unit is
+# untouched and no landing restarts it for this.
 #
 # THE DEPLOY HEALTH CHECK asks the stub for a name unbound answers from its own configuration,
 # with resolved's cache bypassed: it proves resolved reaches unbound and unbound answers, and it
 # needs no internet, so a landing during a WAN outage is not rolled back for it. Its failure is
 # fired at build (checks.own-resolver-health-line) and on msa2 by hand with unbound stopped.
 # What it cannot see — unbound up but unable to reach the root — is the row `mesh_relays`.
-{ config, lib, pkgs, ... }:
+#
+# IN A LANE-1 CONTAINER the same module runs, imported into the container's own configuration
+# ([[own-resolver-lane1]]). A container reaches its host on the mesh's port alone (ADR-0068 #3),
+# so msa2's unbound cannot serve it: it runs one of its own on its own loopback, which asks the
+# root servers from the house's address through msa2's NAT, as the host's does. A container has
+# no deploy health check of its own, so the host's asks each container that runs the resolver
+# the same question from outside — `systemd-run -M`, with `--collect`, so an ask that fails
+# leaves no failed unit inside for msa2's health sweep — and a switch that leaves one container
+# unable to look names up rolls the host back whole (Daniel, 2026-11-30: "ok"). Each container's
+# line fails at build like the host's, and failed on claudeusage by hand with its unbound
+# stopped.
+{ config, lib, pkgs, options, ... }:
 let
   cfg = config.manamesh.ownResolver;
   # The name unbound answers itself. home.arpa is the special-use zone for a home's own names
   # (RFC 8375); resolved sends it to its servers like any other name (measured on msa2,
   # 2026-11-30: one transaction each, where `.invalid` is answered by resolved itself).
   probeName = "probe.resolver.home.arpa";
+  # The question the health check asks a stub, resolved's cache bypassed; `systemd` is the
+  # package of the system it is asked in.
+  query = systemd: "${systemd}/bin/resolvectl query --cache=no --search=no --legend=no -t A ${probeName}";
+  # The box's lane-1 containers that run the resolver too.
+  containers = lib.filterAttrs (_: c: c.config.manamesh.ownResolver.enable or false) config.containers;
   delegate = config.services.resolved.dnsDelegates.netbird.Delegate or { };
   words = value: lib.concatMap (lib.splitString " ") (lib.toList value);
 in
@@ -52,16 +69,30 @@ in
     healthCheck = lib.mkOption {
       type = lib.types.str;
       readOnly = true;
-      default = "${config.systemd.package}/bin/resolvectl query --cache=no --search=no --legend=no -t A ${probeName} >/dev/null";
+      default = "${query config.systemd.package} >/dev/null";
       description = ''
         The deploy health check's line for the resolver (modules/deploy-pull/health.nix): the
         stub answers a name unbound holds itself. Read by checks.own-resolver-health-line, which
         fires its failure at build.
       '';
     };
+
+    containerHealthChecks = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      readOnly = true;
+      default = lib.mapAttrs
+        (name: c: "${config.systemd.package}/bin/systemd-run --machine=${name} --wait --pipe --quiet --collect -- ${query c.config.systemd.package} >/dev/null")
+        containers;
+      description = ''
+        The deploy health check's line for each of the box's lane-1 containers that run the
+        resolver, by container: the container's own stub answers the name its unbound holds
+        itself, asked from the host. Read by checks.own-resolver-health-line, which fires each
+        one's failure at build.
+      '';
+    };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable (lib.mkMerge [{
     services.unbound = {
       enable = true;
       # resolved stays the box's lookup (below); this only stops the module from naming unbound
@@ -77,7 +108,8 @@ in
         local-data = [ ''"${probeName}. A 127.0.0.1"'' ];
       };
     };
-    systemd.services.unbound.before = [ "netbird-mesh.service" ];
+    systemd.services.unbound.before =
+      map (client: "${client.service.name}.service") (lib.attrValues config.services.netbird.clients);
 
     services.resolved.settings.Resolve = {
       DNS = [ "127.0.0.1" ];
@@ -91,8 +123,6 @@ in
       Domains = "~netbird.io";
     };
 
-    manamesh.deployPull.extraHealthChecks = cfg.healthCheck;
-
     assertions = [
       {
         assertion = builtins.elem "~netbird.io" (words (delegate.Domains or [ ]))
@@ -105,5 +135,11 @@ in
         '';
       }
     ];
-  };
+  }
+    # Only a box that deploys itself has a deploy health check: a container has none, and its
+    # host asks it from outside (containerHealthChecks, above).
+    (lib.optionalAttrs (options.manamesh ? deployPull) {
+      manamesh.deployPull.extraHealthChecks =
+        lib.concatStringsSep "\n" ([ cfg.healthCheck ] ++ lib.attrValues cfg.containerHealthChecks);
+    })]);
 }
