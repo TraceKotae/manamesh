@@ -24,7 +24,10 @@ let
 
   # enabledPreviewProviders REPLACES Nextcloud's default list, so EVERY wanted provider must
   # be enumerated. Images (imagick/GD) + Movie (ffmpeg) + the harmless text ones. NO PDF
-  # (OC\Preview\PDF needs ghostscript) and NO OpenDocument/office (needs libreoffice).
+  # (OC\Preview\PDF needs ghostscript) and NO MS office (OC\Preview\Office needs libreoffice).
+  # OpenDocument needs neither — OC\Preview\OpenDocument reads the thumbnail the file carries
+  # inside it (read on 35.0.3) — and stays out with the rest: Daniel, 2026-11-30, "i dont need
+  # the previews" ([[nextcloud-previews]]).
   providers = [
     "OC\\Preview\\PNG"
     "OC\\Preview\\JPEG"
