@@ -300,6 +300,15 @@ check "$seat" passed '/.proxyfoo/gitlab.manamesh.org/x'
 check "$seat" passed 'http://silverbullet.manamesh.org/.proxy/example.com/x' '/.proxy/example.com/x'
 check "$seat" refused '/.setup' 404
 check "$seat" refused '/.setup/anything' 404
+# /.setup however its path is written: refused when the request as sent, or nginx's tidied copy of it,
+# begins with it — `/.setup/..` is `/` to nginx and `.setup` first to the server, and until 2026-11-30
+# the four below went through ([[nginx-path-rules-estate]])
+check "$seat" refused '/.setup/..' 404
+check "$seat" refused '/.setup/x/../..' 404
+check "$seat" refused '/.setup/..%2F' 404
+check "$seat" refused '/.setup%2F..%2F' 404
+check "$seat" refused '/%2esetup/' 404
+check "$seat" refused '/x/../.setup/' 404
 check "$d/plain.sock" refused '/.proxy/example.com/x' 301
 
 # --- the contrast: the refusal of 2026-09-28 stops the plain shape and is walked past ------------

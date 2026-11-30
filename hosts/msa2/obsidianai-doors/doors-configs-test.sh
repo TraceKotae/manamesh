@@ -199,7 +199,8 @@ start_nginx
 gw() {  # <method> <path> [token] → status, the body to $G/body
   local cfg=""
   [ -n "${3:-}" ] && cfg="header = \"Authorization: Bearer $3\""
-  printf '%s\n' "$cfg" | "$CURL_PKG/bin/curl" -K - -s -o "$G/body" --max-time 10 -X "$1" \
+  # --path-as-is: curl sends the path as written, so an odd one reaches the gateway as the box would send it
+  printf '%s\n' "$cfg" | "$CURL_PKG/bin/curl" -K - --path-as-is -s -o "$G/body" --max-time 10 -X "$1" \
     -H 'X-Api-Key: a-key-that-must-not-pass' -w '%{http_code}' -d '{}' "http://127.0.0.1:39081$2" || true
 }
 gwget() { printf '%s\n' "${2:+header = \"Authorization: Bearer $2\"}" | "$CURL_PKG/bin/curl" -K - -s -o /dev/null --max-time 10 -w '%{http_code}' "http://127.0.0.1:39081$1" || true; }
@@ -222,6 +223,14 @@ else
 fi
 gwant "a listed stand-in, POST /v1/messages/count_tokens" 200 "$(gw POST /v1/messages/count_tokens gate-standin-one)"
 gwant "a listed stand-in, POST /v1/complete (no such path here)" 403 "$(gw POST /v1/complete gate-standin-one)"
+# A path written so nginx reads one of the two, which the API would get as written: each is refused
+# before anything is sent (forward.conf, the third refusal; [[nginx-path-rules-estate]]). Every one of
+# them reached the API before 2026-11-30 — this list is the bench's, measured on both nginx lines.
+for p in '/v1/x/../messages' '/v1/files/..%2Fmessages' '/v1/organizations/me/../../messages' \
+         '/v1//messages' '/v1/%6dessages' '/v1/messages/count_tokens/../count_tokens'; do
+  gwant "a listed stand-in, POST $p (nginx reads an allowed path; the API would get this one)" 403 "$(gw POST "$p" gate-standin-one)"
+done
+gwant "a listed stand-in, POST /v1/messages?beta=true (the SDK's query string passes)" 200 "$(gw POST '/v1/messages?beta=true' gate-standin-one)"
 
 # ── Todoist: the daily room's three calls, for a stand-in of the Todoist list alone ──
 td() {  # <method> <path> [token] [curl option…] → status, what Todoist's stand-in saw to $G/body
@@ -285,6 +294,11 @@ if grep -q 'box=run-one method=POST path=/v1/messages status=200 upstream=200' "
   ok "the gateway's log: the run's name, the path, both statuses"
 else
   fail "the gateway's log: no line for run-one's POST"
+fi
+if grep -qF 'method=POST path=/v1/files/..%2Fmessages status=403 upstream=- ' "$G/log/access.log"; then
+  ok "the gateway's log: a refused odd path under its own spelling, sent nowhere"
+else
+  fail "the gateway's log: no line naming the refused /v1/files/..%2Fmessages as it was sent"
 fi
 if grep -q "box=run-one method=POST path=$TT/6Jf8VQXxpwv56VQ7/close status=200 upstream=200" "$G/log/access.log" \
    && grep -q "box=run-one method=DELETE path=$TT status=403 upstream=- " "$G/log/access.log"; then

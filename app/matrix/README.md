@@ -19,7 +19,12 @@ hosted here.
   (`openid` exists so lk-jwt can verify OpenID tokens federation-free), empty
   `federation_domain_whitelist`, and nginx routes only `/_matrix/`,
   `/_synapse/client/`, `/livekit/jwt/` + the two well-knowns. `/_synapse/admin`
-  stays loopback-only (the matrix-users unit drives it via `docker exec`).
+  stays loopback-only (the matrix-users unit drives it via `docker exec`) —
+  however its path is written: nginx reads the door's routes from the request as
+  it was sent, because Synapse picks its resource from the path as sent and nginx
+  picks a location from the tidied one, and until 2026-11-30 an encoded `..`
+  carried an admin call through (`config/nginx.conf`, its map;
+  `checks.matrix-route-refusal` fires the walk-arounds at it).
 - **Calls (MatrixRTC)**: Element X discovers the auth service via the well-known
   `org.matrix.msc4143.rtc_foci` AND synapse's `matrix_rtc.transports`
   (`/rtc/transports`); lk-jwt swaps the user's OpenID token for a LiveKit JWT

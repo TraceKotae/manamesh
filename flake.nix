@@ -318,6 +318,14 @@
           dns = ./netbird/dns.tf;
         };
 
+        # Matrix's door ([[nginx-path-rules-estate]]): Synapse's admin API stays off the mesh however
+        # its path is written — the walk-arounds fired at the pod's own config, on both nginx lines.
+        matrix-route-refusal = import ./app/matrix/route-refusal-check.nix {
+          pkgs = imagePkgs;
+          conf = ./app/matrix/config/nginx.conf;
+          test = ./app/matrix/tools/route-refusal-test.sh;
+        };
+
         # SilverBullet's /.fs refusal ([[silverbullet-file-api-write-fence]], ADR-0091): what a member's
         # file API is never handed — a path opening a hidden (dot) segment, where a write member could
         # otherwise plant a git driver the server's own sync runs as the token-holding seat. Fired at a
