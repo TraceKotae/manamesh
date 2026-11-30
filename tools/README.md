@@ -166,7 +166,10 @@ in: manamesh, or estate-lib (below).
   instead: nixci !102, forgebee !42 and wallbee !51 carried `squash=false` and merged unsquashed,
   each branch's commit main's tip (2026-11-30); pass `squash_commit_message` either way, and take
   the `sha=` from `git rev-parse`, never typed — a sha typed wrong is refused, as it should be.
-  It merges once `estate-sync.sh` says the estate is in sync. A free turn is not that: a run
+  It merges once `estate-sync.sh` says the estate is in sync — its `OK:` line, never its exit, which
+  is 0 for every verdict: nixci !103 merged on a `WARN: main ≠ deploy` that a guard keyed on the exit
+  let through, and its switch was then held by hand until that gate's jobs on nixci had finished
+  (2026-11-30, [[nixci-job-log-noise]]). A free turn is not that: a run
   frees its turn when main's gate has finished, before the boxes have applied, so wait for them
   with `tools/merge-watch.sh watch <main's tip> --all`, then ask `estate-sync.sh`. Read a box after
   its switch, never by logging in again and again during it: a session that ends while
