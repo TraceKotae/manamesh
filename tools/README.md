@@ -400,10 +400,10 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
   the binary gets its list of services from the unit and refuses to run without it.
 - **`systemctl start manamesh-press-prepare`** — on msa2: the rebuilt press's part 1, which
   decides what an update moves in every repo — its lock and its pins — as a commit per repo
-  that stays on msa2, builds all six boxes' systems from those commits, reads what each of
-  the other five would fetch itself and holds that for them, and keeps the run under
-  `/var/lib/manamesh-press/runs/`. Its timer starts it on the one schedule line in
-  `hosts/msa2/press/roster.nix`; this is the same run by hand. It ends clean whether or not
+  that stays on msa2, builds all seven boxes' systems from those commits, reads what each of
+  the other five x86 boxes would fetch itself and holds that for them, and keeps the run under
+  `/var/lib/manamesh-press/runs/`. No timer starts it since 2026-11-30 — the one schedule line
+  in `hosts/msa2/press/roster.nix` is null — so this, or two taps on the wall's menu, is a run. It ends clean whether or not
   the run ended prepared, so read `/var/lib/manamesh-press/status.json` or the run's record,
   not the unit; its Gatus row, `services_press-prepare`, says the same within seconds
   ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md)).

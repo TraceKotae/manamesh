@@ -6,7 +6,8 @@ and pages a hold of the press, once.
     press-report --config FILE
 
 FILE is rendered by the NixOS module (hosts/msa2/press.nix): the press's state folder, where
-part 1 writes its status, the schedule part 1's timer runs on, the grace, Gatus's address for
+part 1 writes its status, the schedule part 1's timer runs on — null where part 1 has no
+timer, as since 2026-11-30 (A SCHEDULE THAT IS NULL, below) — the grace, Gatus's address for
 the row and the token it takes a push with, and the ntfy address the press's pages go to (the
 roster's `pages`).
 
@@ -49,7 +50,7 @@ overdue. It is red, and the error says which, when
   * a run ended without a word: the status still says `running` and the process it names is
     gone (prepare.py, `alive`);
   * a run is overdue: the schedule's first time after the newest run has passed by more than
-    the grace, and no run has started since;
+    the grace, and no run has started since — only where there is a schedule;
   * the status or the schedule could not be read. A reporter that could not look says so; it
     never says fine;
   * the press's entry on the hub's feed could not be written: the wall's menu would go on
@@ -66,6 +67,12 @@ time after the newest run — `systemd-analyze calendar --base-time=… --iterat
 schedule that is changed from daily to weekly therefore moves the timer and this row
 together, and nothing else is edited. "After the newest run" is after its END: a run that was
 in flight when the schedule's time came was that time's run.
+
+A SCHEDULE THAT IS NULL is part 1 with no timer — Daniel, 2026-11-30: "Part 1 does not run
+automatically at all." (ADR-0102's amendment of that day). Only a hand starts a run then, and a
+hand that starts none is no fault: no run is ever overdue, and systemd is asked nothing. Every
+other verdict stands — a run that did not end prepared, one that ended without a word, the
+entry, a hold's page.
 
 THE SCHEDULE IS IN UTC, and a schedule that does not end in ` UTC` is refused — here, and at
 the build by the module. Without a zone systemd reads a calendar in the box's own, and msa2's
@@ -161,9 +168,11 @@ def load_config(argv):
     for key in ("state_dir", "token_file"):
         if not (isinstance(config[key], str) and os.path.isabs(config[key])):
             raise Refusal("%s is not an absolute path" % key)
-    if not (isinstance(config["schedule"], str) and config["schedule"].strip()):
+    if config["schedule"] is None:
+        pass  # part 1 has no timer: see A SCHEDULE THAT IS NULL, above
+    elif not (isinstance(config["schedule"], str) and config["schedule"].strip()):
         raise Refusal("schedule names no calendar")
-    if not config["schedule"].endswith(" UTC"):
+    elif not config["schedule"].endswith(" UTC"):
         # See THE SCHEDULE IS IN UTC, above: any other reading is the box's, not the schedule's.
         raise Refusal("schedule does not end in UTC: %r" % config["schedule"])
     grace = config["grace_s"]
@@ -251,10 +260,11 @@ def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_d
         judged = newest
     if judged is not None and judged["outcome"] != "prepared":
         faults.append((words(judged), True))
-    if not flying:
+    if not flying and schedule is not None:
         # A run that was in flight when the schedule's time came was that time's run: the
         # next one is due after its END. A run with no end — one that died, a record that
-        # could not be read — counts from its start.
+        # could not be read — counts from its start. With no schedule no run is ever due
+        # (A SCHEDULE THAT IS NULL, the header).
         after = moment(newest.get("ended") or newest.get("started"))
         try:
             due = due_of(schedule, after)

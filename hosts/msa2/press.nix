@@ -8,7 +8,8 @@
 # builds every box's system from those commits on msa2, reads what each of the other boxes
 # would build and fetch itself, fetches what msa2's store lacked of that, and keeps the run
 # under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
-# Its timer starts it on the roster's one schedule line, and a hand may at any time;
+# A hand starts it — the wall's menu or `systemctl start` — and nothing else while the roster's
+# schedule line is null, as it is since 2026-11-30; a calendar there gives it its timer again;
 # `manamesh-press-report.service` pushes where part 1 stands to its Gatus row,
 # `services_press-prepare`, after every run and every thirty minutes, and pages a hold of the
 # press once on ntfy, at the roster's `pages` (press/report.py, A HOLD'S PAGE): every part's
@@ -97,7 +98,9 @@
 #     cadence is not fixed and is easily changed). The timer runs on it and the reporter is
 #     handed the same line, from which it asks systemd when a run was due — so the row's
 #     lateness is no number that a change of cadence would leave behind. It ends in UTC, by an
-#     assertion below: report.py's header says what any other reading costs.
+#     assertion below: report.py's header says what any other reading costs. It is null since
+#     2026-11-30 (Daniel: part 1 does not run by itself at all): this box then declares no timer,
+#     the build parses no calendar, and the reporter counts no run late.
 #   * EVERY BOX IS ASKED THROUGH ONE LANE, and its command is made here, once (`laneOf`):
 #     ssh onto the lane's one user with the lane's key at the address this box pins that
 #     box's host key for — so an address the press dials is, by construction, one whose key
@@ -150,7 +153,8 @@ let
     public_key = (import "${estate-lib}/nix-cache-settings.nix").publicKey;
   };
 
-  # Part 1's schedule, the one line the timer and the row's lateness both read.
+  # Part 1's schedule, the one line the timer and the row's lateness both read — or null, and
+  # part 1 has no timer and no run is ever late (the roster says why).
   schedule = roster.schedule.prepare;
 
   # WHEN THE ESTATE LAST WENT LIVE ON AN UPDATE, until the rebuilt press has taken one live:
@@ -681,7 +685,8 @@ let
         ${pkgs.python3}/bin/python3 suite/test_live.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_report.py
-      env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}
+      ${lib.optionalString (schedule != null)
+        "env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}"}
       # Every program that writes the press's entry, or answers for a part, is handed how far
       # part 2 walks on this box — the roster's `through`, resolved here once — since part 2's
       # answer to the wall says no unless it is `stage` (press/feed.py, PART 2'S ANSWER); and the
@@ -819,10 +824,10 @@ in
   imports = [ "${estate-lib}/reboot-lane.nix" ];
 
   options.manamesh.press.enable = lib.mkEnableOption ''
-    the rebuilt press (ADR-0102), as far as it is built: part 1's run, on its schedule and by
-    hand, which decides what an update moves — every flake input once, every pin by the old
-    press's rules — and writes it into each repo as a commit of its own on msa2 that is
-    pushed nowhere, builds every box's system from those commits,
+    the rebuilt press (ADR-0102), as far as it is built: part 1's run, by hand and on its
+    schedule where the roster names one, which decides what an update moves — every flake
+    input once, every pin by the old press's rules — and writes it into each repo as a commit
+    of its own on msa2 that is pushed nowhere, builds every box's system from those commits,
     reads and fetches what each other box would fetch itself and keeps each run under
     /var/lib/manamesh-press — the reporter of its Gatus row, and the press's entry on the hub's
     feed; and part 2 as far as its roster lets a run walk, started by hand: it takes a
@@ -950,9 +955,9 @@ in
         '';
       }
       {
-        assertion = lib.hasSuffix " UTC" schedule;
+        assertion = schedule == null || lib.hasSuffix " UTC" schedule;
         message = ''
-          hosts/msa2/press/roster.nix: part 1's schedule, "${schedule}", does not end in UTC.
+          hosts/msa2/press/roster.nix: part 1's schedule, "${toString schedule}", does not end in UTC.
           Without a zone systemd reads it in this box's own, Europe/Berlin, and the row's
           reporter, which asks in UTC, would take the timer's time for another — an hour apart,
           and two in summer. The estate's hours are UTC; write the line in them.
@@ -1273,12 +1278,13 @@ in
       timerConfig.OnActiveSec = "30s";
     };
 
-    # Part 1 by itself, on the roster's one schedule line. Persistent: a time that passed
-    # while msa2 was off is caught up when it is back (estate-gc's and deploy-pull's rule), so
-    # a morning the box slept through is not a morning without a run. A timer that is new has
-    # no stamp and waits for its first time; one whose schedule was changed runs at once only
-    # when the new schedule had a time since its last run.
-    systemd.timers.manamesh-press-prepare = {
+    # Part 1 by itself, on the roster's one schedule line — none while the line is null, as it
+    # is since 2026-11-30 (Daniel: part 1 does not run by itself at all). Persistent: a time
+    # that passed while msa2 was off is caught up when it is back (estate-gc's and deploy-pull's
+    # rule), so a morning the box slept through is not a morning without a run. A timer that is
+    # new has no stamp and waits for its first time; one whose schedule was changed runs at once
+    # only when the new schedule had a time since its last run.
+    systemd.timers.manamesh-press-prepare = lib.mkIf (schedule != null) {
       description = "The press's part 1 on its schedule: ${schedule}";
       wantedBy = [ "timers.target" ];
       timerConfig = {

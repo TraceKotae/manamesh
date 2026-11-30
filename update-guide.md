@@ -1,13 +1,13 @@
 # Applying Updates
 
-**Where the press stands (2026-11-29).** The estate updates by **the press**, built again in
+**Where the press stands (2026-11-30).** The estate updates by **the press**, built again in
 three parts ([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
 [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what it is and how to run and
 read it). Part 1 decides what an update moves in every repo — its lock and its pins — and builds
-every box's system from it on msa2, changing no repo and no box: daily at 06:45 UTC until it moves
-to Mondays and Fridays (Daniel, 2026-11-23; ADR-0102's amendment of that day;
-[[press-on-mondays-and-fridays]]), by hand, and from the first row of the press's menu on the
-wall. Part 2 takes a prepared update to every repo's gate, merges it, closes `main` and reads from
+every box's system from it on msa2, changing no repo and no box: only when a hand starts it,
+from the first row of the press's menu on the wall or on msa2 — no timer since 2026-11-30
+(Daniel: *"Part 1 does not run automatically at all."*; ADR-0102's amendment of that day). The
+press starting itself waits for boot counting ([[press-starts-itself]], [[press-refinements]]). Part 2 takes a prepared update to every repo's gate, merges it, closes `main` and reads from
 every box that it staged; part 3 stops msa2's services through the estate's one stop, takes the
 snapshots, reboots every box in the press's order, each read back on what it staged, and opens
 `main`, marking the update live — and a run of part 3 that finds the estate red waits up to 30

@@ -2976,7 +2976,7 @@ def scenario_banddone1(fx):
 
 
 def scenario_banddone1short(fx):
-    """Part 1 ended prepared a minute ago after twenty-five seconds — every morning's run today.
+    """Part 1 ended prepared a minute ago after twenty-five seconds — a run that moved nothing.
     It was never load and the band stays shut: the chip says what is prepared."""
     return _press_tile(fx, _part1_ended(60))
 

@@ -3902,7 +3902,7 @@ function pressWatch(d, now) {
 //   1. The run a hold carries. A part that stopped and left the estate in between — half
 //      staged, or held at a box — needs a hand, and ADR-0081 gives such a failure no lap: its
 //      walk is the picture of the hold, red at the station, and it STAYS until the hold is
-//      lifted. Part 1 may run during a hold, every morning; the hold carries its own run so
+//      lifted. Part 1 may run during a hold, started by a hand; the hold carries its own run so
 //      that no run of part 1, however long, takes the picture's place.
 //   2. With no hold: the part in flight. Parts 2 and 3 at once. Part 1 once it has run a
 //      minute: it runs unattended and usually ends in seconds — the page's own bar for what

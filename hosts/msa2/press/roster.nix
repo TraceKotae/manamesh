@@ -11,24 +11,19 @@
 # and opens its merge request with. The module that reads this file (../press.nix) turns all
 # three into paths, so a token nobody declared fails the evaluation and not the run.
 {
-  # WHEN PART 1 RUNS BY ITSELF — the one line to change (Daniel, 2026-11-15: the cadence is not
-  # fixed, daily to start). Daily while the press is built, and Monday and Friday after: the
-  # cadence of the whole press, his days at home to deal with what an update breaks (Daniel,
-  # 2026-11-23; ADR-0102's amendment of that day, [[press-on-mondays-and-fridays]]). The timer
-  # runs on it and the Gatus row reads its lateness from it, so nothing else is edited; a merge
-  # of this line is the whole change. systemd's calendar words (`man systemd.time`, «Calendar
-  # Events»), always ending in UTC — the module refuses any other line. To see what a line
-  # means before merging it:
-  #   systemd-analyze calendar --iterations=3 'Mon,Fri *-*-* 06:45:00 UTC'
+  # WHEN PART 1 RUNS BY ITSELF — never, for now: `null`, and part 1 runs when a hand starts it,
+  # from the wall's menu or `systemctl start manamesh-press-prepare` on msa2. Daniel, 2026-11-30:
+  # "Part 1 will NOT run automatically at all for now. If i dont go through with the update its
+  # just wasted download and disk." (ADR-0102's amendment of that day; [[pi-consolidation]] #61).
+  # It ran daily at 06:45 UTC from 2026-11-15 while the press was built. The press starting
+  # itself waits for boot counting, with his inputs: [[press-starts-itself]], [[press-refinements]].
   #
-  #   daily            "*-*-* 06:45:00 UTC"
-  #   Monday, Friday   "Mon,Fri *-*-* 06:45:00 UTC"
-  #   weekly           "Mon *-*-* 06:45:00 UTC"
-  #
-  # 06:45 UTC is after the hosts' quiet hours (03:00–06:00) and the backups (03:05–03:55), and
-  # inside Gatus's mute (03:00–07:00): a morning that is not prepared is red at once and pages
-  # at the reporter's first push after 07:00.
-  schedule.prepare = "*-*-* 06:45:00 UTC";
+  # A calendar line here gives part 1 its timer again, and the Gatus row reads its lateness from
+  # the same line, so a merge of this line is the whole change: systemd's calendar words
+  # (`man systemd.time`, «Calendar Events»), always ending in UTC — the module refuses any
+  # other line. To see what a line means before merging it:
+  #   systemd-analyze calendar --iterations=3 'Fri *-*-* 09:30:00 UTC'
+  schedule.prepare = null;
 
   # WHERE THE PRESS'S PAGES GO — the ntfy address for what a person is to read on a phone: a
   # hold of the press, by name and with what lifts it, which the reporter pages once

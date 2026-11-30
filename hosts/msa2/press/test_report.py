@@ -381,6 +381,41 @@ class Suite(unittest.TestCase):
         self.assertEqual(report.next_due(DAILY, at("2026-11-15T06:45:00Z")), at("2026-11-16T06:45:00Z"))
         self.assertEqual(report.next_due(WEEKLY, at("2026-11-15T06:45:32Z")), at("2026-11-22T06:45:00Z"))
 
+    # -- no schedule: part 1 with no timer (Daniel, 2026-11-30) ----------------------------
+
+    def test_with_no_schedule_no_run_is_ever_overdue_and_systemd_is_asked_nothing(self):
+        def asked(*_):
+            self.fail("systemd was asked about a schedule that is null")
+        # Six weeks after the newest run, which the daily line above would have long held late.
+        weeks_on = at("2026-12-30T12:00:00Z")
+        self.assertEqual(self.judged(status_of(MORNING), when=weeks_on, schedule=None, due_of=asked),
+                         (True, ""))
+        died = run_of("20261115T064500Z", "died", why=["the run ended without writing its outcome"])
+        self.assertEqual(self.judged(status_of(died), when=weeks_on, schedule=None, due_of=asked),
+                         (False, "run 20261115T064500Z died: the run ended without writing its outcome"))
+
+    def test_a_null_schedule_is_read_as_no_timer_and_the_row_still_says_how_a_run_ended(self):
+        path = os.path.join(self.tmp, "config.json")
+        with open(path, "w") as f:
+            json.dump(dict(self.config(), schedule=None), f)
+        config = report.load_config(["--config", path])
+        self.assertIsNone(config["schedule"])
+        weeks_on = at("2026-12-30T12:00:00Z")
+        for newest, success in ((MORNING, "true"),
+                                (run_of("20261115T064500Z", "not prepared", ended="2026-11-15T06:45:32Z",
+                                        why=["forgebee: unread"]), "false")):
+            with self.subTest(newest["outcome"]):
+                self.leave(status_of(newest))
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said):
+                    report.report(config, weeks_on)
+                pushed = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(p).query,
+                                                      keep_blank_values=True))
+                          for _m, p, _a in self.server.seen]
+                self.server.seen = []
+                self.assertEqual([p["success"] for p in pushed], [success], said.getvalue())
+                self.assertNotIn("no run started at its time", pushed[0]["error"])
+
     # -- unread --------------------------------------------------------------------------
 
     def test_a_status_that_cannot_be_read_is_red_and_never_fine(self):

@@ -3647,3 +3647,39 @@ recommended"*). No decision of this ADR changes.
 - **What it found**: msa2's runner lane for nixci's own gate pulls nothing, its runner's helper image
   among it, so with the runner on a new version its first job failed at preparation, and it starts
   none until another lane has fetched the helper ([[nixci-gate-helper-image]]).
+
+## Amendment (2026-11-30): part 1 runs only by hand, and the press starting itself waits for boot counting ([[pi-consolidation]] #61)
+
+The amendment of 2026-11-23 made Monday and Friday the cadence of part 1 and of the whole press,
+daily while the press was built, and left to #61 what the whole press on those days means. Asked
+there, Daniel first took the whole press by itself on Fridays — *"lets have the press run
+automatically on fridays only"*, *"automatically on friday mornings, yes. Then i have enough time to
+troubleshoot over te weekend. I say we can build better glue between parts than "timers" though?"*
+— then, shown what that would take, set it after boot counting and took part 1 off its timer too.
+The cadence of 2026-11-23 is not carried out.
+
+- **Part 1 runs only by hand.** *"Part 1 will NOT run automatically at all for now. If i dont go
+  through with the update its just wasted download and disk. This is it. Part 1 does not run
+  automatically at all."* `schedule.prepare` in the roster is `null`: msa2 declares no timer, its
+  build parses no calendar, and part 1's row counts no run late (`press/report.py`, A SCHEDULE THAT
+  IS NULL). A calendar on that line gives the timer and the lateness back, and nothing else is
+  edited. Decision 9's "Part 1 runs on a timer from the day it is built" ends here.
+- **What upstream has moved** is shown by Renovate's report — *"There is a new goal "renovate" and
+  the press."* ([[renovate-before-the-press]]); until that lands, nothing shows it between presses.
+- **The press starting itself waits for boot counting, as decision 9 has it** — *"I agree doing it
+  after bootcounting makes more sense."* It is a task of its own, [[press-starts-itself]], behind
+  [[boot-counting]] in [[press-refinements]], and Daniel's inputs of the day go there as his words,
+  not as a design: *"I propose 9:30 as the starting time, past all the other timers."*; *"Perhaps
+  what starts the press lives on the dasboard, and can also be interrupted/overridden as in "i dont
+  want to update today" in advance."*; the row that turns red when a Friday's press has not gone
+  live as its failure signal, *"D3 as recommended"*; its pause *"perhaps just embedded in the "press
+  part selector"?"*; and no case of its own for a Friday with nothing to move, *"such a friday will
+  not happen, there is always something to update. Without anything to do the press completes fast
+  anyhow."* How the parts hand over to each other is that session's to design.
+- **What goes, said plainly.** Nothing checks between presses that part 1 can still prepare: a
+  token that expired or an input that broke shows at the next run, started by hand at the wall.
+  The wall's age tile, yellow after 7 days and red after 14, is the one reminder until
+  [[press-age-leash]]'s row pages; and *"everything autoupdates"* rests on Daniel's taps until the
+  press starts itself, as parts 2 and 3 already did.
+
+Decision 8 is not touched here: the nightly backups run as they do.

@@ -4,8 +4,8 @@ The press is the estate's way of updating itself: msa2 works out what an update 
 builds every box's system from it, every box then stages that system, and at the end each
 box is backed up and rebooted onto it. It was built again, in three parts, for the
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
-and this folder is its home. It holds part 1: a run, on its schedule or started
-by hand, that decides what an update moves — every flake input once, and every pin by the
+and this folder is its home. It holds part 1: a run, started by hand — no timer
+starts it since 2026-11-30 («The schedule») — that decides what an update moves — every flake input once, and every pin by the
 press's rules ([`rules.py`](rules.py)) — and writes it into each repo as a commit of its own, on msa2 only,
 builds all seven boxes' systems from those commits — probepi's, a Pi 3's, under emulation
 — reads what each of the other five x86 boxes would build and fetch itself (probepi builds
@@ -53,8 +53,8 @@ the two older merge tokens, the lane's key, kopia's and nixci's host keys — is
     systemctl start manamesh-press-prepare        # on msa2, as root; waits for the run
     journalctl -u manamesh-press-prepare -f       # what it is doing
 
-Its timer starts it on its schedule («The schedule», below), a hand may at any time, and
-so may two taps on the first row of the wall's menu («From the wall», below). The hub's
+A hand starts it — no timer does since 2026-11-30 («The schedule», below) — and so do two
+taps on the first row of the wall's menu («From the wall», below). The hub's
 feed carries where it stands («The entry on the hub's feed», below). The unit is a
 oneshot, so while a run is in flight systemd calls it `activating`, never `active`: a
 watcher that asks `systemctl is-active --quiet` takes a running run for one that ended
@@ -156,8 +156,7 @@ again** — msa2's did, between the part's first real runs. Nothing is merged, s
 touched (ADR-0102's amendments of 2026-11-17). What a run costs while
 it runs: every landing through `tools/merge-watch.sh` waits behind it, for as long as
 manamesh's gate takes — 4 to 88 minutes for the old press's updates, 78 for this
-station's first — and a run in flight at 06:45 UTC turns part 1's morning run away («What
-it cannot see»).
+station's first — and a start of part 1 meanwhile is told `part 2 is running`.
 
 **It decides nothing** (Daniel, 2026-11-14: *"We explicitly use what part 1 delivered and
 not more"*). It asks no source for a newer revision and walks no rule. What it takes is the
@@ -1558,17 +1557,22 @@ names again («What a start is refused for»).
 
 ## The schedule
 
-Part 1 runs by itself on one line: `schedule.prepare` in [`roster.nix`](roster.nix),
-daily at 06:45 UTC while the press is built. After that it runs on Mondays and Fridays, the
-cadence of the whole press: Daniel's days at home, when he has the time to deal with what an
-update breaks (2026-11-23, on the first week's numbers — «Proven on msa2 (2026-11-23): the
-first week»; [[press-on-mondays-and-fridays]]). The cadence is meant to be easily changed
-(Daniel, 2026-11-15). **To change it, change that line in a merge request.** When msa2
-has applied the merge, the timer runs on the new line and the row reads its lateness from
-it; nothing else is edited.
+**Part 1 has none: since 2026-11-30 it runs only when a hand starts it** — two taps on the
+first row of the wall's menu, or `systemctl start manamesh-press-prepare` on msa2. Daniel:
+*"Part 1 will NOT run automatically at all for now. If i dont go through with the update its
+just wasted download and disk."* (ADR-0102's amendment of that day). It ran daily at 06:45
+UTC from 2026-11-15 while the press was built («Proven on msa2 (2026-11-23): the first
+week»). The press starting itself, part 1 and the parts after it, waits for boot counting,
+with his inputs for it: [[press-starts-itself]], in [[press-refinements]].
 
-    systemd-analyze calendar --iterations=3 'Mon *-*-* 06:45:00 UTC'   # what a line means, before merging it
-    systemctl list-timers manamesh-press-prepare.timer                  # on msa2: when it runs next
+The schedule is still one line, `schedule.prepare` in [`roster.nix`](roster.nix), `null`
+today. A calendar there gives part 1 its timer again and the row its lateness («The row»),
+and nothing else is edited: the cadence is meant to be easily changed (Daniel,
+2026-11-15). **To set one, change that line in a merge request.** What follows holds for a
+line that names a calendar.
+
+    systemd-analyze calendar --iterations=3 'Fri *-*-* 09:30:00 UTC'   # what a line means, before merging it
+    systemctl list-timers manamesh-press-prepare.timer                  # on msa2: when it runs next — no timer while the line is null
 
 - **The line is in systemd's calendar words and ends in UTC**
   (`man systemd.time`, «Calendar Events»; examples beside the line). The build refuses a
@@ -1581,8 +1585,8 @@ it; nothing else is edited.
   waits for its day.
 - **A start while a run is in flight starts nothing.** The run in flight was that time's
   run, and the row counts it so.
-- **Why 06:45 UTC:** after the hosts' quiet hours (03:00–06:00) and the backups
-  (03:05–03:55), before the day. It is inside Gatus's nightly mute (03:00–07:00), which
+- **Why it was 06:45 UTC:** after the hosts' quiet hours (03:00–06:00) and the backups
+  (03:05–03:55), before the day, and inside Gatus's nightly mute (03:00–07:00), which
   delays a page and not the row («The row»).
 
 Kestra was weighed as the trigger, on Daniel's question, and not taken: a flow's cron
@@ -1606,7 +1610,7 @@ It is red for one of six things, and its error says which:
 |---|---|---|
 | `run <id> not prepared:`, `crashed:`, `stopped:`, `died:` or `unread:` | the newest run that ended did not end prepared; its own `why` follows | the next run that ends prepared |
 | `run <id> ended without a word` | the status says `running` and that run's process is gone: it was killed, or msa2 went down under it | the next run, which records the dead one as `died` |
-| `no run started at its time` | the schedule's first time after the newest run ended has passed by more than an hour, and no run has started since | a run: the timer's next, or one by hand |
+| `no run started at its time` | only where the roster names a schedule — none since 2026-11-30: the schedule's first time after the newest run ended has passed by more than an hour, and no run has started since | a run: the timer's next, or one by hand |
 | `the press's status …` or `the schedule … was not read` | the reporter could not read the file or the schedule; it never pushes that as fine | whatever the words name |
 | `the press's entry on the hub's feed was not written` | the reporter could not write `feed.json`, so the wall's menu shows an older picture; the error it met follows, and stands beside any of the faults above | the next pass that writes it |
 | `the hold at <where> was not paged`, `where the press stands was not read … so a hold would page nobody`, `which hold was paged last was not read`, `the hold's page met something` | a hold of the press may have paged nobody («A hold's page»): ntfy did not take the page, or the reporter could not see whether a hold stands. These stand beside any fault of part 1's: the row is the reporter's, and says how its page went, not how a part ended | the pass that sends the page, or sees where the press stands again; a hold lifted first |
@@ -1614,16 +1618,21 @@ It is red for one of six things, and its error says which:
 - **Nothing on the estate is broken by a red here.** No box takes part 1's work until a
   later part is started, and that part takes the newest run that is prepared. The row
   pages by mail and ntfy at its first red, as `services_nixcache-build` does.
+- **A red stays until a run ends prepared.** With no timer, a run that did not end
+  prepared keeps the row red until a hand starts one that does — days, if nobody presses.
 - **While a run is in flight the row keeps what the last ended run left,** and no run is
   overdue.
 - **The lateness is not a number.** The reporter asks systemd for the schedule's first
   time after the newest run, with the line the timer runs on, so a change of the cadence
   moves both. "After the newest run" is after its end: a run that was in flight when the
-  time came was that time's run. The grace is an hour.
-- **A morning's page comes after 07:00 UTC.** Gatus records a push inside its nightly mute
-  and pages nothing until the mute ends, so a run at 06:45 UTC that is not prepared is
-  red on the row at once and pages at the reporter's first push after 07:00 — about
-  07:07 UTC. The backups' verdict is pushed at 07:10 UTC for the same reason (ADR-0033).
+  time came was that time's run. The grace is an hour. With the line null there is no
+  lateness, and systemd is asked nothing: only a hand starts part 1, and a hand that starts
+  none is no fault ([`report.py`](report.py), A SCHEDULE THAT IS NULL).
+- **A page inside Gatus's nightly mute comes after 07:00 UTC.** Gatus records a push inside
+  its mute (03:00–07:00) and pages nothing until the mute ends, so a run in those hours that
+  is not prepared is red on the row at once and pages at the reporter's first push after
+  07:00 — about 07:07 UTC. The backups' verdict is pushed at 07:10 UTC for the same reason
+  (ADR-0033).
 - **A reporter that is gone is the row's heartbeat:** two hours without a push turn it
   red by Gatus itself.
 
@@ -2339,13 +2348,13 @@ is handed the same roster and reads none.
   holds a remembered archive and the build wants it minutes later. The archives a prepared
   run's systems hold are kept with that run; one that no system holds, deleted in
   between, is fetched by the build itself, with no stall rule over it. The weekly cleanup
-  runs in the night to Monday and a run in the morning (`systemctl list-timers
-  estate-gc.timer manamesh-press-prepare.timer`).
-- **A memory that fails every morning.** When the remembered archives cannot be named, or
+  runs in the night to Monday (`systemctl list-timers estate-gc.timer`), and a run whenever
+  a hand starts one.
+- **A memory that fails at every run.** When the remembered archives cannot be named, or
   the store cannot be asked, a walk downloads every image as it did before 2026-11-17 and
   the run is prepared: the reason is in the record (`.pins.memory.reason`, and each
   image's `why`) and in the walk's own lines, and nothing reds or pages. The minutes and
-  the bytes are what would show it, in a morning's `.pins.seconds` and `.pins.downloads`.
+  the bytes are what would show it, in a run's `.pins.seconds` and `.pins.downloads`.
 - **A pin no rule names.** The walk moves what the old press's rules move: a recipe that
   declares a tracked tag, an image line that wears `# tracked:`, a source pin that
   declares its ref, GitLab, the sidecar, nixci's runner. A recipe with no tracked tag —
@@ -2387,11 +2396,11 @@ is handed the same roster and reads none.
   write the update's change in other lines where a landing changed the same file close
   by — among lines that repeat, say. That update is then refused although nothing
   clashed, and a new one is prepared. It errs to the refusal on purpose.
-- **A morning that meets part 2.** A run of part 2 that is in flight at part 1's hour
-  turns the timer's start away, `part 2 is running`, and no run is started that morning:
-  part 1's row turns red an hour later and pages («The row»). A run waits for manamesh's
-  gate, which took the old press's updates 4 to 88 minutes: it is a hand's, and is started
-  with hours to spare before 06:45 UTC.
+- **A schedule's start that meets part 2.** Where the roster names a schedule — none since
+  2026-11-30 — a run of part 2 that is in flight at part 1's hour turns the timer's start
+  away, `part 2 is running`, and no run is started that day: part 1's row turns red an hour
+  later and pages («The row»). A run of part 2 waits for manamesh's gate, which took the old
+  press's updates 4 to 88 minutes.
 - **A `main` that moves after the gates.** Where a run stops at its gates, as msa2's did
   before the first run, nothing holds `main` still once it has ended: a gated update is merged by nothing there yet. The
   merge is the one that cannot be raced: pinned to the gated commit, and refused by GitLab
@@ -4431,8 +4440,8 @@ before it did.
 - **The memory peak**, 16.1 G at most, is a run's largest draw on msa2, which has 91 GiB.
 
 Daniel's call on these numbers: Monday and Friday is the cadence of part 1 and of the whole
-press, and part 1 stays daily while the press is built («The schedule»; ADR-0102's amendment of
-2026-11-23).
+press, and part 1 stays daily while the press is built (ADR-0102's amendment of 2026-11-23).
+Not carried out: on 2026-11-30 part 1 left its timer altogether («The schedule»).
 
 ## Proven on msa2 (2026-11-23): the box repos after the estate's own gate
 

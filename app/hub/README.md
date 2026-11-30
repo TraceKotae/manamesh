@@ -1688,7 +1688,7 @@ the copy lacked the whole band disappeared ([[press-band-hidden-at-landing-bar]]
 | --- | --- |
 | a hold, carrying the run that stopped | that run's walk, red at its station: `held at <box>`, since when, and under `by hand` the command that lifts it. It **stays** until the hold is lifted — no three minutes, and no run of part 1 takes its place |
 | part 2 or 3 in flight | its walk, at once |
-| part 1 in flight | its walk once the run has lasted a minute, the page's bar for what counts as load (`LOAD_MIN_S`). Part 1 runs unattended every morning and ends in seconds today; until the minute, the chip alone says it runs |
+| part 1 in flight | its walk once the run has lasted a minute, the page's bar for what counts as load (`LOAD_MIN_S`). Part 1 is started by a hand and often ends within the minute; until the minute, the chip alone says it runs |
 | a run that ended, inside its three minutes | parts 2 and 3: always. Part 1: when it ran a minute, or when it did not end prepared — red, however short the run was |
 | a run that ended and names no moment for it: one that died | nothing — there are no three minutes to time. Part 1's row and the menu say what became of it |
 | a run with no stations of its own | nothing. A walk rides its status under its run's name, and the entry takes no other run's ([[hub-press-band-phantom]]) |
