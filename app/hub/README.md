@@ -2630,6 +2630,11 @@ result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
   --log-level=0 --screenshot=shot.png http://127.0.0.1:8099/
 ```
 
+A port another server already holds is refused, named with the process that holds it —
+the bind fails, and a browser sent there reads that server's page: on 2026-08-23 another
+session's fixtures, read as this one's ([[preview-port-collision]]). `--port 0` takes a free
+port, and the line `serving … on http://127.0.0.1:<port>/` names it once it is held.
+
 Four scenarios exist to produce STATES THAT BREAK LAYOUT rather than states that look
 interesting: `storm` (61/61 red — the shape a reboot round puts on the wall, and the one
 that broke the spine on 2026-08-23; note `stress` reddens three probes and never came

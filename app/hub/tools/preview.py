@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """preview — serve site/ locally the way the POD serves it, for eyes and screenshots.
 
-    python3 app/hub/tools/preview.py --fixtures <dir> [--port 8099] [--scenario stress]
+    python3 app/hub/tools/preview.py --fixtures <dir> [--port 8099|0] [--scenario stress]
     # then: chromium --headless --screenshot=shot.png --window-size=1920,1080 \
     #         --virtual-time-budget=4000 http://127.0.0.1:8099/
 
@@ -29,12 +29,18 @@ at start-up, so editing one mid-session changes nothing until you restart the se
 Scenarios mutate those fixtures in memory so states that are rare on a healthy estate
 can be looked at on demand — a red CI run, a quarantined sha, a
 saturated line. `--scenario list` prints them.
+
+A port another server already holds is refused, by its number and the process holding it:
+the bind fails, and a browser pointed there would read THAT server's page — another
+session's fixtures — and look like it worked (2026-08-23, [[preview-port-collision]]).
+`--port 0` takes a free port; the URL is printed once the server holds it.
 """
 
 from __future__ import annotations
 
 import argparse
 import copy
+import errno
 import fcntl
 import importlib.util
 import json
@@ -3659,12 +3665,49 @@ def build_handler(fixtures: dict, csp: str):
     return Handler
 
 
+def port_holder(port: int) -> str:
+    """Who listens on a TCP port of this host, as far as this user can see: `pid N (its
+    command line)`, from the listening socket's inode in /proc/net/tcp{,6} and the process
+    that holds a descriptor on it — or why it cannot say."""
+    inodes = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(table) as fh:
+                rows = [line.split() for line in fh.readlines()[1:]]
+        except OSError:
+            continue
+        for f in rows:
+            if len(f) > 9 and f[3] == "0A" and int(f[1].rsplit(":", 1)[1], 16) == port:
+                inodes.add(f[9])
+    if not inodes:
+        return "a listener /proc does not list"
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            fds = os.listdir(f"/proc/{pid}/fd")
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                target = os.readlink(f"/proc/{pid}/fd/{fd}")
+            except OSError:
+                continue
+            if target.startswith("socket:[") and target[8:-1] in inodes:
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                        cmd = fh.read().replace(b"\0", b" ").decode(errors="replace").strip()
+                except OSError:
+                    cmd = "?"
+                return f"pid {pid} ({cmd})"
+    return "a process this user cannot see"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--fixtures", required=True, metavar="DIR",
                     help="directory of <route>.json captured from the live pod")
-    ap.add_argument("--port", type=int, default=8099)
+    ap.add_argument("--port", type=int, default=8099,
+                    help="a port no other server holds (refused if one does); 0 takes a free one")
     ap.add_argument("--scenario", default="live",
                     help=f"one of: {', '.join(SCENARIOS)} (or 'list')")
     args = ap.parse_args(argv)
@@ -3692,11 +3735,19 @@ def main(argv=None) -> int:
     fixtures = SCENARIOS[args.scenario](freshen(copy.deepcopy(fixtures)))
 
     csp = production_csp()
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), build_handler(fixtures, csp))
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        sys.exit(f"preview: 127.0.0.1:{args.port} is held by {port_holder(args.port)}, and a "
+                 f"browser sent there would read that server's page, not this one — take "
+                 f"another --port, or --port 0 for a free one")
     print(f"scenario={args.scenario}  routes={sorted(fixtures)}")
     print(f"CSP (lifted from container.nix): {csp[:96]}…")
-    print(f"serving {os.path.abspath(SITE)} on http://127.0.0.1:{args.port}/")
-    ThreadingHTTPServer(("127.0.0.1", args.port),
-                        build_handler(fixtures, csp)).serve_forever()
+    print(f"serving {os.path.abspath(SITE)} on http://127.0.0.1:{server.server_address[1]}/",
+          flush=True)
+    server.serve_forever()
     return 0
 
 

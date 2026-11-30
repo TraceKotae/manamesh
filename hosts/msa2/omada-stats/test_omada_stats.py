@@ -632,6 +632,34 @@ class TestFreshInventoryRun(unittest.TestCase):
                  mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": ""}, clear=False):
                 self.assertEqual(om.mode_snapshot(again, None, out, 300), 0)
 
+    def test_wifi_clients_are_counted_by_their_own_wireless_flag(self):
+        """On 6.2.14.11 the guest Wi-Fi is connectType 0, the other Wi-Fi networks 1 and a wire 2
+        (read 2026-10-18 and again 2026-11-30: 5, 8 and 5 rows, `wireless` true on all 13 Wi-Fi
+        ones). Until 2026-11-30 `clients.wireless` counted the 0s — the guest Wi-Fi alone
+        ([[omada-stats-wireless-count]])."""
+        import json as _json
+        import tempfile
+        rows = ([{"name": f"guest{i}", "connectType": 0, "wireless": True, "guest": True}
+                 for i in range(2)]
+                + [{"name": f"wifi{i}", "connectType": 1, "wireless": True} for i in range(3)]
+                + [{"name": "msa2", "connectType": 2, "wireless": False}])
+
+        def fake_get(path, **params):
+            if path.endswith("/clients"):
+                return {"totalRows": len(rows), "data": rows}
+            return self._fake_get(path, **params)
+
+        ctrl = _ctrl()
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "latest.json")
+            with mock.patch.object(ctrl, "get", side_effect=fake_get), \
+                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": "", "OMADA_SNMP_USER": "",
+                                              "OMADA_SNMP_AUTH_PASS": ""}, clear=False):
+                self.assertEqual(om.mode_snapshot(ctrl, None, out, 300), 0)
+            with open(out) as fh:
+                clients = _json.load(fh)["clients"]
+        self.assertEqual((clients["total"], clients["wireless"], clients["guest"]), (6, 5, 2))
+
 
 class TestDeadTokenIsReMinted(unittest.TestCase):
     """A revoked token arrives as HTTP 200 with an errorCode in the body.

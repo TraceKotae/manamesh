@@ -741,9 +741,11 @@ def mode_discover(ctrl: Controller) -> int:
 # adopted devices; the rest are left as raw ints rather than guessed at.
 STATUS_CONNECTED = 1
 
-# `connectType` on a client: 0 == wireless, 2 == wired (confirmed against the
-# wired/wireless split that overview-diagram reports for the same site).
-CONNECT_WIRELESS = 0
+# A client is counted as on Wi-Fi by its own `wireless` flag, never by `connectType`. On
+# controller 6.2.14.11 `connectType` is 0 for the guest Wi-Fi, 1 for the other Wi-Fi networks
+# and 2 for a wire: until 2026-11-30 this counted 0 as "wireless", so `clients.wireless` was the
+# guest Wi-Fi alone — 5 of 13 on that day, against overview-diagram's own 13
+# ([[omada-stats-wireless-count]]). Every row carries `wireless`, true on each Wi-Fi row.
 
 _MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
 
@@ -992,7 +994,7 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
     rows = _rows(clients_env)
     snap["clients"] = {
         "total": _pick(clients_env, "totalRows") if isinstance(clients_env, dict) else len(rows),
-        "wireless": sum(1 for r in rows if r.get("connectType") == CONNECT_WIRELESS),
+        "wireless": sum(1 for r in rows if r.get("wireless") is True),
         "guest": sum(1 for r in rows if r.get("guest")),
         "activity_bps_sum": sum(r.get("activity") or 0 for r in rows),
         "traffic_down_bytes": sum(r.get("trafficDown") or 0 for r in rows),
