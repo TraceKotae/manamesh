@@ -124,6 +124,7 @@
           ./modules/stop-pods.nix
           ./modules/safe-stop.nix
           ./modules/netbird-host.nix
+          ./modules/own-resolver.nix
           ./modules/deploy-pull.nix
           ./modules/deploy-poke.nix
           ./modules/estate-off.nix
@@ -838,6 +839,31 @@
         mesh-relay-reporter-tests = import ./hosts/msa2/mesh-relay-reporter-tests.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+
+        # msa2's resolver line in the deploy health check (modules/own-resolver.nix, ADR-0105),
+        # its failure fired at build: the very line msa2 runs, in the health check's own script
+        # (modules/deploy-pull/health.nix), here where no resolver answers, must fail — and fail
+        # as resolvectl's own refusal, named by the script's trap, never as a command that could
+        # not be found. That it passes where unbound answers is read at msa2's landing, and that
+        # it fails with unbound stopped is read on msa2 by hand (Daniel, 2026-11-30: "a").
+        own-resolver-health-line =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+              line = self.nixosConfigurations.msa2.config.manamesh.ownResolver.healthCheck;
+              script = import ./modules/deploy-pull/health.nix { inherit pkgs; } line;
+          in pkgs.runCommand "own-resolver-health-line" { } ''
+            rc=0; said=$(${script} 2>&1) || rc=$?
+            printf '%s\n' "$said"
+            case "$rc" in
+              0) echo "FAIL: the resolver line passed where no resolver answers"; exit 1 ;;
+              126|127) echo "FAIL: the resolver line could not run its command (exit $rc)"; exit 1 ;;
+            esac
+            case "$said" in
+              *"failed (exit $rc): "*/bin/resolvectl" query"*) ;;
+              *) echo "FAIL: the script failed, but not on the resolver line"; exit 1 ;;
+            esac
+            echo "ok: the resolver line fails where no resolver answers (exit $rc)"
+            touch $out
+          '';
 
         # The LAN-side read-back (the row hosts_lan-accept, ADR-0068 #9): every road to a box's
         # table read well and badly, a door red at once and remembered while its box is dark,

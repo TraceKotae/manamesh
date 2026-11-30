@@ -256,12 +256,15 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   land on one server. Plain Quad9 answers Madrid every time, and systemd-resolved, after any
   failure, walks its list and stays on whichever server answers — so draws cluster: after a blip on
   2026-11-28, msa2 drew Madrid for a while.
-- **Which resolver a client asks.** A host's own client asks the host's resolver. A pod on msa2
-  asks msa2's: Docker asks the servers in the host's own `resolv.conf` from the host's side (Docker
-  29.9.2; the canary's `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). A pod on
-  forgebee, wallbee or nixci asks the pair its repo sets in Docker's settings, `1.1.1.1` and
-  `9.9.9.9`, from inside the container, where Docker asks an override from. A lane-1 container asks
-  a resolved of its own. What each box is to ask instead: [[boxes-stay-on-mesh]].
+- **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2 that is
+  resolved, which asks msa2's own unbound for every name but the mesh's, and for NetBird's own
+  names Google or Quad9's 9.9.9.11 when unbound does not answer — both pass the house's /24 on
+  (ADR-0105, `modules/own-resolver.nix`). A pod on msa2 asks the same: Docker asks the servers in
+  the host's own `resolv.conf` from the host's side (Docker 29.9.2; the canary's
+  `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). A pod on forgebee, wallbee or
+  nixci asks the pair its repo sets in Docker's settings, `1.1.1.1` and `9.9.9.9`, from inside the
+  container, where Docker asks an override from. A lane-1 container asks a resolved of its own, on
+  public servers. The rest get resolvers of their own in turn: [[boxes-stay-on-mesh]] #10–#13.
 - **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
   which draw again without restarting its container; or until its connection to the relay drops,
   when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).

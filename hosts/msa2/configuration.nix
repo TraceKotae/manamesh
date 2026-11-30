@@ -293,12 +293,15 @@
   # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).
   manamesh.deployPull.reportToGatus = true;
 
-  # Split-horizon mesh DNS on the HOST (Phase 7 / ADR-0025): netbird needs a resolver it can
-  # program, and with systemd-resolved it pushes ~manamesh.org -> wt0 (the nixmain-proven path).
-  # msa2 must resolve registry./gitlab.manamesh.org itself for deploy-time `docker pull` of
-  # custom images and the mirror watcher's ls-remote. Containers are unaffected: dockerd detects the
-  # 127.0.0.53 stub and hands them the real upstreams (pods never needed mesh DNS).
+  # msa2's lookup is resolved (ADR-0025's split horizon): NetBird's agent programs it to send the
+  # mesh's names to wt0, so msa2 resolves the forge and its own services by name — its mirror,
+  # ci-stats and deploy-pull among them. Every pod asks it too: dockerd asks the stub, 127.0.0.53,
+  # on each pod's behalf from the host's side (`ExtServers: [host(127.0.0.53)]`), so a pod
+  # resolves the mesh's names through msa2 whatever its groups ([[investigate-host-mesh-dns]]).
+  # Every other name resolved asks msa2's own unbound, and NetBird's own names alone keep a public
+  # fallback (modules/own-resolver.nix, ADR-0105).
   services.resolved.enable = true;
+  manamesh.ownResolver.enable = true;
   # The hardened (non-root) agent can't program resolved — polkit denies the D-Bus call and
   # :53 needs CAP_NET_BIND_SERVICE (observed live: "failed to apply DNS host manager update …
   # Permission denied"). Unharden msa2 ONLY — same root posture as nixmain's working client;

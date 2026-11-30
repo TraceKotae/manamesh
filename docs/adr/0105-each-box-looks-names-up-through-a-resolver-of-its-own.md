@@ -1,0 +1,81 @@
+# 105. Each box looks names up through a resolver of its own
+
+- Status: Accepted — Daniel's calls of 2026-11-29, at session 7 of [[boxes-stay-on-mesh]]
+  ([[far-relay-worth-it]]'s closing Log has them in full): *"having internal resolvers is the only
+  solution that fits my mindset"*, *"1. per box"*, *"3. id say all boxes"*, *"unbound"*, and for a
+  resolver that is down *"as recommended."*; and of 2026-11-30, at session 9: *"1 as recommended
+  then."* (decision 4), *"only frankfurt."* (decision 3), *"as recommended"* (ACME, below)
+- Date: 2026-11-30
+- Deciders: Daniel
+- Anchors: [0002](0002-netbird-hosted-business-as-code.md) (NetBird, hosted),
+  [0004](0004-all-mesh-connectivity.md) (the LAN takes the mesh's port alone),
+  [0025](0025-monorepo-mirror-and-registry-pull-path.md) (msa2's split horizon),
+  [0033](0033-observability-gatus-ntfy.md) (the push row), [0068](0068-container-lan-default-deny.md)
+  (containers reach no private address), [0080](0080-two-lane-service-shapes.md) (which lane)
+
+## Context
+
+Two NetBird peers that cannot reach each other directly talk through one of NetBird's relay
+servers, and every client is handed the same URL, `rels://relay.netbird.io:443`. Route 53 answers
+that name by where the asking resolver seems to be. From the house's own address it answers
+Frankfurt. Cloudflare and plain Quad9 hide the house, and now and then answer Madrid or Chicago, and
+the client keeps what it drew until it connects again. Two peers in the house cross the relay twice
+a round trip: about 22 ms through Frankfurt, 82 through Madrid, 214 through Chicago (2026-11-29;
+[[mesh-home-relay-far-away]] and [[far-relay-worth-it]] have every measurement). Every box asked
+public resolvers, so an outside company also saw every lookup the estate made.
+
+A box's resolver can also take it off the mesh. NetBird finds its management and its relays by
+name, at every start and every relay re-dial, and the LAN takes the mesh's port alone (ADR-0068 #6,
+#7): a box that can look up no name is reached at its console.
+
+## Decision
+
+1. **Every box runs unbound**, which looks every name up from the root servers itself and checks
+   the signatures on the answers, and the box asks it and nothing else. msa2 first (2026-11-30),
+   then msa2's lane-1 containers, nas and kopia, forgebee, wallbee and nixci, and probepi once its
+   clock is safe ([[boxes-stay-on-mesh]] #10–#13).
+2. **No public resolver stands in, but for NetBird's own names.** `netbird.io` goes to the box's
+   resolver first and, when it does not answer, to Google's 8.8.8.8 and Quad9's 9.9.9.11, which pass
+   the house's /24 on and so draw Frankfurt too. So the box's own resolver can never take it off the
+   mesh. On msa2 this is resolved's delegate (`systemd.dns-delegate(5)`); a box without resolved
+   gets its own shape in its session.
+3. **What shows it fails.** The Gatus row `mesh_relays` turns red when a box's lookup answers no
+   public name, or when a NetBird client there holds a relay outside Frankfurt — the one city
+   allowed. A line in the deploy health check rolls back a switch that leaves the box unable to look
+   up a name its resolver holds itself; it needs no internet, so a landing during a WAN outage is
+   not rolled back for it.
+4. **On a box, unbound is a NixOS service on the host, not a pod.** ADR-0080, amended on
+   2026-09-29, weighs every app the same way: docker, unless nix offers a big advantage, named in
+   its ADR. The advantage here: unbound is the box's own lookup. sshd, nix, deploy-pull, NetBird's
+   agent and docker's lookups for every pod all rest on it, so in a pod the box could look nothing
+   up whenever docker is down, and at boot until docker had started. And one configuration serves
+   boxes and containers that run no docker. Containers get no new reach for it: a pod sends no
+   lookup to its host, dockerd asks resolved's stub on its behalf from the host's side, and unbound
+   listens on the host's loopback alone, which no container reaches (ADR-0068 stands as it is).
+
+## Consequences
+
+- From msa2, Route 53 sees the house itself, and a relay outside Frankfurt is the resolver path
+  failing, which the row names by box and client.
+- resolved stays on whichever server last answered. After unbound fails to answer once, NetBird's
+  names may sit on Google or Quad9 until resolved next reloads or the box reboots. unbound starts
+  before NetBird's agent, so a boot does not move them there.
+- With unbound down, a box looks up only the mesh's names and NetBird's, and everything else on it
+  that needs a name fails until unbound is back. systemd restarts it after 5 s. The row says
+  `<box>-resolver-silent` at once.
+- A zone whose signatures are broken does not resolve on the estate.
+- ACME's propagation check on msa2 still asks Cloudflare, the zone's own DNS host
+  (`hosts/msa2/tls.nix`): it must see the public `manamesh.org`, which resolved sends to the mesh
+  (Daniel, 2026-11-30: *"as recommended"*). It is the one other public lookup msa2 makes.
+- msa2 has no IPv6 route, so its unbound asks over IPv4 alone. The fibre line may bring IPv6
+  ([[fibre-line]]).
+- probepi, a Pi 3 with no clock, would refuse every signed answer after a power cut until its time
+  is set, so its clock is made safe first ([[own-resolver-probepi]]).
+
+## Alternatives considered
+
+Accepting a far relay now and then, a row only, an automatic redraw, resolvers that pass the house's
+subnet on, and one resolver for the house on a Pi on the LAN, which Daniel chose on 2026-11-15 and
+replaced with a resolver on every box on 2026-11-29 ([[far-relay-worth-it]]'s table). Technitium on
+every box, which Daniel knows well: its settings are made in its own console, outside the repo, where
+unbound's whole configuration is Nix.
