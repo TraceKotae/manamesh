@@ -275,11 +275,12 @@ services:
   # Docker task runner (KESTRA_CONFIGURATION plugins.defaults, app above) — NOT in the worker JVM —
   # so a buggy/compromised script can't read Kestra's secrets or reach msa2 root. podman runs
   # ROOTLESS as the dedicated unprivileged uid 1100 (kestra-exec — owns NOTHING else on msa2, see
-  # hosts/msa2/services.nix): a task-container breakout maps to 1100, never to root or the reaper
-  # break-glass identity (which owns other services' creds). NON-privileged — no `--privileged`, no
-  # SYS_ADMIN. seccomp=unconfined + systempaths=unconfined are what the NESTED daemon needs to set up
-  # user namespaces and mount a fresh procfs; the TASK containers it launches still get podman's
-  # default seccomp profile + capability set + masked /proc, plus --network none (runner default).
+  # hosts/msa2/services.nix): a task-container breakout maps to 1100, never to root or to uid 1000,
+  # which owns other services' creds (the `reaper` login's until 2026-11-14, no login's since).
+  # NON-privileged — no `--privileged`, no SYS_ADMIN. seccomp=unconfined + systempaths=unconfined
+  # are what the NESTED daemon needs to set up user namespaces and mount a fresh procfs; the TASK
+  # containers it launches still get podman's default seccomp profile + capability set + masked
+  # /proc, plus --network none (runner default).
   # NOT on the mesh netns: it joins the compose `default` bridge for egress to PULL task images,
   # while task containers stay network-isolated. The image only ships its own `podman` user, so the
   # dedicated user's passwd/group/subuid/subgid are injected (config/exec/*). No host docker socket.

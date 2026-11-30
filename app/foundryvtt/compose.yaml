@@ -56,9 +56,10 @@ services:
     # v13+ felddy runs NON-ROOT and never chowns /data — this uid:gid is the
     # ownership CONTRACT with the tmpfiles rules + the restore chown
     # (hosts/msa2/services.nix). 1000 is the image's blessed node uid; on msa2
-    # the same number happens to belong to the `reaper` login (forced-command-
-    # only, runs no processes) — a documented numeric coincidence, not shared
-    # privilege. (FOUNDRY_UID/FOUNDRY_GID are deprecated no-ops in v13+.)
+    # the same number belonged to the `reaper` login until 2026-11-14 (forced-
+    # command-only, it ran no processes) and is no login's since — a documented
+    # numeric coincidence, not shared privilege. (FOUNDRY_UID/FOUNDRY_GID are
+    # deprecated no-ops in v13+.)
     user: "1000:1000"
     environment:
       FOUNDRY_HOSTNAME: foundryvtt.manamesh.org # the ONE vhost — invite/wss URLs derive from this

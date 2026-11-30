@@ -2,8 +2,9 @@
 # Rootless-podman exec daemon for Kestra script-task execution (ADR-0041, cycle 2b).
 #
 # Runs as the dedicated unprivileged uid 1100 (kestra-exec — owns nothing else on
-# msa2), so a task-container breakout maps HERE, never to msa2 root or the reaper
-# break-glass identity (which owns other services' secrets). It serves a
+# msa2), so a task-container breakout maps HERE, never to msa2 root or to uid 1000,
+# which owns other services' secrets (the `reaper` login's until 2026-11-14, no
+# login's since). It serves a
 # Docker-compat API socket that kestra-app drives; the task containers it launches
 # get --network none plus podman's default seccomp profile and capability set.
 set -eu

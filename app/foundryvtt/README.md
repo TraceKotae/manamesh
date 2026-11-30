@@ -27,9 +27,9 @@ felddy v13+ runs **non-root as 1000:1000** and **never chowns `/data`**
 (`FOUNDRY_UID/GID` are deprecated no-ops): compose pins `user: "1000:1000"`,
 the tmpfiles rules assert `/var/lib/foundry/<inst>` as `0750 1000:1000` on
 every switch, and the restore chowned the trees to match. On msa2 uid 1000
-incidentally belongs to the `reaper` login (ADR-0026; forced-command-only — it
-runs no processes and can never act on these files): a numeric coincidence,
-documented here so nobody "fixes" it.
+belonged to the `reaper` login until 2026-11-14 (ADR-0026; forced-command-only —
+it ran no processes and could never act on these files) and is no login's since:
+a numeric coincidence, documented here so nobody "fixes" it.
 
 ## Auto-download + version bumps (ADR-0028 amended 2026-06-19)
 

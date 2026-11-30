@@ -73,8 +73,9 @@ services:
     restart: unless-stopped
 
   # Authentik `server` — the web side: the Rust front, Django behind it on a unix socket, the flows and the
-  # UIs. Runs as uid 1600, NOT the image's 1000: on msa2 that number is `reaper`, the break-glass identity
-  # that owns other services' 0700 credentials (hosts/msa2/services.nix, the 100-step uid convention).
+  # UIs. Runs as uid 1600, NOT the image's 1000: on msa2 that number owns other services' 0700 credentials
+  # — the `reaper` login's until 2026-11-14, no login's since (hosts/msa2/services.nix, the 100-step uid
+  # convention).
   # Every listener is on LOOPBACK (the defaults bind every interface); only nginx faces the mesh. Forwarded
   # headers are trusted from loopback alone — the default trusts every private range, 172.16/12 included.
   # The update check and the startup analytics are off: both phone home by default. The bootstrap hash is of
