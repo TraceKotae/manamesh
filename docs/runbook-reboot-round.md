@@ -298,7 +298,10 @@ marker goes into the squash message of the merge itself (`glab mr merge <n> --sq
 is started by hand or waited for (`sudo systemctl start <box>-self-update`; it says `staged …`),
 the lane's `status` names the stage, and the word goes. nixci took its resolver that way on
 2026-12-01: staged in 20 s, the word at 16:55:08Z, dark 34 s, and the next tick wrote `applied`
-([[own-resolver-box-repos]]).
+([[own-resolver-box-repos]]). wallbee and forgebee took theirs the same evening with the marker in the
+commit itself, the merge request opened and merged unsquashed, main's tip that commit (wallbee !54,
+forgebee !46): each staged 15 to 19 s after its merge; wallbee was dark 38 s from its word; forgebee's
+unit took its snapshot in 1 min 24 s, the box was dark 39 s, and the forge's page was away 4 min 35 s.
 
 **Walked whole once, on 2026-11-21**, after the press's part 2 had staged all six boxes
 ([[pi-consolidation]] #16): msa2's services stopped, then kopia, nas and msa2 by their safe

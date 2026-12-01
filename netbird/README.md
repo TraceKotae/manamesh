@@ -260,20 +260,20 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   failure, walks its list and stays on whichever server answers — so draws cluster: after a blip on
   2026-11-28, msa2 drew Madrid for a while.
 - **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2, nas,
-  kopia and nixci that is resolved, which asks the box's own unbound for every name but the mesh's, and for NetBird's own
-  names Google or Quad9's 9.9.9.11 when unbound does not answer — both pass the house's /24 on
-  (ADR-0105; estate-lib's `own-resolver.nix`, with this repo's addresses in `modules/own-resolver.nix`).
-  A pod on msa2 asks the same: Docker asks the servers in
-  the host's own `resolv.conf` from the host's side (Docker 29.9.2; the canary's
-  `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). A pod on forgebee or wallbee asks
-  the pair its repo sets in Docker's settings, `1.1.1.1` and `9.9.9.9`, from inside the container,
-  where Docker asks an override from; so do nixci's gate jobs, which ride Docker's default bridge,
-  where Docker would otherwise hand them Google's pair, never the box's resolver
-  ([[nixci-gate-jobs-own-resolver]]). A lane-1 container asks a resolved of its own,
-  which asks an unbound of the container's own — the same module, run inside it, its lookups
-  leaving through msa2's NAT from the house's address (ADR-0105's amendment of 2026-11-30); msa2
-  refuses a container with a NetBird client and none. wallbee, forgebee and probepi get theirs in
-  turn: [[boxes-stay-on-mesh]] #13–#14.
+  kopia, nixci, wallbee and forgebee that is resolved, which asks the box's own unbound for every
+  name but the mesh's, and for NetBird's own names Google or Quad9's 9.9.9.11 when unbound does not
+  answer — both pass the house's /24 on (ADR-0105; estate-lib's `own-resolver.nix`, with this
+  repo's addresses in `modules/own-resolver.nix` and each box repo's in its `configuration.nix`).
+  A pod asks the same, on msa2, wallbee and forgebee: Docker asks the servers in the host's own
+  `resolv.conf` from the host's side (Docker 29.9.3; a sidecar's
+  `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). nixci's gate jobs still ask the
+  pair nixci sets in Docker's settings, `1.1.1.1` and `9.9.9.9`, from inside the container, where
+  Docker asks an override from: they ride Docker's default bridge, where Docker would otherwise hand
+  them Google's pair, never the box's resolver ([[nixci-gate-jobs-own-resolver]]). A lane-1
+  container asks a resolved of its own, which asks an unbound of the container's own — the same
+  module, run inside it, its lookups leaving through msa2's NAT from the house's address
+  (ADR-0105's amendment of 2026-11-30); msa2 refuses a container with a NetBird client and none.
+  probepi gets its own in turn: [[boxes-stay-on-mesh]] #13.
 - **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
   which draw again without restarting its container; or until its connection to the relay drops,
   when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).
@@ -296,10 +296,18 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   (Daniel, 2026-11-30) — by box, client and zone, read every five minutes
   (`hosts/msa2/mesh-relay-reporter.nix`). It reads msa2's own agent, its pods' sidecars and each
   lane-1 container that runs a resolver of its own — that container's lookup too, asked from
-  inside it — and nas, kopia and nixci, from what each asks of itself every five minutes and writes
-  where msa2 reads its facts (estate-lib's `mesh-relay-facts.nix`, which on a box that runs docker
-  reads its pods' sidecars too); wallbee, forgebee and probepi join as each gets a resolver of its
-  own ([[boxes-stay-on-mesh]]).
+  inside it — and nas, kopia, nixci, wallbee and forgebee, from what each asks of itself every five
+  minutes and writes where msa2 reads its facts (estate-lib's `mesh-relay-facts.nix`, which on a
+  box that runs docker reads its pods' sidecars too: Gatus's on wallbee, the forge's on forgebee);
+  probepi joins once it gets a resolver of its own ([[boxes-stay-on-mesh]]). **What it cannot
+  see** is where a pod's lookups go: it reads the box's own lookup and each sidecar's relay, and a
+  pod that asked a public resolver — a pin put back in Docker's settings, or a pod on Docker's
+  default bridge, where Docker falls back to Google's pair — would still draw Frankfurt, since
+  Google passes the house's /24 on, and stay green. Read a pod's road by hand: its sidecar's
+  `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`, and the probe name
+  `probe.resolver.home.arpa`, which only the box's unbound holds, answers inside the pod. A refusal
+  at build of Docker's own servers on a box that runs the resolver comes with
+  [[nixci-gate-jobs-own-resolver]], when nixci drops the last pin (Daniel, 2026-12-01).
 
 ## What answers on a client's port ([[container-p2p-same-box]])
 

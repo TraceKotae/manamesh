@@ -165,7 +165,10 @@ in: manamesh, or estate-lib (below).
   anyway, its message cut to the title (2026-11-29). Open it through the API with `squash=false`
   instead: nixci !102, forgebee !42 and wallbee !51 carried `squash=false` and merged unsquashed,
   each branch's commit main's tip (2026-11-30); pass `squash_commit_message` either way, and take
-  the `sha=` from `git rev-parse`, never typed — a sha typed wrong is refused, as it should be.
+  the `sha=` from `git rev-parse`, never typed — a sha typed wrong is refused, as it should be. A
+  merge request's title takes 255 characters at most, so a longer subject is refused as the title
+  (`is too long`) and goes in shortened; merged unsquashed, the commit keeps its whole message
+  (wallbee !54, 2026-12-01).
   It merges once `estate-sync.sh` says the estate is in sync — its `OK:` line, never its exit, which
   is 0 for every verdict: nixci !103 merged on a `WARN: main ≠ deploy` that a guard keyed on the exit
   let through, and its switch was then held by hand until that gate's jobs on nixci had finished

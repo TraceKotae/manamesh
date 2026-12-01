@@ -184,3 +184,12 @@ lease's `1.1.1.1` and `9.9.9.9`; and their pods asked the same pair, pinned in D
   ([[nixci-gate-jobs-own-resolver]]).
 - **In two sessions** (*"1. a"*): nixci first, beside the move, and then wallbee and forgebee with their
   pods' sidecars.
+- **wallbee's and forgebee's pods** (session 14; Daniel's call of 2026-12-01, *"3. b + a"*): Docker's
+  pin goes with the box's resolver, so a pod asks the box's resolved through the host, as msa2's pods
+  do. The row reads the box's lookup and each sidecar's relay, not where a pod's lookups go: a pin put
+  back, or a pod on Docker's default bridge, would ask a public resolver and still draw Frankfurt,
+  since Google passes the house's /24 on. The records say so (`netbird/README.md`, «Relays»), and
+  estate-lib's `own-resolver.nix` will refuse Docker's own servers at build on a box that runs it,
+  when nixci drops the last pin ([[nixci-gate-jobs-own-resolver]]). forgebee, the estate's second ACME
+  issuer, keeps its propagation check on Cloudflare, as msa2's does (Consequences): it is the one public
+  lookup that box makes by name.

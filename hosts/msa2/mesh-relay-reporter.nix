@@ -17,12 +17,13 @@
 #     gets one is read from its landing on: each one's lookup and its client's relay, asked
 #     from inside it — `nsenter` into its leader's namespaces, a shell there saying the command's
 #     status — with no unit started in it, so the look writes no line in its journal;
-#   * nas and kopia ([[own-resolver-nas-kopia]]), and nixci ([[own-resolver-box-repos]]), which
-#     msa2 can neither ask nor enter: each asks its own lookup and its agent — and, on a box that
-#     runs pods, each running pod's sidecar — every five minutes and writes what it read where msa2
+#   * nas and kopia ([[own-resolver-nas-kopia]]), and nixci, wallbee and forgebee
+#     ([[own-resolver-box-repos]]), which msa2 can neither ask nor enter: each asks its own lookup
+#     and its agent — and, on a box that runs pods, each running pod's sidecar: Gatus's on
+#     wallbee, the forge's on forgebee — every five minutes and writes what it read where msa2
 #     reads its facts (estate-lib's mesh-relay-facts.nix) — nas's on the tank msa2 mounts, kopia's
-#     from its facts server on wt0:8731, nixci's from its lan-facts server on wt0:8733, the roads
-#     ./lan-accept-reporter.nix reads — and the look judges them as its own.
+#     from its facts server on wt0:8731, the other three's from their lan-facts servers on
+#     wt0:8733, the roads ./lan-accept-reporter.nix reads — and the look judges them as its own.
 # What each answer means, and the third one — a read that could not be made is neither — is
 # estate-lib's mesh-relay-check/, with a suite that fires every one of them, run when msa2 builds
 # the checker (ADR-0096); this file's own shell is ./mesh-relay-report.nix. The mesh's zone, which
@@ -42,12 +43,14 @@ let
   lane1 = lib.filterAttrs (_: c: c.config.manamesh.ownResolver.enable or false) config.containers;
   clientsOf = c: lib.attrValues c.config.services.netbird.clients;
   # The boxes msa2 cannot ask, and the road to the facts each writes (estate-lib's mesh-relay-facts.nix,
-  # each box's `output` there): nas's on the tank, kopia's from its facts server, at the address
-  # ./lan-accept-reporter.nix keeps for it.
+  # each box's `output` there): nas's on the tank, the others' from their facts servers, at the
+  # addresses ./lan-accept-reporter.nix keeps for them.
   remotes = [
     "nas=file:/tank/.hubstats/nas-mesh-relays.json"
     "kopia=url:http://${config.manamesh.lanAcceptReporter.meshAddress.kopia}:8731/mesh-relays.json"
     "nixci=url:http://${config.manamesh.lanAcceptReporter.meshAddress.nixci}:8733/mesh-relays.json"
+    "wallbee=url:http://${config.manamesh.lanAcceptReporter.meshAddress.wallbee}:8733/mesh-relays.json"
+    "forgebee=url:http://${config.manamesh.lanAcceptReporter.meshAddress.forgebee}:8733/mesh-relays.json"
   ];
   # nsenter (util-linux) enters a container, and the bash it starts there is found on this
   # PATH, in the store, inside the container too.
