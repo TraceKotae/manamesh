@@ -4,23 +4,21 @@
 #
 # Built from its source at a release tag the press moves (press/rules.py's source walk, the `tags:`
 # route fdkaac takes): plain JavaScript, no build step. The line is the major this build is written
-# for — 12 asks for node 24, the box's — and a newer major shows in the press's receipt as a tag outside
-# the shape; the hop is a change of its own, this file's 12 with the shape's. The press writes the
-# version as the shape's numbers alone — `v12.*.*` makes v12.0.0 "0.0", the line's minor and patch
-# (read on 2026-10-26 with the press's own walk, which would have written 12.0.0 → 0.0) — so the
-# version is spelled around them.
+# for — 12 asks for node 24, the box's — and a newer major shows in the press's record as a tag outside
+# the shape; the hop is a change of its own, the shape's 12 with the version's. The press writes the
+# tag's whole version, its fixed major in it (update-guide.md, "Source pins move too").
 { pkgs, nodejs }:
 let
   bpmnlintSource = {
     trackedSource = "github:bpmn-io/bpmnlint";
     trackedRef = "tags:v12.*.*";
-    versionAttr = "bpmnlintMinorPatch";
+    versionAttr = "bpmnlintVersion";
     hashAttr = "bpmnlintHash";
     coupledFiles = "package.json package-lock.json";
   };
-  bpmnlintMinorPatch = "2.0";
+  bpmnlintVersion = "12.2.0";
   bpmnlintHash = "sha256-Oqr2ElBJ/Dzrt7pCqrPN8J6JEgkbRnkoNwlUK9yev84=";
-  version = "12.${bpmnlintMinorPatch}";
+  version = bpmnlintVersion;
 in
 (import ../npm-tool.nix { inherit pkgs nodejs; } {
   pname = "bpmnlint";

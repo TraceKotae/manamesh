@@ -1197,6 +1197,8 @@ def parse_tracking(text: str):
     if f["versionFrom"] is None:
         raise ValueError("recipe trackedTag without versionFrom")
     shape = "*" in f["trackedTag"]
+    if shape:
+        shape_version_atoms(f["trackedTag"])  # one run of numbers holds every *, or raise
     kind, _, key = f["versionFrom"].partition(":")
     if shape and f["versionFrom"] != "tag":
         raise ValueError('recipe trackedTag %r is a shape — versionFrom must be "tag"'
@@ -1359,6 +1361,43 @@ def shape_re(shape: str):
     return re.compile("".join(r"(\d+)" if c == "*" else re.escape(c) for c in shape))
 
 
+# A shape's VERSION is its one dotted run of numbers that holds every `*`, its fixed numbers
+# included ([[press-shape-literal-runs]]): `6.*.*` reads Font Awesome's 6.7.2 as 6.7.2 — the
+# stars alone read it as 7.2, which named another major and kept every 7.x out of the newer-tag
+# warning (measured 2026-12-01); `v*.*.*` and `*.*.*-slim` read their stars as they always did;
+# `v2.0.0-alpha.*` reads its pre-release number alone, the one run its star stands in. A shape
+# whose stars sit in two runs (`*.*-r*`), or with a star that touches a digit or another star
+# (`v1*`), has no one version to read, and is refused.
+SHAPE_RUN_RE = re.compile(r"(?:\*|\d+)(?:\.(?:\*|\d+))*")
+
+
+def shape_version_atoms(shape: str) -> list:
+    """The dotted run of numbers in `shape` that holds every `*`, split at its dots:
+    `6.*.*` → ['6', '*', '*'], `v*.*.*` → ['*', '*', '*'], `v2.0.0-alpha.*` → ['*']. Raises
+    on a shape with no `*`, a star that touches a digit or another star, or stars in more
+    than one run. Pure."""
+    if "*" not in shape:
+        raise ValueError("tag shape %r has no *" % shape)
+    if re.search(r"\d\*|\*\d|\*\*", shape):
+        raise ValueError("tag shape %r: a * touches a digit or another * — a * stands for a "
+                         "whole run of digits" % shape)
+    runs = [m.group() for m in SHAPE_RUN_RE.finditer(shape) if "*" in m.group()]
+    if len(runs) != 1:
+        raise ValueError("tag shape %r: its *s sit in %d runs of numbers — a shape's version "
+                         "is the one dotted run that holds them all" % (shape, len(runs)))
+    return runs[0].split(".")
+
+
+def shape_tag(shape: str, version: str) -> str:
+    """The tag a version makes under a shape — the shape's one run of numbers replaced by the
+    version: `6.*.*` + 6.7.2 → `6.7.2`, `v2.0.0-alpha.*` + 2 → `v2.0.0-alpha.2`. The pin lint
+    runs the press's reading backwards with it: an attr is a version the press writes only if
+    the tag it makes matches the shape and `pick_version_tag` reads the attr back. Pure."""
+    shape_version_atoms(shape)
+    run = next(m for m in SHAPE_RUN_RE.finditer(shape) if "*" in m.group())
+    return shape[:run.start()] + version + shape[run.end():]
+
+
 PRERELEASE_RE = re.compile(
     r"(?<![a-z])(rc|alpha|beta|dev|nightly|snapshot|pre|canary|edge|test)", re.I)
 
@@ -1376,15 +1415,23 @@ def pick_version_tag(tags: list, shape: str) -> tuple:
     the highest by numeric tuple — nothing else is read into a tag (a pre-release
     `v2.0.0-rc14`, a variant `-no-plugins`, a platform `-amd64` all fail the full match by
     construction; the same list always gives the same answer, page order is irrelevant).
-    Returns (tag, version, outside): `outside` names up to three tags that do NOT match
-    the shape yet carry a NEWER number of the SAME arity (pre-release words excluded) — the
+    Returns (tag, version, outside): `version` is the tag's WHOLE version, the shape's one
+    dotted run of numbers with its fixed numbers in it (`shape_version_atoms`) — `6.*.*`
+    gives 6.7.2, never 7.2 — and `outside` names up to three tags that do NOT match
+    the shape yet carry a NEWER version of the SAME arity (pre-release words excluded) — the
     receipt's warning for a vendor that changed its tag scheme (a `v` dropped, a suffix
-    added), which would otherwise read "current" forever. A different arity is a different
+    added), which would otherwise read "current" forever, and for a newer major beyond a
+    shape's fixed number (Font Awesome's 7.x beside `6.*.*`). A different arity is a different
     scheme living beside ours, not a newer version: mautrix publishes `v26.08` as an alias of
     `v0.2608.0` (same digest, measured 2026-09-03) and it must not nag every receipt. Zero
     matches raises: a scheme change is a hold, never a wrong pick. Pure."""
-    rx = shape_re(shape)
-    hits = [(tuple(int(g) for g in m.groups()), tg) for tg in tags for m in [rx.fullmatch(tg)] if m]
+    rx, atoms = shape_re(shape), shape_version_atoms(shape)
+    hits = []
+    for tg in tags:
+        m = rx.fullmatch(tg)
+        if m:
+            stars = iter(m.groups())
+            hits.append((tuple(int(next(stars)) if a == "*" else int(a) for a in atoms), tg))
     if not hits:
         raise ValueError("no tag matches shape %s (%d tags listed)" % (shape, len(tags)))
     best, tag = max(hits)
@@ -1665,6 +1712,11 @@ def parse_image_line(line: str, toml: bool = False):
         # a hold carries a REASON (free text, to the end of the line); the others a token
         out["marker"] = (mk.group(1), mval if mk.group(1) == "held" else mval.split()[0]
                          if mval else "")
+        if out["marker"][0] == "tracked" and "*" in out["marker"][1]:
+            try:
+                shape_version_atoms(out["marker"][1])
+            except ValueError as e:
+                out.setdefault("error", str(e))
     if out["interp"]:
         return out
     r = IMAGE_REF_RE.match(value)
@@ -1899,7 +1951,10 @@ def images_title_suffix(compact: bool = False) -> str:
 #   trackedRef = "tags:<shape>"    the highest tag matching the shape IN FULL — the recipe
 #                                  walker's `pick_version_tag`, unchanged, over the forge's
 #                                  tag list instead of a registry's (fdkaac, whose upstream
-#                                  publishes tags and no releases).
+#                                  publishes tags and no releases). The version it writes
+#                                  is the tag's whole version, a fixed major and all: a line
+#                                  held to a major by its shape (`6.*.*`) writes 6.7.2, and
+#                                  a newer major shows as an outsider, never taken.
 # `successorRef` is REPORTED in every receipt and NEVER taken — the postgres-major rule at a
 # source pin: craig's `master` is v3 (a migration, [[craig-v3-hop]]) and quartz's `v5` is a
 # hold with named blockers, and a press that silently hopped either would be a service
@@ -1967,6 +2022,8 @@ def parse_source(part: str) -> dict:
             raise ValueError("ref %r: want branch:<name> or tags:<shape>" % ref)
         if kind == "tags" and "*" not in key:
             raise ValueError("tags ref %r is not a shape (no *)" % ref)
+        if kind == "tags":
+            shape_version_atoms(key)  # one run of numbers holds every *, or raise
     kind = f["trackedRef"].split(":", 1)[0]
     if kind == "branch" and not f["revAttr"]:
         raise ValueError("a branch ref moves a rev — declare revAttr")
@@ -3312,6 +3369,10 @@ def _self_test():
     check("image line: the block form's name: line, a shape",
           (p["key"], p["image"], p["tag"], p["digest"], p["marker"]),
           ("name", "nixos/nix", "2.34.8", D1, ("tracked", "*.*.*")))
+    p = parse_image_line("  image: nixos/nix:2.34.8@%s  # tracked: *.*-r*" % D1)
+    check("image line: a shape whose stars sit in two runs is an error — the lint fails "
+          "closed and the walk holds it by name",
+          (p["marker"], "2 runs" in (p.get("error") or "")), (("tracked", "*.*-r*"), True))
     p = parse_image_line('    image = "moby/buildkit:rootless@%s"  # tracked: rootless' % D1,
                          toml=True)
     check("image line: TOML image = \"…\", the marker after the quote",
@@ -3398,6 +3459,49 @@ def _self_test():
     except ValueError as e:
         check("pick: zero matches raises (a hold, never a wrong pick)",
               "no tag matches shape v*.*.*" in str(e), True)
+    # A shape with fixed numbers reads its WHOLE version ([[press-shape-literal-runs]]): Font
+    # Awesome's `6.*.*`, whose 7.0.0 to 7.3.1 are tagged beside 6.7.2 — the stars alone read
+    # 6.7.2 as 7.2 and warned of none (measured 2026-12-01) — and Jellyfin's old `10.11.*`,
+    # whose move to 10.11.12 the stars alone would have labelled `12`.
+    fa_tags = ["6.7.1", "6.7.2", "6.6.0", "7.0.0", "7.2.0", "7.3.0", "7.3.1", "7.1.0-beta1",
+               "5.15.4", "v4.7.0"]
+    check("pick: a shape with a fixed major reads its whole version, and the newer major "
+          "outside it is warned",
+          pick_version_tag(fa_tags, "6.*.*"), ("6.7.2", "6.7.2", ["7.3.1", "7.3.0", "7.2.0"]))
+    jf_tags = ["10.11.10", "10.11.12", "10.11.11", "10.10.7", "10.11.12-amd64", "12.0.1",
+               "12.4.1", "2.4"]
+    jf_tag, jf_version, jf_outside = pick_version_tag(jf_tags, "10.11.*")
+    check("pick: Jellyfin's old 10.11.* labels a move by its whole version, never by its last "
+          "number, and warns of the majors beyond it",
+          (jf_tag, jf_version, jf_outside, next_label("10.11.11", jf_version)),
+          ("10.11.12", "10.11.12", ["12.4.1", "12.0.1"], "10.11.12"))
+    check("pick: a pre-release line reads the one run its star stands in (bpmn-auto-layout)",
+          pick_version_tag(["v2.0.0-alpha.0", "v2.0.0-alpha.2", "v1.3.0"], "v2.0.0-alpha.*"),
+          ("v2.0.0-alpha.2", "2", []))
+    check("shape_version_atoms: the one dotted run that holds every star",
+          [shape_version_atoms(s) for s in ("v*.*.*", "*.*.*-slim", "6.*.*", "10.11.*",
+                                            "v2.0.0-alpha.*", "*-alpine3.20")],
+          [["*", "*", "*"], ["*", "*", "*"], ["6", "*", "*"], ["10", "11", "*"], ["*"], ["*"]])
+    check("shape_tag: the tag a version makes, which the press reads the version back from",
+          [(shape_tag(s, v), pick_version_tag([shape_tag(s, v)], s)[1])
+           for s, v in (("6.*.*", "6.7.2"), ("v*.*.*", "1.3.37"), ("v2.0.0-alpha.*", "2"),
+                        ("*.*.*-slim", "1.2.3"))],
+          [("6.7.2", "6.7.2"), ("v1.3.37", "1.3.37"), ("v2.0.0-alpha.2", "2"),
+           ("1.2.3-slim", "1.2.3")])
+    check("shape_tag: a version spelled around a fixed major makes no tag the shape matches",
+          bool(shape_re("v12.*.*").fullmatch(shape_tag("v12.*.*", "2.0"))), False)
+    for bad, why in (("*.*-r*", "2 runs"), ("v1*", "touches"), ("**", "touches"),
+                     ("latest", "has no *")):
+        try:
+            shape_version_atoms(bad)
+            check("shape_version_atoms refuses %s" % bad, "no raise", "raise")
+        except ValueError as e:
+            check("shape_version_atoms refuses %s" % bad, why in str(e), True)
+        try:
+            pick_version_tag(["1.2.3"], bad)
+            check("pick refuses the shape %s" % bad, "no raise", "raise")
+        except ValueError as e:
+            check("pick refuses the shape %s" % bad, why in str(e), True)
     check("next_label keeps the label's v and its suffix",
           (next_label("v1.3.33", "1.3.37"), next_label("1.31.3-alpine", "1.31.5"),
            next_label("34-fpm", "34.0.3"), next_label("v0.5.0", "0.6.0")),
@@ -3549,7 +3653,11 @@ def _self_test():
           {"tag": "v*.*.*", "route": ("tag", ""), "lockstep": "ci/forge-gate.yml",
            "bar": "services_exec-heartbeat", "base_config": "restated",
            "majors": None})
+    check("parse_tracking: a shape with a fixed number is a shape like any other",
+          parse_tracking('trackedTag = "10.11.*";\nversionFrom = "tag";\n')["route"],
+          ("tag", ""))
     for bad, why in (('trackedTag = "v*.*.*";\nversionFrom = "env:X";', "shape"),
+                     ('trackedTag = "*.*-r*";\nversionFrom = "tag";', "2 runs"),
                      ('trackedTag = "alpine";\nversionFrom = "tag";', "env:<NAME> or label"),
                      ('trackedTag = "alpine";\nversionFrom = "env:X";\nbaseConfig = "no";', "restated"),
                      ('trackedTag = "alpine";', "without versionFrom")):
@@ -4300,6 +4408,11 @@ def _self_test():
              '  hashAttr = "h";\n', "declare versionAttr"),
             ('  trackedSource = "github:x/y";\n  trackedRef = "tags:v4";\n'
              '  versionAttr = "v";\n  hashAttr = "h";\n', "not a shape"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "tags:v*.*-r*";\n'
+             '  versionAttr = "v";\n  hashAttr = "h";\n', "2 runs"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "tags:v*.*.*";\n'
+             '  successorRef = "tags:v2*";\n  versionAttr = "v";\n  hashAttr = "h";\n',
+             "touches"),
             ('  trackedSource = "github:x/y";\n  trackedRef = "sha:abc";\n'
              '  hashAttr = "h";\n', "branch:<name> or tags:<shape>"),
             ('  trackedSource = "github:x/y";\n  trackedRef = "branch:v";\n'
@@ -4332,6 +4445,7 @@ def _self_test():
     os.makedirs(os.path.join(sws, "app", "two"))
     os.makedirs(os.path.join(sws, "app", "quartzish"))
     os.makedirs(os.path.join(sws, "app", "upcoming"))
+    os.makedirs(os.path.join(sws, "app", "iconish"))
     os.makedirs(os.path.join(sws, "modules"))
     tree = tempfile.mkdtemp(prefix="press-tree-")
     for rel, body in (("yarn.lock", "# a lock\n"), ("package.json", '{"v":"new"}\n'),
@@ -4373,6 +4487,14 @@ def _self_test():
                     '  trackedRef = "tags:v2.0.0-alpha.*";\n  successorRef = "tags:v2.*.*";\n'
                     '  versionAttr = "alAlpha";\n  hashAttr = "alHash";\n'
                     '  alAlpha = "2";\n  alHash = "sha256-al=";\nin 1\n')
+        # a line held to a major by its shape (Font Awesome's, [[press-shape-literal-runs]]):
+        # its version is the tag's whole version, and the newer major is warned, never taken
+        with open(os.path.join(sws, "app/iconish/default.nix"), "w") as f:
+            f.write("{ pkgs }:\nlet\n"
+                    '  trackedSource = "github:FortAwesome/Font-Awesome";\n'
+                    '  trackedRef = "tags:6.*.*";\n'
+                    '  versionAttr = "faVersion";\n  hashAttr = "faHash";\n'
+                    '  faVersion = "6.7.1";\n  faHash = "sha256-fa-old=";\nin 1\n')
         with open(os.path.join(sws, "modules/plain.nix"), "w") as f:
             f.write("{ pkgs }: pkgs.hello  # no contract: never touched\n")
 
@@ -4386,7 +4508,9 @@ def _self_test():
                                                   "2026-08-12T12:27:29Z")}}
         TAGS = {("nu774", "fdkaac"): ["v1.0.6", "v1.0.9", "v1.0.8", "v0.6.3", "v2.0.0-rc1"],
                 ("bpmn-io", "bpmn-auto-layout"): ["v2.0.0-alpha.0", "v2.0.0-alpha.2",
-                                                  "v2.0.0-alpha.1", "v1.3.0"]}
+                                                  "v2.0.0-alpha.1", "v1.3.0"],
+                ("FortAwesome", "Font-Awesome"): ["6.7.1", "6.7.2", "7.0.0", "7.3.1",
+                                                  "5.15.4"]}
         # a TAG resolves to a sha too — the walk pins the prefetch to a commit, never to a
         # name (the 2026-09-04 refusal: nix-prefetch-git echoes the resolved sha)
         FDK_SHA = "1b311f7cda11ddabc11bb0e6230506796a6018c5"
@@ -4423,16 +4547,16 @@ def _self_test():
     try:
         seed_sources()
         check("find_sources: only files carrying a contract",
-              find_sources(sws), ["app/quartzish/image.nix", "app/two/image.nix",
-                                  "app/upcoming/default.nix"])
+              find_sources(sws), ["app/iconish/default.nix", "app/quartzish/image.nix",
+                                  "app/two/image.nix", "app/upcoming/default.nix"])
         wrote = resolve_sources(dry=True)
         two = open(os.path.join(sws, "app/two/image.nix")).read()
         check("dry: nothing is written and nothing is prefetched",
               (wrote, OLDREV in two, "sha256-old=" in two), ([], True, True))
         check("dry: every pin still reports its exit and its successor",
               sorted((k.split("#")[-1], v["outcome"]) for k, v in _state["sources"].items()),
-              [("app/quartzish/image.nix", "dry"), ("app/upcoming/default.nix", "current"),
-               ("craig", "dry"), ("fdkaac", "dry")])
+              [("app/iconish/default.nix", "dry"), ("app/quartzish/image.nix", "dry"),
+               ("app/upcoming/default.nix", "current"), ("craig", "dry"), ("fdkaac", "dry")])
         _state.pop("sources", None)
         wrote = resolve_sources()
         two = open(os.path.join(sws, "app/two/image.nix")).read()
@@ -4444,11 +4568,18 @@ def _self_test():
               "wrong-arity tags ignored",
               (read_attr(two, "fdkaacVersion"), read_attr(two, "fdkaacHash")),
               ("1.0.9", "sha256-new="))
+        fa = _state["sources"]["app/iconish/default.nix"]
+        check("tags route: a shape's fixed major is in the version it writes, and the newer "
+              "major is an outsider, never taken",
+              (read_attr(open(os.path.join(sws, "app/iconish/default.nix")).read(), "faVersion"),
+               fa["outcome"], _source_line(fa)),
+              ("6.7.2", "moved", "Font-Awesome 6.7.1 → 6.7.2 (tags:6.*.*) ⚠ newer-looking "
+               "tag(s) outside shape 6.*.*: 7.3.1, 7.0.0"))
         check("every route hands the prefetch a SHA, never a name — a tag is resolved "
               "first (the 2026-09-04 refusal)",
               sorted(fetched),
-              [("craig", NEWREV), ("fdkaac", _StubForge.FDK_SHA),
-               ("quartz", "d25a6eabf9" + "0" * 30)])
+              [("Font-Awesome", _StubForge.FDK_SHA), ("craig", NEWREV),
+               ("fdkaac", _StubForge.FDK_SHA), ("quartz", "d25a6eabf9" + "0" * 30)])
         q = open(os.path.join(sws, "app/quartzish/image.nix")).read()
         check("branch route: a versionAttr takes nixpkgs' -unstable-<date> shape",
               (read_attr(q, "quartzRev")[:10], read_attr(q, "quartzVersion")),
@@ -4469,8 +4600,9 @@ def _self_test():
         resolve_sources()
         check("a pin already at its ref is current, not moved",
               sorted((k.split("#")[-1], v["outcome"]) for k, v in _state["sources"].items()),
-              [("app/quartzish/image.nix", "current"), ("app/upcoming/default.nix", "current"),
-               ("craig", "current"), ("fdkaac", "current")])
+              [("app/iconish/default.nix", "current"), ("app/quartzish/image.nix", "current"),
+               ("app/upcoming/default.nix", "current"), ("craig", "current"),
+               ("fdkaac", "current")])
         up = _state["sources"]["app/upcoming/default.nix"]
         check("a tags successor no tag matches yet is PENDING — said plainly, no warning",
               (up.get("successor_pending"), "successor" in up, _source_line(up)),
@@ -4551,10 +4683,10 @@ def _self_test():
               ("attr craigHash: 0" in
                _state["sources"]["app/two/image.nix#craig"].get("reason", "")), True)
         check("sources summary: every exit and its successor, in one clause",
-              sources_summary().split("; ")[1],
+              sources_summary().split("; ")[2],
               "craig HELD (attr craigHash: 0 literal lines (want exactly 1))")
         check("sources title suffix names only what moved",
-              sources_title_suffix(), "; sources: quartz, fdkaac")
+              sources_title_suffix(), "; sources: Font-Awesome, quartz, fdkaac")
     finally:
         globals()["Forge"] = real_forge
         globals()["prefetch_source"] = real_pf

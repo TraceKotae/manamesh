@@ -41,11 +41,12 @@ undeclared state loud:
     were the last members of, and the rule is what stops it growing back: a new
     `fetchFromGitHub` with a typed rev reds the gate on the day it is written, not at the
     press that silently skips it;
-  * every `tags:` source contract's version attr holds the shape's numbers alone and makes a
-    tag the shape matches, because the press writes nothing else into it — a whole version under
-    a shape with a literal part would be rewritten by the next press (2026-10-26,
-    [[obsidianai-bpmn-layout]]); a declared attr the file does not carry exactly once, which the
-    press would hold every run, is a VIOLATION too;
+  * every `tags:` source contract's version attr holds the whole version of a tag the shape
+    matches — the shape's one dotted run of numbers, its fixed numbers in it — because the press
+    writes nothing else into it: an attr spelled around a fixed major, as the press's reading of
+    the stars alone made the rule until 2026-12-01, would be rewritten by the next press
+    ([[press-shape-literal-runs]]); a declared attr the file does not carry exactly once, which
+    the press would hold every run, is a VIOLATION too;
   * a waived file with no digest and no image line left is a VIOLATION (stale waiver);
   * `ci/*-fixture/` trees are seeded input for the gate's lints, never customers: skipped.
 
@@ -190,12 +191,15 @@ def source_pins(root: str, press) -> dict:
 
 
 def tags_version_check(rel: str, text: str, c: dict, press) -> list:
-    """A `tags:` route's version is the shape's numbers alone — the press writes nothing else
-    (pick_version_tag) — so a version attr that holds more or fewer numbers than the shape has
-    `*`s, or that does not make a tag the shape matches, is rewritten by the next press into a
-    version the build was never written for: bpmnlint's `v12.*.*` with "12.0.0" would have become
-    "0.0" (read with the press's own walk on 2026-10-26, [[obsidianai-bpmn-layout]]). Spell the
-    recipe's version around the shape's numbers instead. Pure."""
+    """A `tags:` route's version is the tag's WHOLE version — the shape's one dotted run of
+    numbers with its fixed numbers in it (press.pick_version_tag) — and the press writes nothing
+    else, so a version attr the press would not read back from a tag the shape matches is
+    rewritten by the next press into a version the build was never written for: a pin spelled
+    around a fixed major — `bpmnlintMinorPatch = "2.0"` beside `version = "12.${…}"`, the rule
+    while the press read the stars alone (2026-10-26, [[obsidianai-bpmn-layout]]) — would take
+    its next tag as 12.12.2.1 ([[press-shape-literal-runs]], 2026-12-01). The check is the press's
+    own reading run backwards: the tag the attr makes (press.shape_tag) must match the shape, and
+    the press must read the attr back from it. Pure."""
     kind, _, shape = c["ref"].partition(":")
     if kind != "tags" or not c["version_attr"]:
         return []
@@ -203,15 +207,12 @@ def tags_version_check(rel: str, text: str, c: dict, press) -> list:
         have = press.read_attr(text, c["version_attr"])
     except ValueError as e:
         return ["%s: source pin %s: %s — the press would HOLD it every run" % (rel, c["name"], e)]
-    nums = have.split(".")
-    tag = shape
-    for n in nums:
-        tag = tag.replace("*", n, 1)
-    if shape.count("*") != len(nums) or not all(n.isdigit() for n in nums) \
-            or not press.shape_re(shape).fullmatch(tag):
-        return ["%s: source pin %s: its %s holds %r, and the shape %s has %d number(s) — the press "
-                "writes the shape's numbers alone, so the next press would rewrite it; spell the "
-                "version around them" % (rel, c["name"], c["version_attr"], have, shape, shape.count("*"))]
+    tag = press.shape_tag(shape, have)
+    if not press.shape_re(shape).fullmatch(tag) or press.pick_version_tag([tag], shape)[1] != have:
+        return ["%s: source pin %s: its %s holds %r, which is not the whole version of a tag the "
+                "shape %s matches — the press writes the tag's whole version, a fixed number and "
+                "all, so the next press would rewrite it; write the whole version"
+                % (rel, c["name"], c["version_attr"], have, shape)]
     return []
 
 
@@ -430,9 +431,9 @@ def self_test(press) -> int:
     seed("app/src/refused.nix", "\n".join([
         "let", "  s = {", '    trackedSource = "github:o/r";',
         '    trackedRef = "branch:v1";', '    revAttr = "r";', "  };", "in 1", ""]))
-    # A tags route's version is the shape's numbers alone: one spelled around a literal major
-    # (silent), and one holding the whole version, which the next press would rewrite —
-    # 12.0.0 → 0.0 (2026-10-26, [[obsidianai-bpmn-layout]]).
+    # A tags route's version is the tag's whole version: one holding it (silent), and one spelled
+    # around a fixed major, which the next press would rewrite — the rule the other way round
+    # until 2026-12-01 ([[press-shape-literal-runs]]).
     seed("app/src/tags.nix", "\n".join([
         "let", "  s = {", '    trackedSource = "github:o/r";', '    trackedRef = "tags:v12.*.*";',
         '    versionAttr = "tMinorPatch";', '    hashAttr = "tHash";', "  };",
@@ -465,8 +466,8 @@ def self_test(press) -> int:
             "app/src/npm.nix:6: undeclared source hash sha512-FFF==",
             "app/src/refused.nix: source contract refused by the press's own parser "
             "(source pin declares no hashAttr)",
-            "app/src/tagswhole.nix: source pin w: its wVersion holds '12.0.0', and the shape "
-            "v12.*.* has 2 number(s)"]
+            "app/src/tags.nix: source pin r: its tMinorPatch holds '0.0', which is not the whole "
+            "version of a tag the shape v12.*.* matches"]
     expect("every rule fires exactly once on the seeded root (%d violations)" % len(v),
            [any(x.startswith(w) for x in v) for w in want] + [len(v)], [True] * len(want) + [len(want)])
     expect("the declared lines are counted by marker",
@@ -485,7 +486,7 @@ def self_test(press) -> int:
     seed("ci/a.yml", "ok:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n" % D1)
     seed("docs/note.md", "clean\n")
     for rel in ("app/src/bad.nix", "app/src/empty.nix", "app/src/refused.nix", "app/src/npm.nix",
-                "app/src/tagswhole.nix"):
+                "app/src/tags.nix"):
         seed(rel, 'let\n  h = "sha256-CCC="; # lockstep: goodRev\nin 1\n')
     v3, s3 = lint(root, press)
     expect("a clean root is green with the arc's floor (0 waived)", (v3, s3["waived"]), ([], 0))

@@ -1758,7 +1758,10 @@ the runner's config or a Kestra flow. A build's upstream source at a commit. Git
 version, which moves along its upgrade path. The NetBird sidecar, which follows the host's
 agent. nixci's runner. The rules that decide them are the old press's, in a file of their own
 since 2026-11-28 with their checks, every rule as it was ([`rules.py`](rules.py), which
-[`update-guide.md`](../../../update-guide.md) says in words; [[press-rules-own-file]]).
+[`update-guide.md`](../../../update-guide.md) says in words; [[press-rules-own-file]]) but one:
+since 2026-12-01 a tag shape's version is its whole run of numbers, a fixed major in it, so a
+pin held to a major by its shape is named by its whole version and a newer major is warned
+([[press-shape-literal-runs]]).
 `press-pins` ([`pins.py`](pins.py)) runs those rules as they are, over trees it is handed,
 and says what they found. A run of part 1 starts it once, after the locks are written
 (since 2026-11-16, [[press-download-and-build]]); a hand may walk it too.

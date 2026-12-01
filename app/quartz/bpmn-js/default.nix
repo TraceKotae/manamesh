@@ -13,10 +13,9 @@
 # (app/obsidianai-box/bpmn/npm-tool.nix). The bundle is therefore the estate's own and not the file
 # upstream tests: checks.quartz-fixture draws diagrams with it in a browser on every rebuild.
 #
-# The line is the major this build is written for; a newer major shows in the press's receipt as a tag
-# outside the shape, and that hop is a change of its own. The press writes the shape's numbers alone —
-# `v18.*.*` makes v18.31.1 "31.1" — so the version is spelled around them (update-guide.md, "Source
-# pins move too").
+# The line is the major this build is written for; a newer major shows in the press's record as a tag
+# outside the shape, and that hop is a change of its own. The press writes the tag's whole version, its
+# fixed major in it (update-guide.md, "Source pins move too").
 #
 # The licence (LICENSE beside the bundle) is MIT's text and one clause: the bpmn.io mark the viewer
 # draws in a diagram's corner stays visible and unchanged — which is also why the canvas stays white
@@ -26,13 +25,13 @@ let
   bpmnJsSource = {
     trackedSource = "github:bpmn-io/bpmn-js";
     trackedRef = "tags:v18.*.*";
-    versionAttr = "bpmnJsMinorPatch";
+    versionAttr = "bpmnJsVersion";
     hashAttr = "bpmnJsHash";
     coupledFiles = "package.json package-lock.json";
   };
-  bpmnJsMinorPatch = "33.1";
+  bpmnJsVersion = "18.33.1";
   bpmnJsHash = "sha256-iyjBl1A1cVE+yHy7kbqAWFBLY9a5nQ++RkI/m0Fru9k=";
-  version = "18.${bpmnJsMinorPatch}";
+  version = bpmnJsVersion;
 
   # The release's lib/ and LICENSE, its assets/ (bpmn-js.css) and the runtime packages of its lock.
   # node runs only npm's offline install here; nothing of it reaches the site.

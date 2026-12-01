@@ -273,10 +273,16 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the shape (one `*` per numeric run: `v2.0.0-rc14`, `v1.3.37-no-plugins`, `v2.7.2-amd64`,
   `v1.161.0rc1` all fail it by construction), takes the highest by number and HEADs it for
   the digest; same digest = current. The same list always gives the same answer and page
-  order is irrelevant. The label keeps its prefix too (`v1.3.33` → `v1.3.37`). Zero matches
-  is a hold; a newer-looking tag OUTSIDE the shape with the same number of parts
-  (pre-release words excluded) is a receipt warning — a vendor that dropped the `v` or added
-  a suffix would otherwise read "current" forever; a different arity is a second scheme
+  order is irrelevant. **A tag's version is the shape's one dotted run of numbers, its fixed
+  numbers in it** (since 2026-12-01, [[press-shape-literal-runs]]): `v*.*.*` reads `1.3.37`,
+  a shape held to a major reads the major too (`6.*.*` reads 6.7.2, where the stars alone made
+  it `7.2`), a pre-release line reads the one run its star stands in (`v2.0.0-alpha.*` reads
+  `2`), and a shape whose stars sit in two runs (`*.*-r*`) is refused. The label keeps its
+  prefix too (`v1.3.33` → `v1.3.37`). Zero matches
+  is a hold; a newer-looking tag OUTSIDE the shape with the same number of parts as that
+  version (pre-release words excluded) is a warning — a vendor that dropped the `v` or added
+  a suffix would otherwise read "current" forever, and a major past a shape's fixed one
+  (Font Awesome's 7.x beside `6.*.*`) would never be named; a different arity is a second scheme
   living beside ours (mautrix's `v26.08` aliases `v0.2608.0`, same digest) and stays quiet.
   Why not `latest`: measured 2026-09-03, dock.mau.dev's `latest` is a moving commit build
   with no labels and ghcr's synapse `latest` is a second build of the release with a
@@ -487,11 +493,14 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   until v4's recipe left ([[quartz-v4-leaves]]) — v5 had a recipe of its own, which the sites moved to one by one ([[quartz-v5]]).
   A `tags:` successor that no tag matches yet reads `not published yet`, without the ⚠: the
   tag list was read, and nobody has published one — bpmn-auto-layout's final 2.0.0 until it is
-  out (2026-10-26). **A `tags:` route's version is the shape's numbers alone** — the press writes
-  nothing else — so a shape with a literal part spells the recipe's version around them:
-  bpmnlint's `v12.*.*` keeps `bpmnlintMinorPatch = "0.0"` and its version `12.${…}`, where
-  `"12.0.0"` would have been rewritten to `0.0` by the next press (read with the press's own walk
-  before the merge). The declared-pin lint refuses a version attr that does not fit its shape.
+  out (2026-10-26). **A `tags:` route's version is the tag's whole version**, as the walk reads it —
+  the press writes nothing else — so a line held to a major by its shape writes the major too:
+  bpmnlint's `v12.*.*` keeps `bpmnlintVersion = "12.2.0"` and `version = bpmnlintVersion`, and a
+  newer major shows as a tag outside the shape. Until 2026-12-01 the press wrote the stars' numbers
+  alone, and those pins spelled their version around them (`12.${…}`, [[press-shape-literal-runs]]);
+  bpmn-auto-layout's `v2.0.0-alpha.*` still does, since its one run is the pre-release's number. The
+  declared-pin lint refuses a version attr the press would not read back from a tag the shape
+  matches.
   **Count the customers**:
   `grep -rc 'trackedSource = ' app modules --include='*.nix' | grep -v ':0'`
   (2026-09-04: `app/quartz-builder/image.nix:1`, `app/craig/image.nix:2`).

@@ -9,10 +9,9 @@
 # tag, moved by the press and never by hand: "as recommended"). The tag carries the built css/ and
 # webfonts/ in git, so nothing is built here: the press moves the tag and its hash, and the gate draws a
 # map's markers with what it carries. The line is the major Obsidian's Leaflet plugin draws with (its
-# 6.0.5, in the avernus vault, bundles Font Awesome 6's icons); a 7.x shows in the press's receipt as a tag
-# outside the shape, and that hop is a change of its own. The press writes the shape's numbers alone —
-# `6.*.*` makes 6.7.2 "7.2" — so the version is spelled around them (update-guide.md, "Source pins move
-# too").
+# 6.0.5, in the avernus vault, bundles Font Awesome 6's icons); a 7.x shows in the press's record as a tag
+# outside the shape, and that hop is a change of its own. The press writes the tag's whole version, its
+# fixed major in it (update-guide.md, "Source pins move too").
 #
 # The licence travels beside the files (LICENSE.txt): the icons CC BY 4.0, the fonts SIL OFL 1.1, the
 # stylesheet MIT.
@@ -21,12 +20,12 @@ let
   fontAwesomeSource = {
     trackedSource = "github:FortAwesome/Font-Awesome";
     trackedRef = "tags:6.*.*";
-    versionAttr = "fontAwesomeMinorPatch";
+    versionAttr = "fontAwesomeVersion";
     hashAttr = "fontAwesomeHash";
   };
-  fontAwesomeMinorPatch = "7.2";
+  fontAwesomeVersion = "6.7.2";
   fontAwesomeHash = "sha256-MaJG96kYj8ukJVyqOTDpkHH/eWr/ZlbVKk9AvJM7ub4=";
-  version = "6.${fontAwesomeMinorPatch}";
+  version = fontAwesomeVersion;
 
   src = pkgs.fetchFromGitHub {
     owner = "FortAwesome";
