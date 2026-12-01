@@ -259,8 +259,8 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   land on one server. Plain Quad9 answers Madrid every time, and systemd-resolved, after any
   failure, walks its list and stays on whichever server answers — so draws cluster: after a blip on
   2026-11-28, msa2 drew Madrid for a while.
-- **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2 that is
-  resolved, which asks msa2's own unbound for every name but the mesh's, and for NetBird's own
+- **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2, nas and
+  kopia that is resolved, which asks the box's own unbound for every name but the mesh's, and for NetBird's own
   names Google or Quad9's 9.9.9.11 when unbound does not answer — both pass the house's /24 on
   (ADR-0105, `modules/own-resolver.nix`). A pod on msa2 asks the same: Docker asks the servers in
   the host's own `resolv.conf` from the host's side (Docker 29.9.2; the canary's
@@ -269,8 +269,8 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   container, where Docker asks an override from. A lane-1 container asks a resolved of its own,
   which asks an unbound of the container's own — the same module, run inside it, its lookups
   leaving through msa2's NAT from the house's address (ADR-0105's amendment of 2026-11-30); msa2
-  refuses a container with a NetBird client and none. The rest get resolvers of their own in
-  turn: [[boxes-stay-on-mesh]] #11–#13.
+  refuses a container with a NetBird client and none. The boxes in repos of their own get theirs
+  in turn: [[boxes-stay-on-mesh]] #12–#13.
 - **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
   which draw again without restarting its container; or until its connection to the relay drops,
   when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).

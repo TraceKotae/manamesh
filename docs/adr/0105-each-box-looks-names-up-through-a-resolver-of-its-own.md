@@ -112,3 +112,37 @@ container's too — only traffic that arrives on its mesh interface goes into th
   `network-online.target` alone, asked five seconds before its container's unbound had started
   and read the failure as an expired login. The meter and the `claude` door, the two lane-1 units
   that call out at their start, carry the order; the lane-1 template says it.
+
+## Amendment (2026-12-01): nas and kopia run it too, with the resolved the module brings ([[own-resolver-nas-kopia]])
+
+nas and kopia ran no resolved: glibc asked the public pair their lease named — nas `1.1.1.1` and
+`9.9.9.9`, kopia `1.1.1.1` and `8.8.8.8` (measured 2026-12-01) — and decision 2 left a box without
+resolved a shape of its own. Daniel's calls of 2026-12-01, on the agent's plan: *"1. a"*, *"2. a -
+its important to stop containers on msa2 that rely on the nas before the reboot."*, *"3. a"*,
+*"4. a"*, *"5. as recommended."*
+
+- **Decision 2, for a box without resolved: the module brings it** (*"1. a"*). Every box has
+  msa2's shape — the same delegate for NetBird's names, the same health line, the same row read —
+  and every flake host turns the module on from `modules/base.nix`. The other way weighed: unbound
+  as glibc's only server and NetBird's agent given a `resolv.conf` of its own with the public pair;
+  it would have gone live at a switch, restarted both agents, and been a second shape to keep.
+- **The landing stages, and goes live at a reboot.** Turning resolved on swaps the `resolvconf`
+  NixOS puts on dhcpcd's path, so dhcpcd's unit changes, and deploy-pull's switch refusal stages
+  the landing (ADR-0021's amendment). Each box takes it at the reboot that follows, and nas's only
+  once msa2's services are stopped, by the reboot round's rule.
+- **The lease's servers stay out because resolved refuses them** (*"3. a"*). dhcpcd hands the
+  servers its lease names to resolved through systemd's `resolvconf`, and resolved refuses —
+  polkit is off, and NixOS's rule that would let dhcpcd through is a polkit rule. Measured on msa2,
+  whose lease names the router, `192.168.28.1`: `Failed to set DNS configuration: Access denied`.
+  That refusal had kept msa2's unbound alone since decision 1, undeclared. The module now refuses
+  a box that turns polkit on without turning dhcpcd's hook off (`nohook resolv.conf`); the hook
+  stays on while polkit is off, because turning it off is itself a change to dhcpcd's unit, which
+  would owe msa2 a reboot.
+- **nas's and kopia's agents still program no mesh zone.** They run hardened, and resolved refuses
+  them as it refuses dhcpcd, so the mesh names those boxes call stay pinned in their hosts files.
+- **The row joins them in a landing of its own, after their reboots** (*"4. a"*, *"5. as
+  recommended."*): each box writes what the row would read of it — its lookup and its agent's
+  relay — where msa2 already reads its facts (nas onto the tank, kopia on its wt0:8731 server, the
+  roads of `hosts_lan-accept`), and msa2's look judges them as its own. Not in one landing with
+  the resolver: msa2 switches live where nas and kopia stage, so the row would have read facts
+  not yet written and turned red. Between the two landings the resolvers are read by hand.

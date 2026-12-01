@@ -153,6 +153,12 @@
   # one-off setup key sits at this path (interim — sops in Phase 3).
   manamesh.netbirdHost.enable = true;
 
+  # Every host looks names up through a resolver of its own (ADR-0105): unbound behind resolved,
+  # NetBird's names alone keeping a public fallback, a line in the deploy health check
+  # (modules/own-resolver.nix). msa2 from 2026-11-30; nas and kopia from ADR-0105's amendment of
+  # 2026-12-01, where the module turned resolved on too.
+  manamesh.ownResolver.enable = true;
+
   # GitOps pull loop (ADR-0018): every host converges on the `deploy` branch.
   # OFF until the keyed bootstrap — flip to true ONLY once each host's read-only
   # GitHub deploy key is in secrets/hosts/<host>.yaml, or sops activation fails

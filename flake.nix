@@ -839,27 +839,32 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
-        # msa2's resolver lines in the deploy health check (modules/own-resolver.nix, ADR-0105),
-        # their failure fired at build: msa2's own line and each lane-1 container's, each the very
-        # line msa2 runs, in the health check's own script (modules/deploy-pull/health.nix), here
-        # where no resolver answers and no container runs, must fail — msa2's as resolvectl's own
-        # refusal, a container's as systemd-run's, each named by the script's trap, never as a
-        # command that could not be found. That they pass where unbound answers is read at msa2's
-        # landing, and that they fail with unbound stopped is read on msa2 by hand (Daniel,
-        # 2026-11-30: "a") — a container's on claudeusage ([[own-resolver-lane1]]).
+        # The resolver lines in each host's deploy health check (modules/own-resolver.nix,
+        # ADR-0105), their failure fired at build: every host's own line — msa2, nas and kopia,
+        # each taken from its configuration — and each of msa2's lane-1 containers', each the very
+        # line its host runs, in the health check's own script (modules/deploy-pull/health.nix),
+        # here where no resolver answers and no container runs, must fail — a host's as
+        # resolvectl's own refusal, a container's as systemd-run's, each named by the script's
+        # trap, never as a command that could not be found. That they pass where unbound answers
+        # is read at each host's landing, and that they fail with unbound stopped is read on msa2
+        # by hand (Daniel, 2026-11-30: "a") — a container's on claudeusage ([[own-resolver-lane1]]).
         own-resolver-health-line =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
               lib = nixpkgs.lib;
-              resolver = self.nixosConfigurations.msa2.config.manamesh.ownResolver;
+              resolverOf = host: self.nixosConfigurations.${host}.config.manamesh.ownResolver;
               health = import ./modules/deploy-pull/health.nix { inherit pkgs; };
-              lines = [{ what = "msa2"; script = health resolver.healthCheck; says = "/bin/resolvectl query"; }]
+              lines = lib.concatMap (host:
+                [{ what = host; script = health (resolverOf host).healthCheck; says = "/bin/resolvectl query"; }]
                 ++ lib.mapAttrsToList (name: line: {
                   what = "the container ${name}";
                   script = health line;
                   says = "/bin/systemd-run --machine=${name} ";
-                }) resolver.containerHealthChecks;
+                }) (resolverOf host).containerHealthChecks)
+                (lib.attrNames self.nixosConfigurations);
           in
-          assert lib.assertMsg (resolver.containerHealthChecks != { })
+          assert lib.assertMsg (lib.all (host: (resolverOf host).enable) (lib.attrNames self.nixosConfigurations))
+            "checks.own-resolver-health-line: a host runs no resolver of its own (modules/base.nix turns it on for every host), so its line would not be fired";
+          assert lib.assertMsg ((resolverOf "msa2").containerHealthChecks != { })
             "checks.own-resolver-health-line: msa2 has no lane-1 container with a resolver of its own, so no container's line would be fired";
           pkgs.runCommand "own-resolver-health-line" { } ''
             fire() {  # what, its script, the command the script's trap must name

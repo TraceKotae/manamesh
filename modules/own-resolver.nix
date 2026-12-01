@@ -17,6 +17,23 @@
 # on wt0, as before, and every other name to unbound on 127.0.0.1, which no container can reach:
 # the loopback is the host's own, and no door opens for this (ADR-0068).
 #
+# A BOX THAT RAN WITHOUT RESOLVED — nas and kopia, whose glibc asked the public pair their lease
+# named (ADR-0105's amendment of 2026-12-01) — gets it from this module, so every box has the one
+# shape: the same delegate, health line and row read. Turning resolved on changes dhcpcd's unit
+# (resolved swaps the resolvconf NixOS puts on dhcpcd's path), and dhcpcd is one of deploy-pull's
+# switch inhibitors, so that landing stages and goes live at the box's next reboot, never at a
+# switch. Their agents stay hardened, and resolved refuses them as it refuses dhcpcd (below), so
+# they program no mesh zone: the hosts-file pins still carry the mesh names those boxes call.
+#
+# THE LEASE'S SERVERS. dhcpcd hands the servers its lease names — the router on msa2's network,
+# a public pair on nas's and kopia's — to the resolvconf on its path, which with resolved on is
+# systemd's: it asks resolved to set them on the LAN link, where they would answer any name beside
+# unbound. resolved refuses (`Failed to set DNS configuration: Access denied` in dhcpcd's journal,
+# twice in msa2's boot of 2026-11-29), because polkit is off and the rule NixOS ships to let dhcpcd
+# through is a polkit rule. That refusal is what keeps unbound alone, so an assertion below holds
+# it: a box that turns polkit on turns dhcpcd's hook off (`nohook resolv.conf`, dhcpcd.conf(5) —
+# a change to dhcpcd's unit, so it stages and owes the box a reboot).
+#
 # NETBIRD'S NAMES KEEP A PUBLIC FALLBACK — THE ONE (Daniel, 2026-11-29: "as recommended."). A
 # box whose resolver answers nothing loses its relays at their next re-dial and the mesh at its
 # next start, and is then reached at its console, since the LAN takes the mesh's port alone. So
@@ -105,8 +122,8 @@ in
       settings.server = {
         interface = [ "127.0.0.1" ];
         access-control = [ "127.0.0.0/8 allow" ];
-        # The box has no IPv6 route (msa2, 2026-11-30); a resolver that tried the root's IPv6
-        # addresses would wait on each before falling back.
+        # The box has no IPv6 route (msa2, 2026-11-30; nas and kopia, 2026-12-01); a resolver
+        # that tried the root's IPv6 addresses would wait on each before falling back.
         do-ip6 = false;
         local-zone = [ ''"resolver.home.arpa." static'' ];
         local-data = [ ''"${probeName}. A 127.0.0.1"'' ];
@@ -115,6 +132,9 @@ in
     systemd.services.unbound.before =
       map (client: "${client.service.name}.service") (lib.attrValues config.services.netbird.clients);
 
+    # resolved is the box's lookup, and asks unbound (above). msa2 and the lane-1 containers ran it
+    # already; on nas and kopia this turns it on («A box that ran without resolved», above).
+    services.resolved.enable = true;
     services.resolved.settings.Resolve = {
       DNS = [ "127.0.0.1" ];
       # No public server stands in when unbound does not answer (Daniel, 2026-11-29) — but for
@@ -136,6 +156,18 @@ in
           resolver answers nothing must still find NetBird's relays and management, or it falls
           off the mesh and is reached only at its console (ADR-0105) — the delegate `netbird`
           sends ~netbird.io to at least one server outside the box.
+        '';
+      }
+      # «The lease's servers», above: resolved refuses dhcpcd only while polkit is off.
+      {
+        assertion = !(config.systemd.services ? dhcpcd && config.security.polkit.enable)
+          || lib.hasInfix "nohook resolv.conf" config.networking.dhcpcd.extraConfig;
+        message = ''
+          modules/own-resolver.nix: polkit is on, so the rule NixOS ships lets dhcpcd hand
+          resolved the servers its lease names, and they would answer any name beside unbound —
+          the box would ask the router or a public resolver after all (ADR-0105). Turn dhcpcd's
+          hook off: networking.dhcpcd.extraConfig = "nohook resolv.conf"; — a change to
+          dhcpcd's unit, so the landing stages and owes the box a reboot.
         '';
       }
     ]
