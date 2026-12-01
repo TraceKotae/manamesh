@@ -48,7 +48,7 @@ the new peer via tofu, and the Gatus row keys on the name, so it follows too.
 ## Access (mesh)
 
 `acc_vaultwarden -> scar_vaultwarden:443` (acc_baseline posture). **Daniel's devices ONLY** (nixmain,
-daniel-pixel6, winmain, nixsurfer) — it holds every credential he has; friends NEVER (the acc_n8n /
+daniel-pixel11pro, daniel-pixel6 until it retires, winmain, nixsurfer) — it holds every credential he has; friends NEVER (the acc_n8n /
 acc_vault posture). The Pixel is in from birth (mobile autofill is the point). Distinct from
 `acc_vault` / `scar_vault` (the private Quartz *site*) — do not conflate.
 

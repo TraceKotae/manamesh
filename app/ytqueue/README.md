@@ -141,7 +141,7 @@ recorded here. They agree with the registry above **by convention**.
 
 ## Access
 `acc_ytqueue -> scar_ytqueue:443` (`netbird/policies.tf`), `acc_baseline` posture-gated — ytqueue's entire
-inbound mesh surface. **Daniel's devices** (nixmain + daniel-pixel6 + winmain + nixsurfer) and, since
+inbound mesh surface. **Daniel's devices** (nixmain + daniel-pixel11pro + daniel-pixel6 until it retires + winmain + nixsurfer) and, since
 2026-11-28, **Robin's phone, iPad and PC** (ADR-0042's amendment of that date, [[robin-media-exit-optin]]).
 The mesh IS the auth gate (v1 has no app-level login — the submission path stays frictionless for the
 extension), so everyone in `acc_ytqueue` shares the one queue and history with the same rights: submit,

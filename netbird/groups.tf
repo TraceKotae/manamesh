@@ -271,6 +271,12 @@ data "netbird_peer" "robin_mainpc" { name = "RobinsPC" }
 # acc_*.peers AND stripped the old peer, because those lists are declarative. Procedure
 # (and the applier-stop that keeps Robin's "oriole" safe meanwhile): new-user-onboarding.md §7.
 data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
+# Daniel's Pixel 11 Pro — enrolled 2026-12-01 with its one-off key (frd_me_pixel11pro, inert at
+# enrollment and tied to no NetBird user). It came up as the peer "Pixel 11 Pro" — its hostname is the
+# codename "grizzly" — and it was renamed by id to daniel-pixel11pro under an applier hold, so this
+# lookup stays unique ([[pixel11pro-on-mesh]]). It holds the Pixel 6's grants but acc_kestra, at
+# Daniel's word: "same scopes as the pixel 6 but without kestra".
+data "netbird_peer" "daniel_pixel11pro" { name = "daniel-pixel11pro" }
 # Kira's first PC ("DESKTOP-EXAMPLE2", enrolled 2026-06-13) left the mesh on 2026-11-13 when it
 # passed to someone else ([[kira-new-pc]]): lookup, group, key and grants in one change, the peer
 # deleted after it applied (new-user-onboarding.md §7).
@@ -340,11 +346,12 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
-    data.netbird_peer.daniel_pixel6.id, # the oriole-DNS-debug twin + Daniel's mobile NC access
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop Nextcloud access)
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
-    data.netbird_peer.mum_phone.id,     # mum's Android phone (Margaret)
-    data.netbird_peer.mum_megbook.id,   # mum's NixOS laptop, megbook (Margaret)
+    data.netbird_peer.daniel_pixel6.id,     # the oriole-DNS-debug twin + Daniel's mobile NC access
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro (mobile NC access)
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain (desktop Nextcloud access)
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
+    data.netbird_peer.mum_phone.id,         # mum's Android phone (Margaret)
+    data.netbird_peer.mum_megbook.id,       # mum's NixOS laptop, megbook (Margaret)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -461,7 +468,7 @@ resource "netbird_group" "acc_vault" {
 
 # acc_vaultwarden -> scar_vaultwarden:443 (password manager) — Daniel's PRIVATE password vault: the
 # Vaultwarden web vault + Bitwarden-client API. Daniel's devices ONLY (nixmain + daniel-pixel6 +
-# winmain + nixsurfer) — it holds EVERY credential he has, so this takes the acc_vault
+# daniel-pixel11pro + winmain + nixsurfer) — it holds EVERY credential he has, so this takes the acc_vault
 # posture, NEVER friend-facing; friends are NEVER added here. The Pixel is in FROM BIRTH (a password
 # manager must reach every device he logs in from — that is the whole point). Declarative membership
 # (all peers enrolled long ago; auto_groups can't retag them) via the data sources declared above for
@@ -471,15 +478,16 @@ resource "netbird_group" "acc_vaultwarden" {
   name = "acc_vaultwarden"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # the password vault on his phone (mobile autofill — the whole point)
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop password client)
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (password client from NixOS; archsurfer retired in #279)
+    data.netbird_peer.daniel_pixel6.id,     # the password vault on his phone (mobile autofill — the whole point)
+    data.netbird_peer.daniel_pixel11pro.id, # the same on his Pixel 11 Pro
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain (desktop password client)
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop (password client from NixOS; archsurfer retired in #279)
   ])
   lifecycle { create_before_destroy = true }
 }
 
 # acc_jellyfin -> scar_jellyfin:443 (media server) — the Jellyfin web UI + the native clients'
-# streaming/API, for Daniel's devices (nixmain + daniel-pixel6 + winmain + nixsurfer, all in from birth:
+# streaming/API, for Daniel's devices (nixmain + daniel-pixel6 + daniel-pixel11pro + winmain + nixsurfer, all in from birth:
 # a media server is watched per-person from any device) and, since 2026-11-28, Robin's three — Daniel:
 # "Robins phone and pc gets access to jellyfin and ytqueue", "Robins ipad joins ytqueue and jellyfin"
 # ([[robin-media-exit-optin]]). A person is a reviewed peers-append here PLUS a Jellyfin account of
@@ -490,18 +498,19 @@ resource "netbird_group" "acc_jellyfin" {
   name = "acc_jellyfin"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # Jellyfin on his phone (a key playback device)
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop client)
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (client from NixOS)
-    data.netbird_peer.robin_pixel6.id,   # Robin's phone (peer "oriole")
-    data.netbird_peer.robin_ipad.id,     # Robin's iPad
-    data.netbird_peer.robin_mainpc.id,   # Robin's PC (RobinsPC)
+    data.netbird_peer.daniel_pixel6.id,     # Jellyfin on his phone (a key playback device)
+    data.netbird_peer.daniel_pixel11pro.id, # the same on his Pixel 11 Pro
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain (desktop client)
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop (client from NixOS)
+    data.netbird_peer.robin_pixel6.id,       # Robin's phone (peer "oriole")
+    data.netbird_peer.robin_ipad.id,         # Robin's iPad
+    data.netbird_peer.robin_mainpc.id,       # Robin's PC (RobinsPC)
   ])
   lifecycle { create_before_destroy = true }
 }
 
 # acc_ytqueue -> scar_ytqueue:443 (the YouTube download-job portal, ADR-0042) — the YTPTube queue UI +
-# REST API (job submission), for Daniel's devices (nixmain + daniel-pixel6 + winmain + nixsurfer) and,
+# REST API (job submission), for Daniel's devices (nixmain + daniel-pixel6 + daniel-pixel11pro + winmain + nixsurfer) and,
 # since 2026-11-28, Robin's three (Daniel; ADR-0042's amendment of that date, [[robin-media-exit-optin]]).
 # YTPTube runs without a login here (YTP_DISABLE_AUTH), so the mesh (this group) IS the auth gate, and
 # every member shares the one queue and history with the same rights — submit, cancel, remove records,
@@ -512,12 +521,13 @@ resource "netbird_group" "acc_ytqueue" {
   name = "acc_ytqueue"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # queue a video from his phone (share-to-download)
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop submission)
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (submission from NixOS)
-    data.netbird_peer.robin_pixel6.id,   # Robin's phone (peer "oriole")
-    data.netbird_peer.robin_ipad.id,     # Robin's iPad
-    data.netbird_peer.robin_mainpc.id,   # Robin's PC (RobinsPC)
+    data.netbird_peer.daniel_pixel6.id,     # queue a video from his phone (share-to-download)
+    data.netbird_peer.daniel_pixel11pro.id, # the same from his Pixel 11 Pro
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain (desktop submission)
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop (submission from NixOS)
+    data.netbird_peer.robin_pixel6.id,       # Robin's phone (peer "oriole")
+    data.netbird_peer.robin_ipad.id,         # Robin's iPad
+    data.netbird_peer.robin_mainpc.id,       # Robin's PC (RobinsPC)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -551,6 +561,7 @@ resource "netbird_group" "acc_livekit" {
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro (calls through Element X)
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
@@ -578,8 +589,9 @@ resource "netbird_group" "acc_matrix" {
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.me_winmain.id,   # Daniel's WinMain (desktop Matrix/Element client)
-    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Matrix/Element client from NixOS)
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro (Element X)
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain (desktop Matrix/Element client)
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop (Matrix/Element client from NixOS)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -704,6 +716,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.me_nixsurfer.id, # the second admin station — the in-group probe of the door, as nixmain was for Milo's seat
     data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.me_winmain.id,       # Daniel's WinMain (DM's game client, per-seat)
     data.netbird_peer.sven_mainpc.id,    # third player at the table (2026-09-12; he was minecraft-only until then)
@@ -716,7 +729,7 @@ resource "netbird_group" "acc_foundryvtt" {
 }
 
 # acc_ntfy -> scar_ntfy:443 (Phase 9, ADR-0033) — the alert PUSH server. Daniel's devices
-# ONLY (the two admin stations + daniel-pixel6): ntfy is his ops channel, never friend-facing
+# ONLY (the two admin stations + daniel-pixel6 + daniel-pixel11pro): ntfy is his ops channel, never friend-facing
 # (the acc_vault audience + posture). The Pi publishes alerts here too, but as a MACHINE via
 # srv_acc_monitor -> scar_ntfy:443 (Increment 2), not in this human group. Declarative
 # membership (all three enrolled long ago; auto_groups can't retag them). ntfy has no login, so
@@ -726,7 +739,8 @@ resource "netbird_group" "acc_ntfy" {
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089, amended 2026-10-02) — reads the alert and press topics, sends the builder poke
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro — the pager (manamesh-alerts, manamesh-update)
+    data.netbird_peer.me_nixsurfer.id,      # the second admin station (ADR-0089, amended 2026-10-02) — reads the alert and press topics, sends the builder poke
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -745,8 +759,9 @@ resource "netbird_group" "acc_status" {
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — Gatus from the Surface
-    data.netbird_peer.wallbee.id,      # the wall's box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — renders status.manamesh.org in the hub's iframe
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro
+    data.netbird_peer.me_nixsurfer.id,      # the second admin station (ADR-0089) — Gatus from the Surface
+    data.netbird_peer.wallbee.id,           # the wall's box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — renders status.manamesh.org in the hub's iframe
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -769,7 +784,7 @@ resource "netbird_group" "srv_acc_monitor" {
 # the exit off until a device picks it — until 2026-11-28 the routes left it unset and NetBird switched
 # the exit on by itself, routes.tf). NOT a service-access group — there is no scar_exit:443 surface;
 # the only policy is the NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability
-# (policies.tf), posture-gated like every human grant. Daniel's personal devices only (the phone); adding more
+# (policies.tf), posture-gated like every human grant. Daniel's personal devices only (his phones); adding more
 # of his devices is a one-line peers append — friends are NEVER added here (personal egress obfuscation, the acc_vault
 # posture); NEITHER is nixmain — the admin workstation must keep INDEPENDENT egress, since a down
 # exit pod = no internet for an exit-USING device and the pod is on msa2 (so msa2-down kills both;
@@ -778,9 +793,11 @@ resource "netbird_group" "srv_acc_monitor" {
 resource "netbird_group" "acc_exit" {
   name = "acc_exit"
   peers = sort([
-    data.netbird_peer.daniel_pixel6.id, # pilot device (ADR-0037); opts in via the NetBird app
+    data.netbird_peer.daniel_pixel6.id,     # pilot device (ADR-0037); opts in via the NetBird app
+    data.netbird_peer.daniel_pixel11pro.id, # the pilot's successor (2026-12-01); opts in the same way
     # nixsurfer LEFT the exit on 2026-09-20 (ADR-0089): an admin station must not lose its internet
-    # when msa2 is down, and the exit pod runs there. daniel-pixel6 remains the pilot device.
+    # when msa2 is down, and the exit pod runs there. The pilot device is Daniel's phone — daniel-pixel6
+    # until it retires ([[pixel6-retire]]), daniel-pixel11pro after.
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1254,12 +1271,13 @@ resource "netbird_group" "acc_manyfold" {
   name = "acc_manyfold"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
-    data.netbird_peer.robin_mainpc.id,   # Robin's PC (RobinsPC)
-    data.netbird_peer.robin_ipad.id,     # Robin's iPad
-    data.netbird_peer.robin_pixel6.id,   # Robin's phone (oriole)
+    data.netbird_peer.daniel_pixel6.id,     # Daniel's phone
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop
+    data.netbird_peer.robin_mainpc.id,       # Robin's PC (RobinsPC)
+    data.netbird_peer.robin_ipad.id,         # Robin's iPad
+    data.netbird_peer.robin_pixel6.id,       # Robin's phone (oriole)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1286,9 +1304,10 @@ resource "netbird_group" "acc_imagegen" {
   name = "acc_imagegen"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
+    data.netbird_peer.daniel_pixel6.id,     # Daniel's phone
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1365,9 +1384,10 @@ resource "netbird_group" "acc_silverbullet" {
   name = "acc_silverbullet"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
+    data.netbird_peer.daniel_pixel6.id,     # Daniel's phone
+    data.netbird_peer.daniel_pixel11pro.id, # Daniel's Pixel 11 Pro (and so Authentik's sign-in page)
+    data.netbird_peer.me_winmain.id,        # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,      # Daniel's nixsurfer laptop
   ])
   lifecycle { create_before_destroy = true }
 }

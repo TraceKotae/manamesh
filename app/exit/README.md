@@ -58,7 +58,8 @@ editing the three values and merging — the tunnel unit restarts with the new p
 
 ## Verify (from an opted-in device)
 
-The phone is in `acc_exit`; nixsurfer left it on 2026-09-20 when it became the second admin
+Daniel's phone is in `acc_exit` — `daniel-pixel11pro` since 2026-12-01, and `daniel-pixel6`
+until it retires; nixsurfer left it on 2026-09-20 when it became the second admin
 station (ADR-0089). Enable the `exit` exit node in the NetBird client
 (Android: reconnect once — the DNS-at-establishment race). Then: `am.i.mullvad.net` shows the
 Mullvad IP (`mullvad_exit_ip: true`; `curl -6` for the IPv6 half — forwarded since the container,

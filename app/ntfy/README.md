@@ -50,7 +50,8 @@ static-site precedent, ADR-0004/0013; the invariants check pins it). Three grant
 `scar_ntfy:443` (`netbird/policies.tf`):
 
 - `acc_ntfy` — Daniel's devices only (the two admin stations `nixmain` and `nixsurfer`,
-  and `daniel-pixel6`): his ops channel, never friend-facing. With no login, each of
+  and his phones `daniel-pixel11pro` and, until it retires, `daniel-pixel6`): his ops
+  channel, never friend-facing. With no login, each of
   them can publish any topic. The empty `user.db` keeps per-topic auth a purely additive
   tightening if that ever changes.
 - `srv_acc_monitor` — the watch-tower: Gatus's `/v1/health` probe and its alert publishes.
