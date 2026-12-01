@@ -395,9 +395,17 @@ async def handle_usage(claude_usage_url: str) -> str:
         return f"Could not fetch usage: {exc}"
 
     if not data.get("ok"):
+        error = data.get("error")
+        # Only a dead login asks for a re-seed; the meter's other statuses are a read it could
+        # not make yet, which it retries by itself (app/claude-usage/README.md, «How you'll know»).
+        if error in ("reauth_required", "no_credential"):
+            return (
+                "Usage unavailable — the claude-usage login needs re-auth "
+                f"({error}); see app/claude-usage/README.md."
+            )
         return (
-            "Usage unavailable — the claude-usage credential needs re-auth "
-            f"({data.get('error')}); see app/obsidianai/runbook.md."
+            f"Usage unavailable — claude-usage could not read it just now ({error}); "
+            "its login is not known to be bad, and it retries by itself."
         )
 
     parts = ["**Claude Code usage**\n"]

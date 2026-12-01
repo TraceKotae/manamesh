@@ -107,8 +107,11 @@ one `members` entry (`172.31.253.0/24`).
   Before [[claude-usage-startup-misread]], a start that could not reach
   Anthropic answered `reauth_required` and paged an expired login for three
   hours or until a consumer asked.
-- `!usage` in a channel replies *"Usage unavailable — the claude-usage
-  credential needs re-auth …"*.
+- `!usage` in a channel replies *"Usage unavailable — the claude-usage login
+  needs re-auth (reauth_required); see app/claude-usage/README.md."* for a dead
+  login, and for any other status *"Usage unavailable — claude-usage could not
+  read it just now (unreachable); its login is not known to be bad, and it
+  retries by itself."*
 - **This is not an outage.** obsidianai's gate **fails open** (jobs keep
   running, just ungated) when the meter is unavailable. So re-seed at your
   convenience — there's no fire.

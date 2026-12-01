@@ -6,6 +6,8 @@ shape (2026-07-21, incl. the meter's seven_day_fable window).
 """
 import asyncio
 
+import pytest
+
 import usage_gate as G
 from bot import commands
 from claude import runner as R
@@ -299,11 +301,23 @@ class TestHandleUsage:
         monkeypatch.setattr(commands.httpx, "AsyncClient", cls)
         assert "Fable" not in _run(commands.handle_usage(CU))
 
-    def test_reauth_message(self, monkeypatch):
-        cls = type("_C", (_FakeAsyncClient,), {"status": 200, "data": {"ok": False, "error": "reauth_required"}})
+    @pytest.mark.parametrize("error", ["reauth_required", "no_credential"])
+    def test_reauth_message(self, monkeypatch, error):
+        cls = type("_C", (_FakeAsyncClient,), {"status": 200, "data": {"ok": False, "error": error}})
         monkeypatch.setattr(commands.httpx, "AsyncClient", cls)
         msg = _run(commands.handle_usage(CU))
-        assert "re-auth" in msg.lower()
+        assert "re-auth" in msg.lower() and error in msg
+        assert "app/claude-usage/README.md" in msg          # where the re-seed steps are
+
+    @pytest.mark.parametrize("error", ["unreachable", "http_503", "unread"])
+    def test_a_read_the_meter_could_not_make_asks_for_no_reauth(self, monkeypatch, error):
+        """Only a dead login asks for a re-seed: a meter that could not read Anthropic says so,
+        and that it retries by itself ([[claude-usage-startup-misread]])."""
+        cls = type("_C", (_FakeAsyncClient,), {"status": 200, "data": {"ok": False, "error": error}})
+        monkeypatch.setattr(commands.httpx, "AsyncClient", cls)
+        msg = _run(commands.handle_usage(CU))
+        assert "re-auth" not in msg.lower()
+        assert error in msg and "retries by itself" in msg
 
     def test_http_error_surfaced(self, monkeypatch):
         cls = type("_C", (_FakeAsyncClient,), {"status": 503, "data": None})
