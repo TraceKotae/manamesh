@@ -154,10 +154,14 @@
   manamesh.netbirdHost.enable = true;
 
   # Every host looks names up through a resolver of its own (ADR-0105): unbound behind resolved,
-  # NetBird's names alone keeping a public fallback, a line in the deploy health check
-  # (modules/own-resolver.nix). msa2 from 2026-11-30; nas and kopia from ADR-0105's amendment of
-  # 2026-12-01, where the module turned resolved on too.
+  # NetBird's names alone keeping a public fallback, a line in the deploy health check (estate-lib's
+  # own-resolver.nix, with this repo's addresses in modules/own-resolver.nix). msa2 from 2026-11-30;
+  # nas and kopia from ADR-0105's amendment of 2026-12-01, where the module turned resolved on too.
   manamesh.ownResolver.enable = true;
+  # The mesh's zone, which resolved sends to NetBird, so no probe name of the row mesh_relays may be
+  # in it — handed to the facts nas and kopia write (estate-lib's mesh-relay-facts.nix) and to msa2's
+  # look (hosts/msa2/mesh-relay-reporter.nix); estate-lib names no estate domain.
+  manamesh.meshRelayFacts.meshZones = [ "manamesh.org" ];
 
   # GitOps pull loop (ADR-0018): every host converges on the `deploy` branch.
   # OFF until the keyed bootstrap — flip to true ONLY once each host's read-only

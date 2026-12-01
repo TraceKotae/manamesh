@@ -124,8 +124,11 @@
           ./modules/stop-pods.nix
           ./modules/safe-stop.nix
           ./modules/netbird-host.nix
+          # A resolver of each box's own and the facts the row mesh_relays reads, estate-lib's
+          # (ADR-0105, ADR-0096); this repo's addresses for the first (./modules/own-resolver.nix).
+          "${estate-lib}/own-resolver.nix"
           ./modules/own-resolver.nix
-          ./modules/mesh-relay-facts.nix
+          "${estate-lib}/mesh-relay-facts.nix"
           ./modules/deploy-pull.nix
           ./modules/deploy-poke.nix
           ./modules/estate-off.nix
@@ -820,29 +823,15 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
-        # The relays and the lookup that draws them (the row mesh_relays, [[mesh-relay-row]]):
-        # every answer of the look fired against a stand-in for msa2 — a lookup that answers
-        # nothing, a client on Madrid or Chicago, a relay whose name says no city, a client not
-        # drawn yet, a docker that runs out of time, and the bound on a read that cannot be
-        # made; another box's facts read every way they can fail and judged as msa2's own reads,
-        # and the facts a box writes; and the probe names the look refuses, since they answer
-        # without the box's own resolver. A far draw cannot be summoned on the estate without
-        # changing a client.
-        mesh-relay-check-tests =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          in pkgs.runCommand "mesh-relay-check-tests"
-            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
-            cd ${./modules/mesh-relay-check}
-            ${pkgs.python3}/bin/python3 -m unittest discover -v .
-            touch $out
-          '';
-
-        # ...and the one branch its reporter's shell adds, as for the fence above.
+        # The relays and the lookup that draws them (the row mesh_relays, [[mesh-relay-row]]): every
+        # answer of the look is fired against stand-ins by its suite in estate-lib's
+        # mesh-relay-check/, which runs when msa2 builds the checker (ADR-0096) — so this gate runs
+        # it in msa2's system. Here, the one branch its reporter's shell adds, as for the fence above.
         mesh-relay-reporter-tests = import ./hosts/msa2/mesh-relay-reporter-tests.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
-        # The resolver lines in each host's deploy health check (modules/own-resolver.nix,
+        # The resolver lines in each host's deploy health check (estate-lib's own-resolver.nix,
         # ADR-0105), their failure fired at build: every host's own line — msa2, nas and kopia,
         # each taken from its configuration — and each of msa2's lane-1 containers', each the very
         # line its host runs, in the health check's own script (modules/deploy-pull/health.nix),

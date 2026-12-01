@@ -146,3 +146,41 @@ its important to stop containers on msa2 that rely on the nas before the reboot.
   roads of `hosts_lan-accept`), and msa2's look judges them as its own. Not in one landing with
   the resolver: msa2 switches live where nas and kopia stage, so the row would have read facts
   not yet written and turned red. Between the two landings the resolvers are read by hand.
+
+## Amendment (2026-12-01): the boxes in repos of their own, and the module in estate-lib ([[own-resolver-box-repos]])
+
+forgebee, wallbee and nixci run NetworkManager, not dhcpcd; their NetBird agent was the box's
+resolver, its stub written into `resolv.conf`, forwarding what the mesh does not hold to the Wi-Fi
+lease's `1.1.1.1` and `9.9.9.9`; and their pods asked the same pair, pinned in Docker's settings
+(measured 2026-12-01). Daniel's calls of 2026-12-01, on the agent's plan: *"1. a as recommended"*,
+*"2. as recommended."*, *"3. a as recommended"*, *"4. a as recommended"*.
+
+- **The module, the facts and the look live in estate-lib** (ADR-0096 §1: a file two repos run
+  moves there): `own-resolver.nix`, `mesh-relay-facts.nix` and `mesh-relay-check/`, whose suite runs
+  when a box builds the checker. estate-lib holds no address (its README, «The rules», which its gate's
+  `no-addresses` holds — the agent's plan had the public pair moving there, and the rule refuses it),
+  so each repo hands in the loopback, its block and the public pair — manamesh's in
+  `modules/own-resolver.nix` — and the mesh's zone, which no probe name may be in. On a box that runs
+  docker the facts read each running pod's sidecar too, as msa2's look reads its own.
+- **NetworkManager hands resolved nothing.** NixOS's resolved module asks it to hand resolved each
+  connection's servers (`networking.networkmanager.dns = "systemd-resolved"`), NetworkManager does it
+  beside any other mode while its `[main] systemd-resolved` is true, and resolved takes them from it
+  as root, where it refuses dhcpcd. The module sets `dns=none` and `systemd-resolved=false` on a box
+  that runs it, and refuses one that forces either back.
+- **Decision 3, for a box in a repo of its own** (*"4. a"*): its self-update has no health check and
+  no rollback (estate-lib's `self-update.nix`), so the row alone shows its resolver failing — its facts
+  say `lookup SILENT` within five minutes, and `mesh_relays` reds `<box>-resolver-silent`. The delegate
+  keeps the box on the mesh, so a fix still lands.
+- **Such a box takes its resolver at a reboot** (*"3. a"*). Its agent picks how it programs the box's
+  DNS when it starts, so a switch would leave the host without the mesh's names until the agent
+  restarted; and on a box that runs pods, dropping Docker's pin restarts docker and every pod. So the
+  merge's squash message carries the press's stage marker (estate-lib's `press-note.nix`) — a
+  departure: the marker is the press's to write — the box stages it, and its lane's `reboot`, sent by
+  hand from msa2, boots it, forgebee's through its own unit, which stops the forge and snapshots it.
+- **nixci's gate jobs keep Docker's pin for now** (*"2."*). They run on Docker's default bridge, which
+  has no resolver of Docker's own: Docker drops a loopback server there and falls back to Google's pair
+  (moby 29.9.3, `TransformForLegacyNw`), so dropping the pin would move them to Google, not to nixci's
+  resolver. A task of its own moves them onto networks of their own, with a proof run of each gate
+  ([[nixci-gate-jobs-own-resolver]]).
+- **In two sessions** (*"1. a"*): nixci first, beside the move, and then wallbee and forgebee with their
+  pods' sidecars.

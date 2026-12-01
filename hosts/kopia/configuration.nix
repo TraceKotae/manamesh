@@ -29,7 +29,7 @@
   # `hosts` among them, but only an agent that may program systemd-resolved applies it: msa2's,
   # unhardened, does; this host's runs hardened, and resolved — this host's lookup too since
   # ADR-0105's amendment of 2026-12-01 — refuses it while polkit is off, as it refuses dhcpcd
-  # (modules/own-resolver.nix, «The lease's servers»). curl's
+  # (estate-lib's own-resolver.nix, «The lease's servers»). curl's
   # --resolve — the estate's usual answer (hosts/msa2/kestra-stats.nix) — is no
   # help here because the caller will be **git**, which takes no such flag. So the same
   # whisper-IP precedent (a literal mesh IP at the point of use, with the peer as its

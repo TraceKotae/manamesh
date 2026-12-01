@@ -69,7 +69,7 @@
 #     S2S, no DNS record, stable via each target's identity; re-resolve only on a re-enrolment.
 #   * hand-run commands inside: `systemd-run -M obsidianai --collect …` with ABSOLUTE paths, or the
 #     failed transient unit pages hosts_msa2 ([[health-publisher-transient-units]]).
-{ config, lib, pkgs, imagePkgs, sops-nix, ... }:
+{ config, lib, pkgs, imagePkgs, sops-nix, estate-lib, ... }:
 let
   app = import ./app.nix { pkgs = imagePkgs; };
   tie = import ./units-tie.nix;
@@ -148,7 +148,7 @@ in
     timeoutStartSec = "3min";
 
     config = { config, lib, ... }: {
-      imports = [ sops-nix.nixosModules.sops ../../modules/own-resolver.nix ];
+      imports = [ sops-nix.nixosModules.sops "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.
@@ -168,7 +168,7 @@ in
       networking.useHostResolvConf = lib.mkForce false;
       services.resolved.enable = true;
       # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
-      # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+      # NetBird's names alone keeping a public fallback (estate-lib's own-resolver.nix, ADR-0105):
       # the relay its client draws is drawn from the house's address.
       manamesh.ownResolver.enable = true;
 

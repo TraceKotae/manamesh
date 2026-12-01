@@ -44,7 +44,7 @@
 #     sysctl mirror the docker sidecar's requirements 1:1.
 #   * nixpkgs.pkgs = host pkgs — mandatory from container one (the nested-eval RAM tax).
 #   * per-container stateVersion is mandatory (nixpkgs data-loss trap).
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, estate-lib, ... }:
 let
   app = import ./app.nix { inherit pkgs; };
   # From the unstable overlay in flake.nix; a bun-compiled binary nixpkgs wraps with
@@ -70,7 +70,7 @@ in
     timeoutStartSec = "3min";
 
     config = { lib, ... }: {
-      imports = [ ../../modules/own-resolver.nix ];
+      imports = [ "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per
       # naive container). Captured from the OUTER module scope on purpose.
       nixpkgs.pkgs = pkgs;
@@ -89,7 +89,7 @@ in
       networking.useHostResolvConf = lib.mkForce false;
       services.resolved.enable = true;
       # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
-      # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+      # NetBird's names alone keeping a public fallback (estate-lib's own-resolver.nix, ADR-0105):
       # the relay its client draws is drawn from the house's address.
       manamesh.ownResolver.enable = true;
 

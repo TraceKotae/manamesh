@@ -1,6 +1,6 @@
 # hosts/msa2/mesh-relay-reporter-tests.nix — the reporter's shell, both ways, at build
 # (checks.mesh-relay-reporter-tests; the container-fence-reporter-tests mold). The checker's own
-# answers are the unittest suite in ./mesh-relay-check; this fires the one thing the shell adds:
+# answers are the unittest suite in estate-lib's mesh-relay-check/; this fires the one thing the shell adds:
 # a checker that crashed is said on the row, and one that ran is left alone.
 { pkgs }:
 let

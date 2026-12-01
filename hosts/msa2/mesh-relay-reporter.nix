@@ -12,34 +12,35 @@
 #   * the relays: the host's own agent, through its CLI, and every running pod's sidecar,
 #     through `docker exec`, each read with `netbird status --json`; a relay outside NEAR, the
 #     one city a relay may be in, is red by client and zone;
-#   * msa2's lane-1 containers that run a resolver of their own (modules/own-resolver.nix,
+#   * msa2's lane-1 containers that run a resolver of their own (estate-lib's own-resolver.nix,
 #     [[own-resolver-lane1]]), taken from the containers' own configuration so a container that
 #     gets one is read from its landing on: each one's lookup and its client's relay, asked
 #     from inside it — `nsenter` into its leader's namespaces, a shell there saying the command's
 #     status — with no unit started in it, so the look writes no line in its journal;
 #   * nas and kopia ([[own-resolver-nas-kopia]]), which msa2 can neither ask nor enter: each asks
 #     its own lookup and its agent every five minutes and writes what it read where msa2 reads
-#     its facts (modules/mesh-relay-facts.nix) — nas's on the tank msa2 mounts, kopia's from its
+#     its facts (estate-lib's mesh-relay-facts.nix) — nas's on the tank msa2 mounts, kopia's from its
 #     facts server on wt0:8731, the roads ./lan-accept-reporter.nix reads — and the look judges
 #     them as its own.
 # What each answer means, and the third one — a read that could not be made is neither — is
-# ../../modules/mesh-relay-check, with a suite that fires every one of them
-# (checks.mesh-relay-check-tests); this file's own shell is ./mesh-relay-report.nix.
+# estate-lib's mesh-relay-check/, with a suite that fires every one of them, run when msa2 builds
+# the checker (ADR-0096); this file's own shell is ./mesh-relay-report.nix. The mesh's zone, which
+# no probe name may be in, is this repo's to hand it (`--mesh-zone`).
 #
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, estate-lib, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
   # The one city a relay may be in: Frankfurt, which Route 53 answers for the house's own
   # address — Daniel, 2026-11-30: "only frankfurt." A draw anywhere else is the resolver path
   # failing, Madrid as much as Chicago.
   near = "de-fra";
-  shared = import ../../modules/mesh-relay-check { inherit pkgs lib; };
+  shared = import "${estate-lib}/mesh-relay-check" { inherit pkgs lib; };
   # The lane-1 containers that run a resolver of their own, each with its one client's CLI —
   # a path in the store, which the container sees as the host does.
   lane1 = lib.filterAttrs (_: c: c.config.manamesh.ownResolver.enable or false) config.containers;
   clientsOf = c: lib.attrValues c.config.services.netbird.clients;
-  # The boxes msa2 cannot ask, and the road to the facts each writes (modules/mesh-relay-facts.nix,
+  # The boxes msa2 cannot ask, and the road to the facts each writes (estate-lib's mesh-relay-facts.nix,
   # each box's `output` there): nas's on the tank, kopia's from its facts server, at the address
   # ./lan-accept-reporter.nix keeps for it.
   remotes = [
@@ -61,6 +62,7 @@ let
       "--push-url ${pushUrl}"
       "--token-file ${tokenFile}"
     ]
+    ++ map (zone: "--mesh-zone ${zone}") config.manamesh.meshRelayFacts.meshZones
     ++ map (name: "--probe-name ${name}") shared.probeNames
     ++ lib.mapAttrsToList (name: c: "--container ${name}=${lib.getExe (lib.head (clientsOf c)).wrapper}") lane1
     ++ map (road: "--remote ${road}") remotes

@@ -44,7 +44,7 @@
 #   * per-container stateVersion is mandatory (nixpkgs data-loss trap).
 #   * TLS: the host wildcard bind-mounted RO, exactly like the pod did; in-place renewal
 #     is picked up by the path-unit reload at the bottom of this file (rule 3).
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, estate-lib, ... }:
 
 let
   # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
@@ -68,7 +68,7 @@ in
     timeoutStartSec = "3min";
 
     config = { lib, ... }: {
-      imports = [ ../../modules/own-resolver.nix ];
+      imports = [ "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per
       # naive container). Captured from the OUTER module scope on purpose.
       nixpkgs.pkgs = pkgs;
@@ -84,7 +84,7 @@ in
       networking.useHostResolvConf = lib.mkForce false;
       services.resolved.enable = true;
       # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
-      # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+      # NetBird's names alone keeping a public fallback (estate-lib's own-resolver.nix, ADR-0105):
       # the relay its client draws is drawn from the house's address.
       manamesh.ownResolver.enable = true;
 

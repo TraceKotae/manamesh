@@ -97,7 +97,7 @@
 #   journalctl -M games -u nginx -n 20                  # the dashboard's own log
 #   systemctl -M games reload nginx                     # what the cert path unit runs
 #   systemctl -M games status sops-nix                  # (if present) the in-container render
-{ config, lib, pkgs, sops-nix, ... }:
+{ config, lib, pkgs, sops-nix, estate-lib, ... }:
 
 let
   cfg = config.manamesh.games;
@@ -155,7 +155,7 @@ in
       timeoutStartSec = "3min";
 
       config = { config, lib, ... }: {
-        imports = [ sops-nix.nixosModules.sops ../../modules/own-resolver.nix ];
+        imports = [ sops-nix.nixosModules.sops "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
 
         # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per
         # naive container). Captured from the OUTER module scope on purpose.
@@ -175,7 +175,7 @@ in
         networking.useHostResolvConf = lib.mkForce false;
         services.resolved.enable = true;
         # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
-        # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+        # NetBird's names alone keeping a public fallback (estate-lib's own-resolver.nix, ADR-0105):
         # the relay its client draws is drawn from the house's address.
         manamesh.ownResolver.enable = true;
 

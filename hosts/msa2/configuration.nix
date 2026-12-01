@@ -299,7 +299,8 @@
   # on each pod's behalf from the host's side (`ExtServers: [host(127.0.0.53)]`), so a pod
   # resolves the mesh's names through msa2 whatever its groups ([[investigate-host-mesh-dns]]).
   # Every other name resolved asks msa2's own unbound, and NetBird's own names alone keep a public
-  # fallback (modules/own-resolver.nix, on every host from modules/base.nix; ADR-0105).
+  # fallback (estate-lib's own-resolver.nix and this repo's addresses for it, modules/own-resolver.nix,
+  # on every host from modules/base.nix; ADR-0105).
   services.resolved.enable = true;
   # The hardened (non-root) agent can't program resolved — polkit denies the D-Bus call and
   # :53 needs CAP_NET_BIND_SERVICE (observed live: "failed to apply DNS host manager update …

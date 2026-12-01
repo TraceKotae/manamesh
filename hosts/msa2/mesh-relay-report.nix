@@ -1,7 +1,7 @@
 # hosts/msa2/mesh-relay-report.nix — the reporter's script as a snippet, so its one branch can
 # be fired at build (./mesh-relay-reporter-tests.nix; the container-fence-report.nix mold).
 #
-# The checker reads, decides and pushes by itself (../../modules/mesh-relay-check). What is left for the
+# The checker reads, decides and pushes by itself (estate-lib's mesh-relay-check/). What is left for the
 # shell is the case in which the checker is not there to push: it crashed. Then the row is told
 # so at once — `checker-crashed` — instead of being left to its heartbeat. The push is
 # best-effort and never fails the unit.

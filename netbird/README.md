@@ -262,7 +262,8 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
 - **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2, nas and
   kopia that is resolved, which asks the box's own unbound for every name but the mesh's, and for NetBird's own
   names Google or Quad9's 9.9.9.11 when unbound does not answer — both pass the house's /24 on
-  (ADR-0105, `modules/own-resolver.nix`). A pod on msa2 asks the same: Docker asks the servers in
+  (ADR-0105; estate-lib's `own-resolver.nix`, with this repo's addresses in `modules/own-resolver.nix`).
+  A pod on msa2 asks the same: Docker asks the servers in
   the host's own `resolv.conf` from the host's side (Docker 29.9.2; the canary's
   `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). A pod on forgebee, wallbee or
   nixci asks the pair its repo sets in Docker's settings, `1.1.1.1` and `9.9.9.9`, from inside the
@@ -294,8 +295,9 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   (`hosts/msa2/mesh-relay-reporter.nix`). It reads msa2's own agent, its pods' sidecars and each
   lane-1 container that runs a resolver of its own — that container's lookup too, asked from
   inside it — and nas and kopia, from what each asks of itself every five minutes and writes where
-  msa2 reads its facts (`modules/mesh-relay-facts.nix`); the boxes in repos of their own join as
-  each gets a resolver of its own ([[boxes-stay-on-mesh]]).
+  msa2 reads its facts (estate-lib's `mesh-relay-facts.nix`, which on a box that runs docker reads
+  its pods' sidecars too); the boxes in repos of their own join as each gets a resolver of its own
+  ([[boxes-stay-on-mesh]]).
 
 ## What answers on a client's port ([[container-p2p-same-box]])
 

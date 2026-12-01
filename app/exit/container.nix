@@ -81,7 +81,7 @@
     config = { config, lib, ... }: {
       # quiet-timers.nix: exit-tunnel-watch runs every minute, and systemd writes nothing about a run
       # of it that goes well — its own verdict line stays ([[reduce-log-noise]]).
-      imports = [ sops-nix.nixosModules.sops ./egress.nix "${estate-lib}/quiet-timers.nix" ../../modules/own-resolver.nix ];
+      imports = [ sops-nix.nixosModules.sops ./egress.nix "${estate-lib}/quiet-timers.nix" "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.
@@ -103,7 +103,7 @@
       networking.useHostResolvConf = lib.mkForce false;
       services.resolved.enable = true;
       # ...and resolved asks a resolver of the container's own, unbound on its loopback, with
-      # NetBird's names alone keeping a public fallback (modules/own-resolver.nix, ADR-0105):
+      # NetBird's names alone keeping a public fallback (estate-lib's own-resolver.nix, ADR-0105):
       # the relay its client draws — which the exit's users ride too — is drawn from the
       # house's address. Its lookups are the container's own traffic, which keeps the main
       # table and leaves by msa2's NAT: egress.nix steers into the tunnel only what arrives on
