@@ -392,7 +392,11 @@ enforces it — no program can tell a request to write from a mention of writing
 voice message — so a stray write shows in the room itself: each reply lists every file its run
 committed. Two things still land unasked: a file sent in the chat, moved to `attachments/` as it
 arrives ([[obsidianai-uploads-wait-in-room]] keeps it in the room instead), and the Research room's
-laws and court rulings, fetched as an answer needs them. Plan mode starts on `!plan` alone; the
+laws and court rulings, fetched as an answer needs them. Its first month, read back against Daniel's
+words ([[obsidianai-write-rule-week-readback]]): of the writes whose ask could still be read, one came
+without a word to write — a choice he stated, recorded as a decision note — and none he did not want
+(Daniel, 2026-12-01); and a file he had put at a vault's root himself and named in the room was moved
+into `attachments/` as an upload is, which no prompt asks for. Plan mode starts on `!plan` alone; the
 first turn's search-term call no longer starts it.
 
 **What holds the tree in place** (read 2026-10-06 for Daniel's question — *"Rotating it out

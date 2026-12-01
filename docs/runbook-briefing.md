@@ -53,10 +53,11 @@ Daniel to merge it: every vault repository's open `ai/conflict-*` branches — G
 its push failed — as `# Vault changes to merge`, stem `vaults`, after the sources
 (`_vaults_section` in `worker/handlers/briefing.py`). A repository it could not read is named in
 the section, never skipped; with every repository read and nothing open there is no section, and a
-branch leaves it once merged or deleted on GitLab. It is the worker's and not a Kestra flow, the
-rule below, because the worker already holds the token that reads every vault and a flow would
-need a new one (Daniel, 2026-10-29: *"morning briefing is a good place so a)"*;
-[[obsidianai-one-run-per-repo]]).
+branch leaves it once merged or deleted on GitLab — one a clone alone keeps, once deleted in that
+clone by hand (`app/obsidianai/runbook.md`, «A branch kept in a worker's clone alone»). It is the
+worker's and not a Kestra flow, the rule below, because the worker already holds the token that
+reads every vault and a flow would need a new one (Daniel, 2026-10-29: *"morning briefing is a good
+place so a)"*; [[obsidianai-one-run-per-repo]]).
 
 ### Adding a DETERMINISTIC source (weather, Todoist…)
 

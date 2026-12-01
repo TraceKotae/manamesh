@@ -249,6 +249,17 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   `ssh root@msa2 'TZ=UTC journalctl -M obsidianai -u obsidianai-worker --since <date> | grep -c "lost a race (attempt"'`.
   The branches left for a human are on the forge:
   `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/branches?search=ai/"`.
+- **A branch kept in a worker's clone alone** — the briefing's `… never reached GitLab; the
+  worker's clone keeps it, on ai/conflict-…`: its push failed, and no code pushes it again or drops
+  it, so it stays in the list until a hand deletes it. The clone is the profile's
+  `worker_vault_path` (`/data/vaults/<folder>/work`, `/var/lib/obsidianai/vaults/<folder>/work` on
+  the host — research_de's folder is `research-de`). Read what it holds from the host:
+  `ssh root@msa2 'git -c safe.directory="*" -C /var/lib/obsidianai/vaults/<folder>/work log -p main..<branch>'`.
+  Its work is kept by bringing it into a note by hand — the clone holds no credential to push it,
+  the worker hands its token in per call. Delete it as the worker's user, so no file in the
+  clone's `.git` turns root's:
+  `ssh root@msa2 'systemd-run -M obsidianai --uid=claude --collect --wait --quiet -P --setenv=PATH=/run/current-system/sw/bin --setenv=HOME=/tmp /run/current-system/sw/bin/git -C /data/vaults/<folder>/work branch -D <branch>'`
+  (run 2026-12-01 for research-de's test branch of 2026-10-03, [[obsidianai-merge-list-readback]]).
 - **Is a clone clean? Ask inside the container.** `git status` run on the host dies in a clone
   where git has to re-read an LFS file — msa2's root has no `git-lfs`, and the clone's filter is
   required — and a `| wc -l` behind it then says `0` (met 2026-10-03, right after a rebased
