@@ -171,13 +171,30 @@ on its defaults, and its only sign is a line in its own log.
 `acc_jellyfin → scar_jellyfin:443` (Daniel's devices and, since 2026-11-28, Robin's phone, iPad and
 PC; posture-gated), plus `srv_acc_monitor` (Gatus's `/health` probe) and `srv_acc_jellyfin` (msa2's
 ytqueue-prune poke + kestra's media-rescan flow — both authenticate above L4 with their own Jellyfin
-API keys, which are DB rows in the tree, not sops values here). A friend gets a reviewed peer-append
-**plus** a Jellyfin user account of their own, made in the app, which is where the libraries they
-see are chosen, with remote access allowed (a new account's default: every viewer is remote to
-Jellyfin, above) — save Robin, the first, who signs in as the existing `root` user and shares its
-watch history (Daniel, 2026-11-28; [[robin-media-exit-optin]]). The playback device must run
-NetBird, and a browser opens `https://jellyfin.manamesh.org`: `http://` hangs, since the mesh
-opens 443 alone (new-user-onboarding.md §3).
+API keys, which are DB rows in the tree, not sops values here, and belong to no account). The
+playback device must run NetBird, and a browser opens `https://jellyfin.manamesh.org`: `http://`
+hangs, since the mesh opens 443 alone (new-user-onboarding.md §3).
+
+**Each person signs in with an account of their own** — `daniel` and `roberta` since 2026-12-01
+([[jellyfin-own-accounts]]). **root is the administrator, and nobody else is** (Daniel). Nobody
+watches on it: it is signed in to administer and signed out after, so no device anyone watches on
+holds the server's controls — among them setting the plugin repositories and installing from them,
+code that runs in this pod.
+
+- **A new account** — a friend's, after their reviewed peer-append — is made by root: Dashboard →
+  Users → +, a name and a password, everything else as Jellyfin makes it: not administrator, every
+  library (there is one, `Youtube`, which everyone shares), remote access on (every viewer is
+  remote, above), no deletion. Accounts are made in the app, not declared: Jellyfin keeps no
+  address to invite a person by, and the tree's nightly backup holds them.
+- **Passwords.** A person changes their own in their profile. **Nobody can reset their own:**
+  Jellyfin's "Forgot password" hands its PIN only to a request from its local network, and every
+  viewer is remote. root sets a forgotten one in the dashboard, which asks no old password of
+  another account; root's own has no way back in the app. A changed password signs that account
+  out on every other device. No account locks out after wrong passwords: none has a limit set
+  (measured 2026-12-01).
+- **Ending a sign-in** — a lost phone, root left signed in somewhere: delete the device in
+  Dashboard → Devices, which signs it out there. A disabled account is refused on every request,
+  its existing sign-ins too, and keeps its history: that is how an account is revoked.
 
 ## Secrets
 

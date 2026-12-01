@@ -58,6 +58,17 @@
   beside the media: its NFO saver is off, set in the app and recorded in
   `app/ytqueue/README.md`, because on a read-only mount its every write failed. The `.nfo` beside
   each video is ytqueue's, which Jellyfin reads.
+- Amended: 2026-12-01 ([[jellyfin-own-accounts]]) — **an account for each person, and root
+  administers alone**. Daniel and Robin sign in as `daniel` and `roberta`, made in the dashboard with
+  the defaults Jellyfin gives a new account — not administrator, every library (the one, `Youtube`,
+  stays shared), remote access, no deletion — and root is the only administrator (Daniel: *"root is
+  admin, noone else."*), signed in to administer and to nothing else, so no device either of them
+  watches on holds the server's controls, which include installing plugins: code in this pod. This
+  replaces the 2026-11-28 amendment's shared root account, which Robin never used — she had never
+  signed in — and root's watch history stays with root. The accounts are made in the app and not
+  declared: Jellyfin keeps no address to invite a person by. Nobody can reset their own password,
+  since Jellyfin hands its reset PIN only to a request from its local network and every viewer is
+  remote (the 2026-11-30 amendment): root sets a forgotten one in the dashboard.
 
 ## Context
 

@@ -474,9 +474,9 @@ resource "netbird_group" "acc_vaultwarden" {
 # streaming/API, for Daniel's devices (nixmain + daniel-pixel6 + winmain + nixsurfer, all in from birth:
 # a media server is watched per-person from any device) and, since 2026-11-28, Robin's three — Daniel:
 # "Robins phone and pc gets access to jellyfin and ytqueue", "Robins ipad joins ytqueue and jellyfin"
-# ([[robin-media-exit-optin]]). A friend is a reviewed peers-append here PLUS a Jellyfin account of
-# their own, made in the app — save Robin, who signs in as root, Daniel's call (ADR-0040's amendment of
-# 2026-11-28; app/jellyfin/README.md «Access») — and their playback device must run NetBird. Declarative membership (all peers enrolled long ago; auto_groups can't retag them)
+# ([[robin-media-exit-optin]]). A person is a reviewed peers-append here PLUS a Jellyfin account of
+# their own, made in the app by root, its only administrator (ADR-0040's amendment of 2026-12-01;
+# app/jellyfin/README.md «Access») — and their playback device must run NetBird. Declarative membership (all peers enrolled long ago; auto_groups can't retag them)
 # via the data sources declared above for acc_nextcloud.
 resource "netbird_group" "acc_jellyfin" {
   name = "acc_jellyfin"
