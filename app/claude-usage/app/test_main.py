@@ -4,10 +4,18 @@
 monkeypatched, and ``subprocess.run`` where ``cli_refresh`` itself is tested. SAMPLE is the real ``/api/oauth/usage`` shape captured live
 2026-07-21 (post-Fable): the flat per-model keys are null and Fable reports only
 as the ``weekly_scoped`` entry in ``limits`` (ADR-0050).
+
+Where a read that cannot reach Anthropic is tested, the read is real: its host is
+``UNRESOLVABLE``, a name no resolver answers, and the endpoint that answers once
+it can is ``sample_server`` on the loopback — no network either way.
 """
+import http.server
 import json
 import logging
 import subprocess
+import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +44,39 @@ SAMPLE = {
     ],
     "spend": {"percent": 10},
 }
+
+# The 2026-11-30 start's own failure, a name lookup that finds nothing, with no network: the
+# `.invalid` top-level name is reserved never to resolve (RFC 6761), and the gate's sandbox has no
+# resolver to ask anyway.
+UNRESOLVABLE = "https://api.anthropic.invalid/api/oauth/usage"
+PRESENT = {"refresh_token": "present", "written_at": None}
+
+
+@pytest.fixture
+def sample_server():
+    """Anthropic's usage endpoint as it answers once it can be reached: SAMPLE, on the loopback."""
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            body = json.dumps(SAMPLE).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield SimpleNamespace(url=f"http://127.0.0.1:{srv.server_port}/api/oauth/usage", hits=hits)
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
 class TestNormalize:
@@ -227,6 +268,89 @@ class TestHealthVerdict:
         assert "claude-api" in h["detail"] and "not an outage" in h["detail"]
 
 
+class TestUnreachable:
+    """A read that gets no answer from Anthropic is `unreachable`, never a verdict on the login.
+
+    2026-11-30: a start whose name lookup failed held /healthz at `reauth_required` and paged that
+    the login had expired, with nothing wrong with it ([[claude-usage-startup-misread]]).
+    """
+
+    @pytest.fixture(autouse=True)
+    def _a_real_read_that_finds_no_host(self, monkeypatch):
+        monkeypatch.setattr(U, "USAGE_API_URL", UNRESOLVABLE)
+        monkeypatch.setattr(U, "read_access_token", lambda: "tok")
+        monkeypatch.setattr(U, "credential_state", lambda: PRESENT)
+
+    def test_no_answer_is_unreachable_and_says_nothing_to_reseed(self, caplog):
+        caplog.set_level(logging.WARNING, logger="app.usage")
+        c = U.UsageCache()
+        b = c.refresh()
+        assert b["ok"] is False and b["error"] == "unreachable"
+        h = c.health()
+        assert h["status"] == "unreachable"
+        assert "not known to be bad" in h["detail"] and "nothing to re-seed" in h["detail"]
+        assert "Re-seed:" not in h["detail"]                  # the dead login's instruction
+        assert "claude-api" in h["detail"] and "not an outage" in h["detail"]
+        # The journal says which failure it was, in one line.
+        assert len(caplog.messages) == 1
+        assert caplog.messages[0].startswith("usage read could not reach Anthropic: ConnectionError")
+
+    def test_since_is_the_first_failure_and_holds(self, monkeypatch):
+        c = U.UsageCache()
+        monkeypatch.setattr(U.time, "time", lambda: 1000.0)
+        c.refresh()
+        monkeypatch.setattr(U.time, "time", lambda: 1600.0)
+        c.refresh()
+        h = c.health()
+        assert h["status"] == "unreachable"
+        assert h["since"] == "1970-01-01T00:16:40Z" and h["for_s"] == 600
+
+    def test_a_reading_in_hand_is_served_stale(self, monkeypatch):
+        """The README's promise for a transient error, kept for this one too: no 500."""
+        real = U.fetch_raw
+        c = U.UsageCache()
+        monkeypatch.setattr(U, "fetch_raw", lambda: (200, SAMPLE))
+        c.refresh()
+        c._fetched_at = 0                                   # lapse the cache so the next read fetches
+        monkeypatch.setattr(U, "fetch_raw", real)
+        b = c.refresh()
+        assert b["ok"] is True and b["stale"] is True and b["error"] == "unreachable"
+        assert b["five_hour"]["utilization"] == 2.0
+        assert c.health()["status"] == "ok"                 # a reading in hand: a blip, not blind
+
+    @pytest.mark.parametrize("later", ["no answer", "http 500"])
+    def test_a_dead_login_stays_dead_whatever_a_later_read_meets(self, monkeypatch, later):
+        """Only a reading clears a login verdict: a read that met no answer, or an error, says
+        nothing new about the login, so /healthz keeps sending Daniel to re-seed it."""
+        real = U.fetch_raw
+        c = U.UsageCache()
+        monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
+        c.refresh()
+        monkeypatch.setattr(U, "fetch_raw", real if later == "no answer" else (lambda: (500, None)))
+        assert c.refresh()["error"] == "reauth_required"
+        h = c.health()
+        assert h["status"] == "reauth_required" and "Re-seed:" in h["detail"]
+
+    def test_an_http_error_before_any_reading_says_nothing_to_reseed(self, monkeypatch):
+        monkeypatch.setattr(U, "fetch_raw", lambda: (500, None))
+        c = U.UsageCache()
+        c.refresh()
+        h = c.health()
+        assert h["status"] == "http_500"
+        assert "nothing to re-seed" in h["detail"] and "Re-seed:" not in h["detail"]
+
+    def test_a_read_that_fails_unnamed_claims_no_login_verdict(self, monkeypatch):
+        def unreadable():
+            raise PermissionError("the credential file cannot be read")
+
+        monkeypatch.setattr(U, "read_access_token", unreadable)
+        c = U.UsageCache()
+        with pytest.raises(PermissionError):
+            c.refresh()
+        h = c.health()
+        assert h["status"] == "unread" and "Re-seed:" not in h["detail"]
+
+
 class TestFetchRawRefresh:
     def test_refresh_retry_on_401(self, monkeypatch):
         monkeypatch.setattr(U, "read_access_token", lambda: "tok")
@@ -350,3 +474,51 @@ class TestEndpoints:
             assert b["status"] == "reauth_required"
             assert b["since"] is not None and b["for_s"] is not None
             assert b["credential"]["refresh_token"] == "blank"
+
+
+class TestStartWithoutAnthropic:
+    """The start of 2026-11-30, run whole: the app's own start, its own background loop, real reads."""
+
+    @pytest.fixture(autouse=True)
+    def _start_without_a_name(self, monkeypatch):
+        monkeypatch.setattr(U, "USAGE_API_URL", UNRESOLVABLE)
+        monkeypatch.setattr(U, "read_access_token", lambda: "tok")
+        monkeypatch.setattr(U, "credential_state", lambda: PRESENT)
+        M.cache = U.UsageCache()
+
+    def test_a_start_that_cannot_reach_anthropic_says_so(self):
+        with TestClient(M.app) as c:
+            r = c.get("/healthz")
+            assert r.status_code == 503 and r.json()["status"] == "unreachable"
+            u = c.get("/usage")
+            assert u.status_code == 200
+            assert u.json()["ok"] is False and u.json()["error"] == "unreachable"
+
+    def test_it_reads_usage_by_itself_once_anthropic_answers(self, monkeypatch, sample_server):
+        monkeypatch.setattr(M, "REFRESH_RETRY", 0.05)
+        with TestClient(M.app) as c:
+            assert c.get("/healthz").json()["status"] == "unreachable"
+            monkeypatch.setattr(U, "USAGE_API_URL", sample_server.url)   # the name answers again
+            deadline = time.monotonic() + 10
+            while c.get("/healthz").json()["status"] != "ok":
+                assert time.monotonic() < deadline, "the meter did not read usage by itself"
+                time.sleep(0.05)
+        # Read by the meter's own loop: this test asks for no /usage at all.
+        assert sample_server.hits and set(sample_server.hits) == {"/api/oauth/usage"}
+
+    @pytest.mark.parametrize("answer, asks", [
+        ((503, None), "again and again"),    # an answer with no reading: no verdict yet
+        ((401, None), "once"),               # a login verdict: the CLI is not run every minute
+        ((200, SAMPLE), "once"),             # a reading
+    ])
+    def test_only_a_meter_without_a_verdict_asks_every_retry(self, monkeypatch, answer, asks):
+        monkeypatch.setattr(M, "REFRESH_RETRY", 0.02)
+        monkeypatch.setattr(U, "CACHE_TTL", 0)              # a fresh reading must not hide a re-ask
+        calls = []
+        monkeypatch.setattr(U, "fetch_raw", lambda: calls.append(1) or answer)
+        with TestClient(M.app):
+            time.sleep(0.3)
+        if asks == "again and again":
+            assert len(calls) >= 3
+        else:
+            assert len(calls) == 1

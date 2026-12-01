@@ -2,10 +2,13 @@
 
 GET /usage   -> the account-wide 5h/7d usage % (cached, raw); consumers apply
                 their own thresholds.
-GET /healthz -> 200 when the OAuth credential is valid, 503 when it has expired
-                and needs re-seeding (the Gatus alert signal). The JSON body
-                names the failure and WHEN it started, so the alert is not the
-                opaque `[STATUS] (503) == 200` that read as "Claude is down".
+GET /healthz -> 200 when the meter holds a reading and its login is not known dead,
+                503 otherwise (the Gatus alert signal). The JSON body names the
+                failure and WHEN it started: a dead login, which needs re-seeding,
+                or no reading yet with nothing known of the login (`unreachable`,
+                `http_<code>`, `unread`), which clears by itself — so the alert is
+                not the opaque `[STATUS] (503) == 200` that read as "Claude is
+                down", nor an expiry for a read that never reached Anthropic.
 GET /livez   -> 200 while the process is up (Docker healthcheck / liveness).
 
 Single uvicorn worker is load-bearing: the usage cache + the refresh lock live
@@ -18,7 +21,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse
 
-from .usage import REFRESH_FLOOR, UsageCache
+from .usage import REFRESH_FLOOR, REFRESH_RETRY, UsageCache
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,8 +34,10 @@ cache = UsageCache()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Block startup on one fetch so the service only serves once it has a verdict
-    # (no cold-start /healthz flap), then refresh on the slow baseline floor.
+    # Block startup on one fetch so the service only serves once it has tried
+    # (no cold-start /healthz flap), then keep asking: every REFRESH_RETRY s while the
+    # meter has no verdict — a start before the network gets no answer, and must clear by
+    # itself once there is one (2026-11-30) — else on the slow baseline floor.
     try:
         await asyncio.to_thread(cache.refresh)
     except Exception:
@@ -40,7 +45,7 @@ async def lifespan(app: FastAPI):
 
     async def _floor():
         while True:
-            await asyncio.sleep(REFRESH_FLOOR)
+            await asyncio.sleep(REFRESH_RETRY if cache.awaiting_verdict() else REFRESH_FLOOR)
             try:
                 await asyncio.to_thread(cache.refresh)
             except Exception:

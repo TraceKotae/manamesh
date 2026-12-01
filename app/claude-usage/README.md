@@ -82,19 +82,39 @@ one `members` entry (`172.31.253.0/24`).
 ## How you'll know (the alert)
 
 - **Gatus** probes `/healthz` every 2 min (`control/watchpi/gatus/config.yaml`).
-  Healthy = `200`; a dead credential = **`503`** → the standard **email
+  Healthy = `200`; anything else = **`503`** → the standard **email
   (`alerts@`) + ntfy (`manamesh-alerts`)** alert for endpoint
   **`claude-usage-credential`** (renamed from `claude-usage` 2026-07-19 — the
   bare name read as "the Claude pod died", which it never means; the alert now
-  also carries a `description` saying so).
+  also carries a `description` saying so). The description is fixed text, so it
+  names every cause, and the alert's failed line quotes which — the body's
+  `status`, e.g. `[BODY].status (unreachable) == ok`:
+
+  | `status` | What it means | What to do |
+  |---|---|---|
+  | `ok` | A reading in hand and the login not known dead; while a later read fails, `/usage` serves that reading `stale: true`. | Nothing. |
+  | `reauth_required` | Anthropic refused the access token and the CLI could not refresh it: the login is dead. | Re-seed (below). |
+  | `no_credential` | No login on disk, or the CLI blanked it. | Re-seed (below). |
+  | `unreachable` | No reading yet, and Anthropic gave no answer: a name lookup, a connection or a timeout failed — the journal's `usage read could not reach Anthropic: …` line says which. Nothing is known of the login. | Nothing: the meter asks again every 60 s and clears by itself. If it lasts, look at msa2's internet and the container's resolver. |
+  | `http_<code>` | No reading yet, and Anthropic answered an error instead of usage. | Nothing: asked again every 60 s, as above. |
+  | `unread` | No reading yet, and the read failed in a way the meter does not name; the journal has the traceback. | Read the journal. |
+
+  A dead login stays `reauth_required` or `no_credential` until a reading clears
+  it: a later read that meets no answer or an error says nothing new about it.
+  `[STATUS] (0)` with `[BODY].status (INVALID)` is no status at all: the meter
+  did not answer — msa2 or the container is down or restarting, as during the
+  reboot round's stop of msa2's services on 2026-12-01, which paged that way.
+  Before [[claude-usage-startup-misread]], a start that could not reach
+  Anthropic answered `reauth_required` and paged an expired login for three
+  hours or until a consumer asked.
 - `!usage` in a channel replies *"Usage unavailable — the claude-usage
   credential needs re-auth …"*.
 - **This is not an outage.** obsidianai's gate **fails open** (jobs keep
   running, just ungated) when the meter is unavailable. So re-seed at your
   convenience — there's no fire.
 - **Confirm it is the credential, not the service.** `/livez` stays `200`
-  while `/healthz` returns `503` — that split IS the diagnosis: the process is
-  fine, the login is dead.
+  while `/healthz` returns `503` — that split says the process is fine, and the
+  body's `status` says whether the login is why (the table above).
   ```bash
   ssh root@msa2 'curl -sS -w " %{http_code}\n" http://172.31.253.2:8080/livez; curl -sS -w " %{http_code}\n" http://172.31.253.2:8080/healthz'
   ```
@@ -201,15 +221,20 @@ when the next re-seed is due.
   s, d = fetch_raw(); print(s); print(json.dumps(d, indent=2))'
   ```
 - `/usage` is cached ~5 min and force-refreshed at most every ~3 h; on a
-  transient (non-auth) error it serves the last-good value with `stale:true`.
+  transient (non-auth) error — no answer from Anthropic among them — it serves
+  the last-good value with `stale:true`. From its start until it holds a reading
+  or a verdict on the login, the meter asks every 60 s instead
+  (`USAGE_REFRESH_RETRY`), so a start before the network clears within a minute
+  of the network coming back; with a verdict it goes back to the 3 h floor
+  (`USAGE_REFRESH_FLOOR`), so a dead login is not put to the CLI every minute.
 - `/livez` (always 200 while the process is up) is the liveness signal;
   `/healthz` (credential-aware) is the Gatus signal — a dead credential must not
   mark the service failed, only the meter.
 - **`/healthz` returns JSON** (status codes unchanged — 200 healthy, 503 dead):
 
   ```json
-  {"status": "reauth_required",
-   "since": "2026-07-18T16:00:02Z",          // first observed dead BY THIS PROCESS (resets on restart)
+  {"status": "reauth_required",              // the «How you'll know» table's statuses
+   "since": "2026-07-18T16:00:02Z",          // first observed so BY THIS PROCESS (resets on restart)
    "for_s": 66322,
    "credential": {"refresh_token": "blank",  // present | blank | unreadable
                   "written_at": "2026-07-18T15:59:58Z"},   // file mtime — SURVIVES a restart

@@ -481,18 +481,25 @@ endpoints:
 
   # claude-usage: the Claude subscription-usage meter (ADR-0030 follow-up). S2S, mesh-only — no DNS,
   # so it is probed by the sidecar's mesh IP on :8080 (the first non-:443 PULL probe), via the
-  # srv_acc_monitor -> scar_claude_usage:8080 grant. /healthz returns 200 when the user:profile
-  # OAuth credential is valid, 503 once it has expired and needs a re-`claude auth login` on the pod
-  # — THIS is the proactive credential-expiry alert. Re-resolve the IP on a claude-usage
-  # re-enrollment (stable via its nb-state). Not in the Kopia rotation, so it never blips the window.
+  # srv_acc_monitor -> scar_claude_usage:8080 grant. /healthz returns 200 while the meter holds a
+  # usage reading and its user:profile OAuth login is not known dead, 503 otherwise, its body's
+  # `status` saying which: a dead login (`reauth_required`, `no_credential`) — THIS is the proactive
+  # credential-expiry alert, mended by a re-`claude auth login` in the container — or no reading yet
+  # with nothing known of the login (`unreachable`, `http_<code>`, `unread`), which the meter asks
+  # again every minute and clears by itself ([[claude-usage-startup-misread]]). Re-resolve the IP on
+  # a claude-usage re-enrollment (stable via its nb-state). Not in the Kopia rotation, so it never
+  # blips the window.
   #
   # NAMED `-credential`, not `claude-usage` (2026-07-19): a bare "claude-usage" alert reads as
-  # "the Claude pod died" — it is not. This probe watches ONE thing: the meter's OAuth login.
-  # The estate's actual LLM door is the SEPARATE claude-api pod, which this says nothing about.
-  # The `description` carries that blast-radius statement into the notification itself, because
-  # the alert body otherwise shows only the opaque `[STATUS] (503) == 200`. First use of
-  # per-alert `description` in this file; the pattern belongs on any alert whose name alone
-  # under-describes the failure.
+  # "the Claude pod died" — it is not. This probe watches ONE thing: whether the meter can read
+  # usage, and when it cannot, the body says whether its OAuth login is why. The estate's actual
+  # LLM door is the SEPARATE claude-api pod, which this says nothing about. The `description`
+  # carries that blast-radius statement into the notification itself, because the alert body
+  # otherwise shows only the failed conditions. First use of per-alert `description` in this
+  # file; the pattern belongs on any alert whose name alone under-describes the failure. A
+  # description is fixed text, the same whatever made the row red, so it names each cause and the
+  # failed lines say which: the old words, "credential expired", paged a start that could not reach
+  # Anthropic (2026-11-30) and a meter stopped for the reboot round (2026-12-01, `[STATUS] (0)`).
   - name: claude-usage-credential
     group: services
     url: "http://100.94.234.125:8080/healthz"
@@ -506,14 +513,22 @@ endpoints:
     alerts:
       - type: email
         description: >-
-          The Claude usage METER's OAuth login has expired — re-auth needed
-          (app/claude-usage/README.md). Claude itself (the claude-api pod) is UNAFFECTED and
-          still serving; obsidianai's usage gate fails open, so background jobs keep running.
-          This is a credential chore, NOT an outage.
+          The Claude usage METER holds no usage reading; the failed conditions below say why.
+          [BODY].status reauth_required or no_credential: its OAuth login has expired — re-seed it
+          at your convenience (app/claude-usage/README.md). unreachable, http_<code> or unread: it
+          could not read Anthropic — the login is not known to be bad, there is nothing to re-seed,
+          and the meter asks again every minute and clears by itself; if it lasts, look at msa2's
+          internet and the container's resolver (the meter's journal names the failure).
+          [STATUS] (0) with [BODY].status (INVALID): the meter did not answer at all — msa2 or its
+          claudeusage container is down or restarting, which msa2's own rows show. Either way
+          Claude itself (the claude-api pod) is UNAFFECTED and obsidianai's usage gate fails open,
+          so background jobs keep running. NOT an outage.
       - type: ntfy
         description: >-
-          Usage METER credential expired — re-auth (app/claude-usage/README.md).
-          Claude itself is FINE. Not an outage.
+          Usage METER blind; the 🔴 lines below say why. reauth_required / no_credential = login
+          expired, re-seed (app/claude-usage/README.md). unreachable / http_* / unread = Anthropic
+          not read, login not known bad, it retries every minute by itself. [STATUS] (0) = the
+          meter did not answer: msa2 or its container is down. Claude itself is FINE. Not an outage.
 
   # claude-api — the estate's ACTUAL LLM door (app/claude/), and until 2026-07-19 the single
   # biggest hole in this file: 24 endpoints and NONE watched it, so it could have died silently

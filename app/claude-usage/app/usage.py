@@ -7,7 +7,10 @@ rejected (401/403) a throwaway ``claude -p`` makes the official CLI refresh +
 rotate + write the credential back (verified Phase 0); we then re-read and retry
 once. An in-memory TTL cache collapses bursts; ``main.py`` drives a slow baseline
 refresh so the value never goes stale when idle and a dead credential is detected
-proactively (surfaced via ``/healthz`` for the Gatus probe).
+proactively (surfaced via ``/healthz`` for the Gatus probe). A read that gets no
+answer at all is ``unreachable``, which says nothing of the login: until the meter
+holds a reading or a verdict on the login, ``main.py`` asks again every minute, so a
+start before the network (2026-11-30) clears by itself once it is there.
 
 Why CLI-owned refresh: the estate setup-token is inference-only (no ``user:profile``
 scope ``/api/oauth/usage`` requires), so this service holds a real interactive login.
@@ -38,10 +41,13 @@ CLAUDE_BIN = os.environ.get("CLAUDE_CODE_PATH", "claude")
 USER_AGENT = os.environ.get("CLAUDE_USAGE_USER_AGENT", "claude-code/2.1.232")
 CACHE_TTL = int(os.environ.get("USAGE_CACHE_TTL", "300"))            # 5 min on-demand cache
 REFRESH_FLOOR = int(os.environ.get("USAGE_REFRESH_FLOOR", "10800"))  # 3 h baseline floor
+REFRESH_RETRY = int(os.environ.get("USAGE_REFRESH_RETRY", "60"))     # 1 min while no verdict
 HTTP_TIMEOUT = int(os.environ.get("USAGE_HTTP_TIMEOUT", "20"))
 REFRESH_CMD_TIMEOUT = int(os.environ.get("USAGE_REFRESH_TIMEOUT", "90"))
 
 NO_CREDENTIAL = "no_credential"
+UNREACHABLE = "unreachable"
+UNREAD = "unread"
 
 
 def read_access_token():
@@ -144,8 +150,10 @@ def cli_refresh():
 def fetch_raw():
     """GET /api/oauth/usage, refreshing + retrying once on 401/403.
 
-    Returns ``(status, data)`` where ``status`` is the HTTP code (int) or the
-    sentinel ``NO_CREDENTIAL``, and ``data`` is the parsed JSON on 200 else None.
+    Returns ``(status, data)`` where ``status`` is the HTTP code (int) or a sentinel —
+    ``NO_CREDENTIAL``, or ``UNREACHABLE`` when Anthropic gave no answer at all (a name
+    lookup, a connection or a timeout failed; the journal gets which, in one line) —
+    and ``data`` is the parsed JSON on 200 else None.
     """
     try:
         token = read_access_token()
@@ -166,16 +174,22 @@ def fetch_raw():
             timeout=HTTP_TIMEOUT,
         )
 
-    resp = _get(token)
-    if resp.status_code in (401, 403):
-        # Access token expired -> CLI-owned refresh -> re-read -> retry once.
-        if cli_refresh():
-            try:
-                token = read_access_token()
-            except (FileNotFoundError, json.JSONDecodeError):
-                token = None
-            if token:
-                resp = _get(token)
+    try:
+        resp = _get(token)
+        if resp.status_code in (401, 403):
+            # Access token expired -> CLI-owned refresh -> re-read -> retry once.
+            if cli_refresh():
+                try:
+                    token = read_access_token()
+                except (FileNotFoundError, json.JSONDecodeError):
+                    token = None
+                if token:
+                    resp = _get(token)
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        # No answer, so nothing said about the login: on 2026-11-30 a start before its
+        # resolver answered raised this out of refresh(), and /healthz read it as a dead login.
+        logger.warning("usage read could not reach Anthropic: %s: %s", type(exc).__name__, exc)
+        return (UNREACHABLE, None)
     if resp.status_code == 200:
         return (200, resp.json())
     return (resp.status_code, None)
@@ -265,6 +279,7 @@ class UsageCache:
         self._fetched_at = 0.0
         self._auth_dead = False
         self._auth_dead_since = None
+        self._failing_since = None
         self._last_error = None
 
     def _fresh(self, now):
@@ -290,6 +305,7 @@ class UsageCache:
                 self._fetched_at = time.time()
                 self._auth_dead = False
                 self._auth_dead_since = None
+                self._failing_since = None
                 self._last_error = None
                 return self._payload(stale=False)
             if status in (401, 403, NO_CREDENTIAL):
@@ -303,8 +319,22 @@ class UsageCache:
                     NO_CREDENTIAL if status == NO_CREDENTIAL else "reauth_required"
                 )
             else:
-                self._last_error = f"http_{status}"  # transient; keep last-good
+                # No answer (UNREACHABLE), or an answer that is no reading (http_<status>):
+                # transient, and silent about the login — the last good reading is kept and
+                # served stale, and a login verdict stands until a reading clears it. `since`
+                # is the first such failure in a row, the same never-re-stamp rule as above.
+                if self._failing_since is None:
+                    self._failing_since = time.time()
+                if not self._auth_dead:
+                    self._last_error = UNREACHABLE if status == UNREACHABLE else f"http_{status}"
             return self._payload(stale=True)
+
+    def awaiting_verdict(self):
+        """True while the meter holds no reading and no verdict on its login — from its start
+        until Anthropic first answers with one or the other. ``main.py`` asks every
+        REFRESH_RETRY s meanwhile, and on the REFRESH_FLOOR once there is a verdict: a dead
+        login is not put to the CLI every minute."""
+        return self._snapshot is None and not self._auth_dead
 
     def _payload(self, stale):
         ok = self._snapshot is not None and not self._auth_dead
@@ -320,22 +350,32 @@ class UsageCache:
         return body
 
     def healthy(self):
-        """True (200) when the credential can produce usage; False (503) when it
-        is dead/absent (reauth required) — the Gatus credential-expiry signal."""
+        """True (200) when the meter holds a reading and its login is not known dead;
+        False (503) otherwise — ``health`` says which, and only a dead login asks for a
+        re-seed."""
         return self._snapshot is not None and not self._auth_dead
 
     def health(self):
-        """Structured credential verdict — the /healthz body (the Gatus signal).
+        """Structured verdict — the /healthz body (the Gatus signal).
 
         A bare ``503 reauth_required`` said only "broken", which read to an
         operator as "the Claude pod died" (2026-07-18). Every field here answers
         a question that cost real diagnosis time that day:
 
-        ``status``      ok | reauth_required | no_credential — what Gatus asserts.
-        ``since``       when THIS process first saw the credential dead. Resets on
-                        a pod restart; ``credential.written_at`` is the durable
-                        anchor, which is why both are reported.
-        ``for_s``       how long it has been dead, so the alert can state duration.
+        ``status``      what Gatus asserts. ``ok``: a reading in hand, the login not
+                        known dead. A dead login, which only a re-seed mends:
+                        ``reauth_required`` | ``no_credential``. No reading yet and
+                        nothing known of the login, which the meter retries every
+                        REFRESH_RETRY s by itself: ``unreachable`` (no answer — a name
+                        lookup, a connection or a timeout failed), ``http_<code>`` (an
+                        answer that is no reading), ``unread`` (a failure it does not
+                        name; the journal has its traceback). Never a login verdict for
+                        a read that did not reach Anthropic (2026-11-30).
+        ``since``       when THIS process first saw it so — the login dead, or the
+                        reads failing (null for ``unread``). Resets on a pod restart;
+                        ``credential.written_at`` is the durable anchor, which is why
+                        both are reported.
+        ``for_s``       how long since then, so the alert can state duration.
         ``credential``  on-disk facts — see ``credential_state``.
         ``detail``      one operator-facing sentence: what broke, what it costs,
                         what to do.
@@ -349,22 +389,41 @@ class UsageCache:
                 "credential": cred,
                 "detail": "OAuth login valid; usage readable.",
             }
-        status = self._last_error or "reauth_required"
-        since = self._auth_dead_since
-        if status == NO_CREDENTIAL:
-            what = "No credential on disk"
-        elif cred["refresh_token"] == "blank":
-            what = "Refresh token is BLANK — it cannot self-heal, only a re-seed fixes it"
+        status = self._last_error or UNREAD
+        if self._auth_dead:
+            since = self._auth_dead_since
+            if status == NO_CREDENTIAL:
+                what = "No credential on disk"
+            elif cred["refresh_token"] == "blank":
+                what = "Refresh token is BLANK — it cannot self-heal, only a re-seed fixes it"
+            else:
+                what = "Refresh token rejected"
+            detail = (
+                f"{what}. The usage METER is blind — Claude itself (the claude-api "
+                f"pod) is unaffected and obsidianai's gate fails open, so this is a "
+                f"credential chore, not an outage. Re-seed: app/claude-usage/README.md"
+            )
         else:
-            what = "Refresh token rejected"
+            since = self._failing_since
+            if status == UNREACHABLE:
+                what = ("Anthropic could not be reached — no answer: a name lookup, a "
+                        "connection or a timeout failed, and the journal says which")
+            elif status.startswith("http_"):
+                what = f"Anthropic answered HTTP {status[len('http_'):]}, not usage"
+            else:
+                what = ("The usage read failed in a way the meter does not name — its "
+                        "traceback is in the journal")
+            detail = (
+                f"{what}; the meter holds no reading yet. The login is not known to be "
+                f"bad, so there is nothing to re-seed — the meter asks again every "
+                f"{REFRESH_RETRY} s and clears by itself. Claude itself (the claude-api "
+                f"pod) is unaffected and obsidianai's gate fails open, so this is not an "
+                f"outage."
+            )
         return {
             "status": status,
             "since": _iso(since),
             "for_s": int(time.time() - since) if since else None,
             "credential": cred,
-            "detail": (
-                f"{what}. The usage METER is blind — Claude itself (the claude-api "
-                f"pod) is unaffected and obsidianai's gate fails open, so this is a "
-                f"credential chore, not an outage. Re-seed: app/claude-usage/README.md"
-            ),
+            "detail": detail,
         }
