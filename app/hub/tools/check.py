@@ -578,6 +578,9 @@ function nodes() {
       indet: cells.map((c) => c.querySelector(".node").hasAttribute("data-indet")),
       arcs: cells.map((c) => Math.round(
         parseFloat(getComputedStyle(c.querySelector(".n-arc")).strokeDashoffset))),
+      // Each tick's hue, as drawn: the disc's resting fill — green, or the warn register's for
+      // a stage done not as it should ([[hub-oai-listening-stage]]).
+      disc: cells.map((c) => getComputedStyle(c.querySelector(".n-disc")).fill),
       d: cells.length ? Math.round(cells[0].querySelector(".node").getBoundingClientRect().width) : null,
       namesShown: cells.length
         ? cells.every((c) => getComputedStyle(c.querySelector(".ciname")).display !== "none")
@@ -594,8 +597,18 @@ function nodes() {
   });
   const band = document.getElementById("pressband");
   const lad = document.getElementById("p-ladder");
+  // The two tick hues as the stylesheet declares them, resolved the way a fill is: a check
+  // holds a disc to the variable, never to a colour copied here.
+  const hue = (v) => {
+    const probe = document.createElement("i");
+    probe.style.color = `var(${v})`;
+    document.body.appendChild(probe);
+    const got = getComputedStyle(probe).color;
+    probe.remove();
+    return got;
+  };
   return {
-    lanes, rows,
+    lanes, rows, hues: { warn: hue("--warn"), ok: hue("--ok-rest") },
     // The zone header, read as text: "N running · M done" keeps a lap out of the count
     // of running work ([[hub-finished-lap]]).
     count: document.getElementById("zone-count")?.textContent ?? "",
@@ -2434,7 +2447,8 @@ def assert_ends(m, r):
     # -- obsidianai: the message's own walk, completed where it stood
     spoken = rows["oai · Guitar practice plan"]
     r.check("ends: a message read aloud ticks every station of its walk and says it is done",
-            spoken["names"] == ["transcribe", "reply", "speak"] and spoken["st"] == ["ok"] * 3
+            spoken["names"] == ["transcribe", "reply", "rewrite", "speak"]
+            and spoken["st"] == ["ok"] * 4
             and spoken["note"].startswith("✓ done · "),
             f"{spoken['names']} {spoken['st']} {spoken['note']!r}")
     failed = rows["oai · Weekend trip"]
@@ -2442,12 +2456,12 @@ def assert_ends(m, r):
             failed["st"] == ["bad"] and failed["note"].startswith("reply failed · "),
             f"{failed['st']} {failed['note']!r}")
     # ⭐ Daniel, 2026-10-01: a message that ends without an answer is red. The worker could
-    # not make the voice note out, so nothing ran at `reply` or `speak` — they stay unlit
-    # rather than ticked, and the lane keeps the three stations its room engraved.
+    # not make the voice note out, so nothing ran at `reply`, `rewrite` or `speak` — they stay
+    # unlit rather than ticked, and the lane keeps the stations its room engraved.
     rejected = rows["oai · Tax return"]
     r.check("ends: a voice note that got no answer is red where it stopped, the rest unlit",
-            rejected["names"] == ["transcribe", "reply", "speak"]
-            and rejected["st"] == ["bad", "wait", "wait"]
+            rejected["names"] == ["transcribe", "reply", "rewrite", "speak"]
+            and rejected["st"] == ["bad", "wait", "wait", "wait"]
             and rejected["note"].startswith("transcribe failed · "),
             f"{rejected['names']} {rejected['st']} {rejected['note']!r}")
     briefing = rows["oai · briefing"]
@@ -2594,7 +2608,7 @@ def assert_speak(m, r):
         return
     speaking, card, queued, posting, lane = (rows[j] for j in want)
     r.check("speak: the station fills to its render's pieces (3 of 22)",
-            speaking["arcs"] == [0, 0, 86], str(speaking["arcs"]))
+            speaking["arcs"] == [0, 0, 0, 86], str(speaking["arcs"]))
     r.check("speak: the note counts pieces, never seconds",
             speaking["note"].startswith("voice · speak ") and speaking["note"].endswith(" · 3/22"),
             repr(speaking["note"]))
@@ -2615,6 +2629,51 @@ def assert_speak(m, r):
             briefing is not None and briefing["note"].startswith("briefing · queued")
             and "usage-gated" not in briefing["note"],
             repr(briefing and briefing["note"]))
+
+
+def assert_rewrite(m, r):
+    """The rewrite for listening as a station of its own ([[hub-oai-listening-stage]]), each moment
+    drawn from what hoststats' producers make of obsidianai's queue and the worker's own record:
+    queued, under way, done with the card rendering, done but read as written — a yellow tick,
+    the lane never red — and the two laps."""
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["oai · Packing list", "oai · Garden plan", "oai · Tax return", "oai · Weekend trip",
+            "oai · Avernus recap", "oai · Wi-Fi notes"]
+    missing = [j for j in want if j not in rows]
+    r.check("rewrite: every lane drew", not missing, f"missing {missing}")
+    if missing:
+        return
+    queued, rewriting, card, yellow, lap, failed = (rows[j] for j in want)
+    r.check("rewrite: every spoken answer walks reply, rewrite, speak",
+            all(rows[j]["names"] == ["reply", "rewrite", "speak"] for j in want),
+            str({j: rows[j]["names"] for j in want}))
+    r.check("rewrite: a reading waiting in its lane waits at the rewrite, never usage-gated",
+            queued["st"] == ["ok", "wait", "wait"] and queued["note"].startswith("chat · queued ")
+            and "usage-gated" not in queued["note"], f"{queued['st']} {queued['note']!r}")
+    r.check("rewrite: the model turn under way orbits at its own station and counts its seconds",
+            rewriting["st"] == ["ok", "run", "wait"] and rewriting["indet"][1]
+            and re.fullmatch(r"chat · rewrite \d+s", rewriting["note"]) is not None,
+            f"{rewriting['st']} {rewriting['indet']} {rewriting['note']!r}")
+    r.check("rewrite: once it is done, speak fills from the card (3 of 22)",
+            card["st"] == ["ok", "ok", "run"] and card["arcs"][2] == 86
+            and card["note"].endswith(" · 3/22"), f"{card['st']} {card['arcs']} {card['note']!r}")
+    hues = m.get("nodes", {}).get("hues") or {}
+    r.check("rewrite: an answer read as written is a yellow tick, in the warn register's hue",
+            yellow["st"] == ["ok", "warn", "run"] and yellow["disc"][1] == hues.get("warn")
+            and yellow["disc"][0] == hues.get("ok") != hues.get("warn"),
+            f"{yellow['st']} {yellow['disc']} {hues}")
+    r.check("rewrite: ...the lane walks on, never red, and its note says why",
+            "bad" not in yellow["cls"].split() and yellow["indet"][2]
+            and yellow["note"].startswith("chat · speak ")
+            and yellow["note"].endswith(" · read as written"),
+            f"{yellow['cls']!r} {yellow['note']!r}")
+    r.check("rewrite: the lap of one read as written is green, its rewrite still yellow",
+            lap["st"] == ["ok", "warn", "ok"] and "done" in lap["cls"].split()
+            and lap["note"].startswith("✓ done · "), f"{lap['st']} {lap['cls']!r} {lap['note']!r}")
+    r.check("rewrite: the portal failing after the rewrite laps red at speak, the rewrite ticked",
+            failed["st"] == ["ok", "ok", "bad"] and "bad" in failed["cls"].split()
+            and failed["note"].startswith("speak failed · "),
+            f"{failed['st']} {failed['cls']!r} {failed['note']!r}")
 
 
 def assert_twoanswers(m, r):
@@ -2642,17 +2701,17 @@ def assert_twoanswers(m, r):
     r.check("twoanswers: of a key handed twice, the first row is the one drawn",
             twice["st"] == ["ok", "run"], str(twice["st"]))
     r.check("twoanswers: a run held open keeps its reply lit while its first answer is read",
-            held["st"] == ["run", "run"] and held["indet"][0] and held["arcs"][1] == 86
+            held["st"] == ["run", "ok", "run"] and held["indet"][0] and held["arcs"][2] == 86
             and held["note"].startswith("chat · reply "),
             f"{held['st']} {held['indet']} {held['arcs']} {held['note']!r}")
     r.check("twoanswers: both readings of one turn wait in one row",
-            both["st"] == ["ok", "wait"] and both["note"].startswith("chat · queued "),
+            both["st"] == ["ok", "wait", "wait"] and both["note"].startswith("chat · queued "),
             f"{both['st']} {both['note']!r}")
     r.check("twoanswers: the gap before the second reading still walks",
-            gap["st"] == ["ok", "wait"] and not gap["note"].startswith("✓"),
+            gap["st"] == ["ok", "wait", "wait"] and not gap["note"].startswith("✓"),
             f"{gap['st']} {gap['note']!r}")
     r.check("twoanswers: a run ended at its backstop laps red at its reply",
-            stop["st"] == ["bad", "ok"] and "bad" in stop["cls"].split()
+            stop["st"] == ["bad", "ok", "ok"] and "bad" in stop["cls"].split()
             and stop["note"].startswith("reply failed · "),
             f"{stop['st']} {stop['cls']!r} {stop['note']!r}")
     r.check("twoanswers: the card's lane for the reading still draws its pieces",
@@ -3765,6 +3824,7 @@ PLAN = {
     "ttslanes": (assert_ttslanes, False),
     "speak": (assert_speak, False),
     "twoanswers": (assert_twoanswers, False),
+    "rewrite": (assert_rewrite, False),
     "bots": (assert_bots, False),
     "netbird": (assert_netbird, False),
     "print": (assert_print, False),

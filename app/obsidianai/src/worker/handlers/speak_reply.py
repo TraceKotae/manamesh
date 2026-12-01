@@ -32,6 +32,7 @@ from claude.prompt import PROMPTS_DIR
 from claude.runner import run_claude_oneshot
 from config import Settings
 from note_links import without_edit_links
+import rewrite_record
 from speech import detect_language, files_changed, speech_text
 from tts_client import TtsClient
 from tts_models import DEFAULT_MODEL, VOICES
@@ -101,6 +102,9 @@ def handle_speak_reply(
     if not config.tts_url:
         raise RuntimeError("TTS_URL is not set, so there is no speech service to ask")
 
+    # The rewrite says when it begins and ends, and which text the job goes on to read, so the
+    # wall draws it as a station of its own ([[hub-oai-listening-stage]], rewrite_record.py).
+    rewrite_record.began(job["id"])
     listening_error = None
     try:
         spoken = listening_version(answer, config)
@@ -112,6 +116,8 @@ def handle_speak_reply(
             job["id"], listening_error, exc_info=not isinstance(err, RuntimeError),
         )
         spoken = as_written
+    read = rewrite_record.AS_WRITTEN if listening_error else rewrite_record.LISTENING
+    rewrite_record.ended(job["id"], read)
 
     language = detect_language(spoken)
     # The model the room reads this language with, as the router put it on the job when the
@@ -132,7 +138,7 @@ def handle_speak_reply(
         spoken = f"{spoken}\n\n{files_changed(changed, language)}"
     logger.info(
         "Reading job %s aloud: %d chars (%s, the answer has %d), language=%s, model=%s, voice=%s",
-        job["id"], len(spoken), "as written" if listening_error else "listening version",
+        job["id"], len(spoken), read,
         len(answer), language, model, voice,
     )
     audio = TtsClient(config.tts_url).synthesise(
@@ -148,7 +154,7 @@ def handle_speak_reply(
         "audio_path": path, "language": language, "model": model, "voice": voice,
         "chars": len(spoken), "bytes": len(audio),
         # Which text was read, and the text itself: the receipt to hold against the answer.
-        "read": "as written" if listening_error else "listening version",
+        "read": read,
         "spoken": spoken,
     }
     if listening_error:

@@ -43,7 +43,7 @@
 
   --ok:      #8fb573;   /* healthy — used at low chroma only  */
   --ok-rest: #4c6440;   /* spine teeth at rest                */
-  --warn:    #dd9243;   /* >=70% of capacity                  */
+  --warn:    #dd9243;   /* >=70% of capacity; a stage done not as it should */
   --alarm:   #e0574a;   /* >=90%, and every full ring          */
   --live:    #7a736a;   /* the minute bar — proof of life, deliberately quiet */
 
@@ -332,6 +332,13 @@ body {
 .node[data-st="ok"]  .n-arc  { stroke: var(--ok-rest); stroke-dashoffset: 0; }
 .node[data-st="ok"]  .n-disc { fill: var(--ok-rest); opacity: 1; }
 .node[data-st="ok"]  .n-tick { opacity: 1; }
+/* done, but not as it should — the same tick in the warn register: a spoken answer's rewrite
+   that failed, so the answer was read as written ([[hub-oai-listening-stage]], Daniel: "perhaps
+   a yellow checkmark"). The work went on, so it is no cross; something is owed a look, so it
+   is not green either. A station draws it when its act is `done` and carries `warn`. */
+.node[data-st="warn"] .n-arc  { stroke: var(--warn); stroke-dashoffset: 0; }
+.node[data-st="warn"] .n-disc { fill: var(--warn); opacity: 1; }
+.node[data-st="warn"] .n-tick { opacity: 1; }
 .node[data-st="bad"] .n-well { stroke: var(--alarm); }
 .node[data-st="bad"] .n-arc  { stroke: var(--alarm); stroke-dashoffset: 0; }
 .node[data-st="bad"] .n-disc { fill: var(--alarm); opacity: 1; }
@@ -1481,14 +1488,17 @@ body { overscroll-behavior-y: contain; }
      reading arriving), the disc blooms out from under it, the glyph strokes
      itself in. `backwards` and never `both`: the resting state IS the end state,
      so the animation only has to own the run-up to it. */
-  .node[data-st="ok"]  .n-arc { transition: stroke-dashoffset .42s var(--out),
-                                            stroke var(--settle); }
+  .node[data-st="ok"]  .n-arc,
+  .node[data-st="warn"] .n-arc { transition: stroke-dashoffset .42s var(--out),
+                                             stroke var(--settle); }
   .node[data-st="bad"] .n-arc { transition: stroke-dashoffset .26s var(--out),
                                             stroke var(--settle); }
   .node[data-st="ok"]  .n-disc,
+  .node[data-st="warn"] .n-disc,
   .node[data-st="bad"] .n-disc { animation: nbloom .48s var(--spring) .36s backwards; }
-  .node[data-st="ok"]  .n-tick { stroke-dasharray: 24;
-                                 animation: ndraw .54s var(--out) .60s backwards; }
+  .node[data-st="ok"]  .n-tick,
+  .node[data-st="warn"] .n-tick { stroke-dasharray: 24;
+                                  animation: ndraw .54s var(--out) .60s backwards; }
   .node[data-st="bad"] .n-x1 { stroke-dasharray: 17; --len: 17;
                                animation: ndraw .36s var(--out) .44s backwards; }
   .node[data-st="bad"] .n-x2 { stroke-dasharray: 17; --len: 17;

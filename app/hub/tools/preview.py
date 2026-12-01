@@ -396,10 +396,14 @@ def scenario_speak(fx):
     The speech lane runs one job at a time, so these four never coexist on the estate; they
     share this fixture so one page shows every shape hoststats emits for the station:
 
-      voice   transcribe ✓ reply ✓ speak 3/22 — the render's pieces, as the card's lane reads them
-      chat    reply ✓ speak … waiting for the card, 1 ahead
-      chat    reply ✓ speak … queued in the speech lane — and never usage-gated, gate closed or not
-      room    room ✓ reply ✓ speak (full) — rendered, the audio on its way into the room
+      voice   transcribe ✓ reply ✓ rewrite ✓ speak 3/22 — the render's pieces, as the card's
+              lane reads them
+      chat    reply ✓ rewrite ✓ speak … waiting for the card, 1 ahead
+      chat    reply ✓ rewrite … queued in the speech lane — and never usage-gated, gate closed
+              or not
+      room    room ✓ reply ✓ rewrite ✓ speak (full) — rendered, the audio on its way into the room
+
+    The rewrite's own moments are `scenario_rewrite`'s ([[hub-oai-listening-stage]]).
       briefing  briefing ✓ speak … — a claude-lane job whose reading queues at the portal, still
                 never usage-gated ([[hub-briefing-speak-stage]])
     """
@@ -414,18 +418,20 @@ def scenario_speak(fx):
         {"key": "conv-a:msg-1", "kind": "voice", "vault": "daily", "room": "Guitar practice plan",
          "lane": "speech", "acts": [
             {"name": "transcribe", "st": "done"}, {"name": "reply", "st": "done"},
+            {"name": "rewrite", "st": "done"},
             {"name": "speak", "st": "on", "since": now - 62, "k": 3, "n": 22}]},
         {"key": "conv-b:msg-2", "kind": "chat", "vault": "daily", "room": "Weekend trip",
          "lane": "speech", "acts": [
-            {"name": "reply", "st": "done"},
+            {"name": "reply", "st": "done"}, {"name": "rewrite", "st": "done"},
             {"name": "speak", "st": "wait", "since": now - 70, "card_wait": 1}]},
         {"key": "conv-c:msg-3", "kind": "chat", "vault": "daily", "room": "Tax return",
          "lane": "speech", "acts": [
             {"name": "reply", "st": "done"},
-            {"name": "speak", "st": "wait", "since": now - 20}]},
+            {"name": "rewrite", "st": "wait", "since": now - 20}, {"name": "speak", "st": "wait"}]},
         {"key": "conv-d:msg-4", "kind": "room", "vault": "dnd", "room": "Avernus — #5 — Recap",
          "lane": "speech", "acts": [
             {"name": "room", "st": "done"}, {"name": "reply", "st": "done"},
+            {"name": "rewrite", "st": "done"},
             {"name": "speak", "st": "on", "since": now - 140, "p": 1.0, "post": "posting"}]},
         # the morning briefing ([[hub-briefing-speak-stage]]): a claude-lane job whose reading
         # queues at the speech portal — the gate is closed above, and must not be named here
@@ -437,6 +443,105 @@ def scenario_speak(fx):
         {"id": "tts/aaaa1111", "host": "msa2", "label": "tts · ephemeral · higgs",
          "acts": [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"},
                   {"name": "render", "st": "on", "k": 3, "n": 22, "since": now - 62}]}]
+    _pull_timer(host)
+    return fx
+
+
+def scenario_rewrite(fx):
+    """The rewrite for listening as a station of its own ([[hub-oai-listening-stage]]): one model
+    turn rewrites a spoken answer before its render, and the worker says when it began and ended
+    and which text the job read. Every moment is built end to end — obsidianai's own migrations,
+    the record written by ITS module (rewrite_record.py), the speech portal's migrations — and read
+    by hoststats' own producers, so what the page draws is what they emit:
+
+      oai · Packing list     reply ✓ · rewrite queued · speak — the reading waits in its lane
+      oai · Garden plan      reply ✓ · rewrite orbiting — the model turn under way
+      oai · Tax return       reply ✓ · rewrite ✓ · speak 3/22 — rendering on the card
+      oai · Weekend trip     reply ✓ · rewrite yellow ✓ · speak orbiting on kokoro, the note
+                             saying the answer is read as written
+      oai · Avernus recap    the lap of one read as written: green, its rewrite yellow
+      oai · Wi-Fi notes      the lap of one the portal failed after its rewrite: red at speak
+
+    The speech lane runs one job at a time, so these never coexist on the estate; every other
+    source is emptied so nothing else is in the zone.
+    """
+    import tempfile
+    from datetime import datetime, timezone
+
+    hs = _hoststats_collector()
+    rr = _rewrite_record_writer()
+    host = fx["host"]
+    now = _now()
+    _load_quiet(host)
+
+    def at(ago):
+        return None if ago is None else datetime.fromtimestamp(now - ago, timezone.utc).isoformat()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        record = os.path.join(tmp, "speech-rewrites.json")
+        con = _queue_db(os.path.join(tmp, "assistant.db"), ("obsidianai", "src", "db", "migrations"))
+        rooms = (("c-queued", "Packing list"), ("c-rewriting", "Garden plan"), ("c-card", "Tax return"),
+                 ("c-yellow", "Weekend trip"), ("c-lap", "Avernus recap"), ("c-failed", "Wi-Fi notes"))
+        for cid, title in rooms:
+            con.execute("INSERT INTO conversations (id, created_at, updated_at, room_title, "
+                        "vault_id, tts) VALUES (?, ?, ?, ?, 'daily', 1)", (cid, at(900), at(900), title))
+        # (id, conversation, type, status, created, picked, completed — seconds ago — result)
+        jobs = [(f"a-{cid}", cid, "ask_claude", "done", 200, 199, 100, {"response_text": "…"})
+                for cid, _ in rooms]
+        jobs += [("s-queued", "c-queued", "speak_reply", "pending", 25, None, None, None),
+                 ("s-rewriting", "c-rewriting", "speak_reply", "processing", 12, 12, None, None),
+                 ("s-card", "c-card", "speak_reply", "processing", 70, 70, None, None),
+                 ("s-yellow", "c-yellow", "speak_reply", "processing", 40, 40, None, None),
+                 ("s-lap", "c-lap", "speak_reply", "done", 95, 95, 50,
+                  {"read": "as written", "listening_error": "the model refused the rewrite"}),
+                 ("s-failed", "c-failed", "speak_reply", "failed", 45, 45, 20, None)]
+        for jid, cid, jtype, status, created, picked, done, res in jobs:
+            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, status, created_at, "
+                        "picked_up_at, completed_at, vault_id, payload, result) "
+                        "VALUES (?, ?, 'm1', ?, ?, ?, ?, ?, 'daily', '{}', ?)",
+                        (jid, cid, jtype, status, at(created), at(picked), at(done),
+                         None if res is None else json.dumps(res)))
+        con.commit()
+        con.close()
+        # The worker's own word on each rewrite, through its own module.
+        rr.began("s-rewriting", path=record, now=now - 11.6)
+        for jid, began, ended, read in (("s-card", 69.6, 57, rr.LISTENING),
+                                        ("s-yellow", 39.6, 36, rr.AS_WRITTEN),
+                                        ("s-failed", 44.6, 32, rr.LISTENING)):
+            rr.began(jid, path=record, now=now - began)
+            rr.ended(jid, read, path=record, now=now - ended)
+        # The two renders: piece 3 of 22 on the card, and a kokoro one, which counts nothing.
+        con = _queue_db(os.path.join(tmp, "tts.db"), ("tts", "app", "migrations"))
+        for pid, engine, jid, created, picked in (("cccc3333-c", "higgs", "s-card", 56, 50),
+                                                  ("dddd4444-y", "kokoro", "s-yellow", 35, 30)):
+            con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, "
+                        "engine) VALUES (?, 'processing', 'ephemeral', ?, ?, ?, ?)",
+                        (pid, json.dumps({"text": "…", "model": engine,
+                                          "filename": f"speak_reply-{jid}"}),
+                         at(created), at(picked), engine))
+        con.commit()
+        con.close()
+        with open(os.path.join(tmp, "engine.json"), "w") as fh:
+            json.dump({"schema": "tts-engine/v1", "updated": now, "last": None, "engine": {},
+                       "job": {"chunk": 3, "chunks": 22, "waiting_for_card": False,
+                               "running_since": now - 48}}, fh)
+
+        hs.OBSIDIANAI_DB = os.path.join(tmp, "assistant.db")
+        hs.OBSIDIANAI_GATE = os.path.join(tmp, "no-usage-gate.json")
+        hs.OBSIDIANAI_REWRITES = record
+        hs.TTS_DB = os.path.join(tmp, "tts.db")
+        hs.TTS_ENGINE_STATE = os.path.join(tmp, "engine.json")
+        degraded: list[str] = []
+        renders: dict = {}
+        host["obsidianai"] = hs.obsidianai_jobs(degraded, None, renders)
+        host["jobs"] = hs.tts_jobs(degraded, now=now, renders=renders)
+        assert not degraded, degraded
+
+    # ⭐ The scenario's own premise, checked where it is built: one row per spoken answer.
+    keys = [j["key"] for j in host["obsidianai"]["jobs"]]
+    assert len(keys) == len(set(keys)) == len(rooms), keys
+    for t in host.get("timers") or []:
+        t["running"] = False
     _pull_timer(host)
     return fx
 
@@ -486,9 +591,11 @@ def scenario_twoanswers(fx):
                 ("b2", "c-both", "speak_reply", "pending", 120, None, None, None),
                 ("b3", "c-both", "speak_reply", "pending", 30, None, None, None),
                 ("g1", "c-gap", "ask_claude", "done", 900, 899, 1, {"response_text": "…"}),
-                ("g2", "c-gap", "speak_reply", "done", 460, 459, 400, {"audio_path": "/x.opus"}),
+                ("g2", "c-gap", "speak_reply", "done", 460, 459, 400,
+                 {"audio_path": "/x.opus", "read": "listening version"}),
                 ("s1", "c-stop", "ask_claude", "failed", 4000, 3999, 10, None),
-                ("s2", "c-stop", "speak_reply", "done", 3700, 3699, 3600, {"audio_path": "/y.opus"})):
+                ("s2", "c-stop", "speak_reply", "done", 3700, 3699, 3600,
+                 {"audio_path": "/y.opus", "read": "listening version"})):
             con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, status, created_at, "
                         "picked_up_at, completed_at, vault_id, payload, result) "
                         "VALUES (?, ?, 'm1', ?, ?, ?, ?, ?, 'research_de', '{}', ?)",
@@ -496,7 +603,12 @@ def scenario_twoanswers(fx):
                          None if res is None else json.dumps(res)))
         con.commit()
         con.close()
-        # The held turn's first reading, rendering on the card: piece 3 of 22.
+        # The held turn's first reading: its rewrite over before its render was asked for
+        # ([[hub-oai-listening-stage]]), written by the worker's own module...
+        rr = _rewrite_record_writer()
+        rr.began("h2", path=os.path.join(tmp, "speech-rewrites.json"), now=now - 58.8)
+        rr.ended("h2", rr.LISTENING, path=os.path.join(tmp, "speech-rewrites.json"), now=now - 58.3)
+        # ...and its render on the card: piece 3 of 22.
         con = _queue_db(os.path.join(tmp, "tts.db"), ("tts", "app", "migrations"))
         con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, engine) "
                     "VALUES ('dddd4444-h', 'processing', 'ephemeral', ?, ?, ?, 'higgs')",
@@ -511,6 +623,7 @@ def scenario_twoanswers(fx):
 
         hs.OBSIDIANAI_DB = os.path.join(tmp, "assistant.db")
         hs.OBSIDIANAI_GATE = os.path.join(tmp, "no-usage-gate.json")
+        hs.OBSIDIANAI_REWRITES = os.path.join(tmp, "speech-rewrites.json")
         hs.TTS_DB = os.path.join(tmp, "tts.db")
         hs.TTS_ENGINE_STATE = os.path.join(tmp, "engine.json")
         degraded: list[str] = []
@@ -1626,6 +1739,17 @@ def _hoststats_collector():
     return mod
 
 
+def _rewrite_record_writer():
+    """obsidianai's own writer of the speech lane's rewrite record, loaded from its file (the
+    `_hoststats_collector` rule): the `rewrite` station is drawn from a record ITS module wrote,
+    never one written here by hand ([[hub-oai-listening-stage]])."""
+    path = os.path.join(HERE, "..", "..", "obsidianai", "src", "worker", "rewrite_record.py")
+    spec = importlib.util.spec_from_file_location("rewrite_record", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _recording_collector():
     """recording-stats itself, loaded from its own file (the `_hoststats_collector` rule):
     how a recording ENDS is what ITS `snapshot()` says for a GitLab and a queue this harness
@@ -1851,7 +1975,7 @@ def scenario_ends(fx):
                 ("g2", "c-guitar", "m1", "ask_claude", "done", 170, 169, 100, "daily",
                  {"response_text": "…"}),
                 ("g3", "c-guitar", "m1", "speak_reply", "done", 100, 99, 60, "daily",
-                 {"audio_path": "/data/speech-replies/g3.opus"}),
+                 {"audio_path": "/data/speech-replies/g3.opus", "read": "listening version"}),
                 ("a1", "c-avernus", "m2", "ask_claude", "processing", 150, 149, None, "avernus",
                  None),
                 ("t1", "c-trip", "m3", "ask_claude", "failed", 140, 139, 45, "daily", None),
@@ -3515,7 +3639,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "kestra": scenario_kestra,
              "jobs": scenario_jobs,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
-             "twoanswers": scenario_twoanswers,
+             "twoanswers": scenario_twoanswers, "rewrite": scenario_rewrite,
              "netbird": scenario_netbird, "print": scenario_print, "cams": scenario_cams,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,

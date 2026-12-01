@@ -10,6 +10,7 @@ files under tmp_path standing in for the shared /data volume.
 import asyncio
 import json
 import os
+import time
 import types
 from contextlib import asynccontextmanager
 
@@ -17,6 +18,7 @@ import pytest
 
 import api.router as router
 from db.database import Database
+import rewrite_record
 from handlers import speak_reply
 from tts_client import TtsError
 from vault_profiles import VaultProfile
@@ -49,12 +51,16 @@ def _profile():
 class _FakeTts:
     calls: list = []
     fail_with: Exception | None = None
+    # Run as the render is asked for, to read what the handler has written by then.
+    during = None
 
     def __init__(self, base_url, *a, **k):
         self.base_url = base_url
 
     def synthesise(self, text, **kwargs):
         _FakeTts.calls.append((self.base_url, text, kwargs))
+        if _FakeTts.during:
+            _FakeTts.during()
         if _FakeTts.fail_with:
             raise _FakeTts.fail_with
         return b"OggS-fake-opus"
@@ -64,8 +70,11 @@ class _FakeTts:
 def fake_portal(monkeypatch, tmp_path):
     _FakeTts.calls = []
     _FakeTts.fail_with = None
+    _FakeTts.during = None
     monkeypatch.setattr(speak_reply, "TtsClient", _FakeTts)
     monkeypatch.setattr(speak_reply, "AUDIO_DROP_DIR", str(tmp_path / "speech-replies"))
+    # The rewrite's record for the wall, on the same stand-in for the shared /data volume.
+    monkeypatch.setattr(rewrite_record, "RECORD_FILE", tmp_path / "speech-rewrites.json")
     return _FakeTts
 
 
@@ -271,6 +280,80 @@ class TestTheRoomsModel:
         listening.says = RuntimeError("Claude Code timed out after 300 s before finishing")
         speak_reply.handle_speak_reply(_job(ANSWER, changed=2), None, _config(), _profile())
         assert fake_portal.calls[0][1] == f"{AS_WRITTEN}\n\n2 files changed."
+
+
+def _rewrites(tmp_path):
+    with open(tmp_path / "speech-rewrites.json") as fh:
+        doc = json.load(fh)
+    assert doc["schema"] == "speech-rewrites/v1"
+    return doc["rewrites"]
+
+
+class TestRewriteRecord:
+    """The rewrite says when it began and ended, and which text its job went on to read, for the
+    wall's `rewrite` station ([[hub-oai-listening-stage]]): the work's own word, never a guess
+    made from the render's absence."""
+
+    def test_the_rewrite_is_on_record_while_its_model_turn_runs(
+            self, fake_portal, monkeypatch, tmp_path):
+        during = {}
+
+        def turn(prompt, claude_path, *, model, timeout):
+            during.update(_rewrites(tmp_path))
+            return "A listening version."
+
+        monkeypatch.setattr(speak_reply, "run_claude_oneshot", turn)
+        before = time.time()
+        speak_reply.handle_speak_reply(_job(ANSWER, job_id="j7"), None, _config(), _profile())
+        assert list(during) == ["j7"]
+        assert during["j7"]["ended"] is None and during["j7"]["read"] is None
+        assert before <= during["j7"]["began"] <= time.time()
+
+    def test_the_rewrite_has_ended_before_the_render_is_asked_for(
+            self, fake_portal, listening, tmp_path):
+        at_render = {}
+        fake_portal.during = lambda: at_render.update(_rewrites(tmp_path))
+        result = speak_reply.handle_speak_reply(_job(ANSWER, job_id="j8"), None, _config(),
+                                                _profile())
+        entry = at_render["j8"]
+        assert entry["began"] <= entry["ended"] <= time.time()
+        # the record's word is the result's word
+        assert entry["read"] == result["read"] == "listening version"
+        assert _rewrites(tmp_path) == at_render
+
+    def test_a_failed_rewrite_is_on_record_as_read_as_written(self, fake_portal, listening, tmp_path):
+        listening.says = RuntimeError("Claude Code failed: API Error: safeguards flagged this message")
+        result = speak_reply.handle_speak_reply(_job(ANSWER, job_id="j9"), None, _config(),
+                                                _profile())
+        entry = _rewrites(tmp_path)["j9"]
+        assert entry["read"] == result["read"] == "as written"
+        assert entry["ended"] >= entry["began"]
+
+    def test_a_portal_failure_leaves_the_rewrite_ended(self, fake_portal, listening, tmp_path):
+        # how the live failures went: the rewrite done, the portal unreachable — so the
+        # job's lap is red at `speak` with its rewrite ticked
+        fake_portal.fail_with = TtsError("submit failed: HTTP 503")
+        with pytest.raises(TtsError):
+            speak_reply.handle_speak_reply(_job("hello there", job_id="j10"), None, _config(),
+                                           _profile())
+        entry = _rewrites(tmp_path)["j10"]
+        assert entry["ended"] is not None and entry["read"] == "listening version"
+
+    def test_no_rewrite_no_record(self, fake_portal, listening, tmp_path):
+        speak_reply.handle_speak_reply(_job("```\nonly code\n```", job_id="j11"), None, _config(),
+                                       _profile())
+        with pytest.raises(RuntimeError, match="TTS_URL"):
+            speak_reply.handle_speak_reply(_job("hello there", job_id="j12"), None, _config(""),
+                                           _profile())
+        assert not (tmp_path / "speech-rewrites.json").exists()
+
+    def test_a_record_that_cannot_be_written_never_fails_the_speech(
+            self, fake_portal, listening, monkeypatch, tmp_path, caplog):
+        monkeypatch.setattr(rewrite_record, "RECORD_FILE", tmp_path / "missing" / "rewrites.json")
+        result = speak_reply.handle_speak_reply(_job(ANSWER, job_id="j13"), None, _config(),
+                                                _profile())
+        assert result["read"] == "listening version" and fake_portal.calls
+        assert "rewrite record for job j13 could not be written" in caplog.text
 
 
 # --- the router ----------------------------------------------------------------

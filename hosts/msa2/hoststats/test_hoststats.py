@@ -1228,6 +1228,33 @@ def _oai_db(case, tmp, rows, tts=None):
     return path
 
 
+def _rewrite_record():
+    """obsidianai's OWN writer of the speech lane's rewrite record, handed in by the gate as
+    $OBSIDIANAI_REWRITE_RECORD_PY ([[hub-oai-listening-stage]]): the `rewrite` station is read
+    from what that module writes, so a change to its shape over there must red HERE. Absent, the
+    suite FAILS rather than skipping (the $GPUQUEUE_PY rule)."""
+    import importlib.util
+    path = os.environ.get("OBSIDIANAI_REWRITE_RECORD_PY", "")
+    if not path or not os.path.isfile(path):
+        raise AssertionError("OBSIDIANAI_REWRITE_RECORD_PY must point at "
+                             "app/obsidianai/src/worker/rewrite_record.py — the record's reader "
+                             "is tested against its writer, not a copy of it")
+    spec = importlib.util.spec_from_file_location("rewrite_record_under_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _rewrites_beside(db_path):
+    """A test's rewrite record, beside its queue — /data holds both on msa2."""
+    return os.path.join(os.path.dirname(db_path), "speech-rewrites.json")
+
+
+def _stamp_ago(seconds):
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+
 class TestObsidianaiJobs(unittest.TestCase):
     """[[obsidianai-wall-card]]: the ways the bot rows could lie to the wall —
     a text reply drawn as a voice walk (or vice versa), recording jobs leaking
@@ -1759,12 +1786,13 @@ class TestObsidianaiJobs(unittest.TestCase):
     T0, T1, T2, T3 = ("2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00",
                       "2026-08-12T10:00:30+00:00", "2026-08-12T10:01:10+00:00")
 
-    def _walks(self, path, renders=None):
-        with mock.patch.object(hs, "OBSIDIANAI_DB", path):
-            out = hs.obsidianai_jobs([], None, renders)
+    def _walks(self, path, renders=None, degraded=None):
+        with mock.patch.object(hs, "OBSIDIANAI_DB", path), \
+                mock.patch.object(hs, "OBSIDIANAI_REWRITES", _rewrites_beside(path)):
+            out = hs.obsidianai_jobs([] if degraded is None else degraded, None, renders)
         return out, {j["key"]: [(a["name"], a["st"]) for a in j["acts"]] for j in out["jobs"]}
 
-    def test_a_room_reading_aloud_ends_every_walk_in_speak_from_arrival(self):
+    def test_a_room_reading_aloud_ends_every_walk_in_rewrite_and_speak_from_arrival(self):
         """Engraved from ARRIVAL — a voice note still transcribing, a text reply still queued —
         so a strip never grows a station mid-walk; a room that does not read aloud walks as it
         always did."""
@@ -1776,16 +1804,19 @@ class TestObsidianaiJobs(unittest.TestCase):
             ], tts=1)
             _, walks = self._walks(path)
         self.assertEqual(walks, {
-            "c1:m1": [("transcribe", "on"), ("reply", "wait"), ("speak", "wait")],
-            "c1:m2": [("reply", "wait"), ("speak", "wait")],
+            "c1:m1": [("transcribe", "on"), ("reply", "wait"), ("rewrite", "wait"),
+                      ("speak", "wait")],
+            "c1:m2": [("reply", "wait"), ("rewrite", "wait"), ("speak", "wait")],
             "c2:m3": [("reply", "on")]})
 
     def test_the_speech_walks_on_as_its_messages_last_station(self):
         """What this closes: the speech job drew as a one-station strip of its own, named by
         its type, beside a message strip that had ended at `reply`. Carrying the message that
-        started the chain (src/api/router.py), it is that strip's last station — in the
-        speech lane, where no usage-gate note belongs — and its act is handed out, by the name
-        its render goes by at the portal, for the render to fill."""
+        started the chain (src/api/router.py), its two stations are that strip's last — in the
+        speech lane, where no usage-gate note belongs — and its walk is handed out, by the name
+        its render goes by at the portal, for the render to fill. Nothing on record here: the
+        rewrite is drawn from the claim ([[hub-oai-listening-stage]], the record's own tests
+        below)."""
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, [
                 ("j1", "c1", "m1", "transcribe", "done", self.T0, self.T1, "daily"),
@@ -1795,7 +1826,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             renders = {}
             out, walks = self._walks(path, renders)
         self.assertEqual(walks, {"c1:m1": [("transcribe", "done"), ("reply", "done"),
-                                           ("speak", "on")]})
+                                           ("rewrite", "on"), ("speak", "wait")]})
         (row,) = out["jobs"]
         self.assertEqual((row["kind"], row["lane"], row["room"]),
                          ("voice", "speech", "Recap D&D sessions"))
@@ -1813,29 +1844,32 @@ class TestObsidianaiJobs(unittest.TestCase):
             ], tts=1)
             renders = {}
             out, walks = self._walks(path, renders)
-        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "wait")]})
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "wait"), ("speak", "wait")]})
         self.assertEqual(out["jobs"][0]["kind"], "chat")
+        # it waits at `rewrite`, from when the router wrote it
+        from datetime import datetime as _dt
+        self.assertEqual(out["jobs"][0]["acts"][1]["since"], int(_dt.fromisoformat(self.T2).timestamp()))
         self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0, "speech": 1})
         self.assertEqual(renders, {})
 
-    def test_a_speech_job_with_no_chain_keeps_its_one_station(self):
+    def test_a_speech_job_with_no_chain_keeps_its_own_two_stations(self):
         """One written before speech jobs carried their message (they carried the answer's),
-        or by any path with no chain behind it: no strip to join, so it draws alone — named
-        `speak`, in the speech lane — and still fills from its render."""
+        or by any path with no chain behind it: no strip to join, so it draws alone — `rewrite`
+        and `speak`, in the speech lane — and still fills from its render."""
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, [
                 ("j9", "c1", "a7", "speak_reply", "processing", self.T0, self.T1, "daily"),
             ], tts=1)
             renders = {}
             out, walks = self._walks(path, renders)
-        self.assertEqual(walks, {"c1:a7": [("speak", "on")]})
+        self.assertEqual(walks, {"c1:a7": [("rewrite", "on"), ("speak", "wait")]})
         self.assertEqual((out["jobs"][0]["kind"], out["jobs"][0]["lane"]), ("speech", "speech"))
         self.assertEqual(list(renders), ["speak_reply-j9"])
 
     def test_the_gap_between_the_answer_and_its_speech_is_held(self):
         """The backend marks the reply done, posts the text and only then writes the speech
-        job: a tick in between draws the walk still going — reply done, speak waiting from the
-        answer — never a finished strip that the next tick respawns beside itself."""
+        job: a tick in between draws the walk still going — reply done, `rewrite` waiting from
+        the answer — never a finished strip that the next tick respawns beside itself."""
         from datetime import datetime as _dt
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, [
@@ -1845,7 +1879,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             at = self._finish(path, "j2", {"response_text": "Here is the answer."})
             out, walks = self._walks(path)
         self.assertEqual(walks, {"c1:m1": [("transcribe", "done"), ("reply", "done"),
-                                           ("speak", "wait")]})
+                                           ("rewrite", "wait"), ("speak", "wait")]})
         row = out["jobs"][0]
         self.assertEqual((row["kind"], row["lane"]), ("voice", "speech"))
         self.assertEqual(row["acts"][2]["since"], int(_dt.fromisoformat(at).timestamp()))
@@ -1857,10 +1891,10 @@ class TestObsidianaiJobs(unittest.TestCase):
         result that is not JSON promises nothing, and nothing is held past the bound.
 
         Not held is not nothing since [[hoststats-finished-work]]: the message ENDED at its
-        reply, so it rides the feed as a finished row — the `speak` station its room engraved
-        left unlit, because no reading ran. Only a chain whose furthest link carries no end
-        stamp draws nothing."""
-        spoken = [("reply", "done"), ("speak", "wait")]
+        reply, so it rides the feed as a finished row — the `rewrite` and `speak` stations its
+        room engraved left unlit, because no reading ran. Only a chain whose furthest link
+        carries no end stamp draws nothing."""
+        spoken = [("reply", "done"), ("rewrite", "wait"), ("speak", "wait")]
         cases = (("an empty answer", 1, {"response_text": ""}, 1, None, spoken),
                  ("no answer at all", 1, {"error": "boom"}, 1, None, spoken),
                  ("past the bound", hs._OAI_HANDOFF_S + 5, {"response_text": "late"}, 1, None,
@@ -1936,8 +1970,10 @@ class TestObsidianaiJobs(unittest.TestCase):
         each station the very act of its own job — the reading's is the one its render fills,
         and the reply never the one that render ticks done."""
         for label, reading, want in (
-                ("its reading queued", "pending", [("reply", "on"), ("speak", "wait")]),
-                ("its reading running", "processing", [("reply", "on"), ("speak", "on")])):
+                ("its reading queued", "pending",
+                 [("reply", "on"), ("rewrite", "wait"), ("speak", "wait")]),
+                ("its reading running", "processing",
+                 [("reply", "on"), ("rewrite", "on"), ("speak", "wait")])):
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 path = self._turn(tmp, [("j1", "ask_claude", "processing", 200, 199, None, None),
                                         ("j2", "speak_reply", reading, 60, 59, None, None)])
@@ -1956,15 +1992,19 @@ class TestObsidianaiJobs(unittest.TestCase):
                 if reading == "processing":
                     (entry,) = renders.values()
                     walk = entry[1]
+                    # owner first: the reading's `speak` waits while its rewrite runs, level
+                    # with the reply's engraved one, and the row must hold the reading's own
                     self.assertIs(walk[-1], row["acts"][-1], "the render fills the row's speak")
+                    self.assertIs(walk[-2], row["acts"][-2], "the record is the row's rewrite")
                     self.assertIsNot(walk[0], row["acts"][0], "and never ticks its open reply")
                 else:
                     self.assertEqual(renders, {})
                 self.assertEqual(out["queue"]["speech"], 1 if reading == "pending" else 0)
 
     def test_both_readings_of_one_turn_walk_as_one_row(self):
-        """The run has ended and its second reading queues behind its first: one row, `speak`
-        the reading that runs, in the speech lane."""
+        """The run has ended and its second reading queues behind its first: one row, `rewrite`
+        and `speak` the reading that runs — the claimed job's, though both wait — in the speech
+        lane."""
         with tempfile.TemporaryDirectory() as tmp:
             path = self._turn(tmp, [
                 ("j1", "ask_claude", "done", 300, 299, 30, {"response_text": "the rest"}),
@@ -1972,7 +2012,7 @@ class TestObsidianaiJobs(unittest.TestCase):
                 ("j3", "speak_reply", "pending", 30, None, None, None)])
             renders = {}
             out, walks = self._walks(path, renders)
-        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "on")]})
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "on"), ("speak", "wait")]})
         (row,) = out["jobs"]
         self.assertEqual(row["lane"], "speech")
         self.assertEqual(list(renders), ["speak_reply-j2"])
@@ -1993,12 +2033,13 @@ class TestObsidianaiJobs(unittest.TestCase):
                 path = self._turn(tmp, [
                     ("j1", "ask_claude", "done", 900, 899, 1, result),
                     ("j2", "speak_reply", "done", first_read + 60, first_read + 59, first_read,
-                     {"audio_path": "/data/speech-replies/j2.opus"})])
+                     {"audio_path": "/data/speech-replies/j2.opus", "read": "listening version"})])
                 out, walks = self._walks(path)
                 (row,) = out["jobs"]
                 if want_walking:
                     self.assertNotIn("ended", row)
-                    self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "wait")]})
+                    self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "wait"),
+                                                       ("speak", "wait")]})
                 else:
                     from datetime import datetime as _dt
                     import sqlite3
@@ -2006,7 +2047,8 @@ class TestObsidianaiJobs(unittest.TestCase):
                     (closed,) = con.execute("SELECT completed_at FROM jobs WHERE id='j1'").fetchone()
                     con.close()
                     self.assertEqual(row["ended"], int(_dt.fromisoformat(closed).timestamp()))
-                    self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "done")]})
+                    self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "done"),
+                                                       ("speak", "done")]})
 
     def _payload(self, path, jid, payload):
         import sqlite3
@@ -2043,7 +2085,7 @@ class TestObsidianaiJobs(unittest.TestCase):
         self.assertEqual(claimed, int(_dt.fromisoformat(self.T1).timestamp()))
         self.assertIs(walk, out["jobs"][[j["key"] for j in out["jobs"]].index("job:b1")]["acts"])
 
-    def test_a_first_link_held_in_a_room_reading_aloud_keeps_its_speak_station(self):
+    def test_a_first_link_held_in_a_room_reading_aloud_keeps_its_speech_stations(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, [
                 ("j1", "c1", "m1", "create_room", "processing", self.T0, self.T1, "dnd"),
@@ -2051,7 +2093,129 @@ class TestObsidianaiJobs(unittest.TestCase):
             self._finish(path, "j1", {"title": "Planning", "sender": "@d:manamesh"})
             _, walks = self._walks(path)
         self.assertEqual(walks, {"c1:m1": [("room", "done"), ("reply", "wait"),
-                                           ("speak", "wait")]})
+                                           ("rewrite", "wait"), ("speak", "wait")]})
+
+    # -- the rewrite for listening, from the worker's own record ([[hub-oai-listening-stage]]) --
+
+    NO_RECORD = ("obsidianai: a speech job has no rewrite on record — its rewrite station is "
+                 "drawn from its claim")
+
+    def _speaking(self, tmp, claimed_ago=20):
+        """A posted answer and its reading, claimed `claimed_ago` seconds back: the queue's path
+        and the claim's epoch."""
+        from datetime import datetime as _dt
+        claim = _stamp_ago(claimed_ago)
+        path = self._db(tmp, [
+            ("j1", "c1", "m1", "ask_claude", "done", self.T0, self.T1, "daily"),
+            ("j2", "c1", "m1", "speak_reply", "processing", claim, claim, "daily")], tts=1)
+        return path, _dt.fromisoformat(claim).timestamp()
+
+    def _rewrite(self, out):
+        return out["jobs"][0]["acts"][1], out["jobs"][0]["acts"][2]
+
+    def test_a_rewrite_on_record_is_on_from_when_it_began(self):
+        rr = _rewrite_record()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, claim = self._speaking(tmp)
+            rr.began("j2", path=_rewrites_beside(path), now=claim + 0.4)
+            deg = []
+            out, walks = self._walks(path, {}, deg)
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "on"), ("speak", "wait")]})
+        self.assertEqual(self._rewrite(out)[0]["since"], int(claim + 0.4))
+        self.assertEqual(deg, [])
+
+    def test_a_rewrite_that_ended_is_ticked_and_speak_waits_from_its_end(self):
+        rr = _rewrite_record()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, claim = self._speaking(tmp)
+            rr.began("j2", path=_rewrites_beside(path), now=claim + 0.4)
+            rr.ended("j2", rr.LISTENING, path=_rewrites_beside(path), now=claim + 12.6)
+            deg = []
+            out, walks = self._walks(path, {}, deg)
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "done"), ("speak", "wait")]})
+        rewrite, speak = self._rewrite(out)
+        self.assertNotIn("warn", rewrite)
+        self.assertEqual(speak["since"], int(claim + 12.6))
+        self.assertEqual(deg, [])
+
+    def test_an_answer_read_as_written_is_a_yellow_tick(self):
+        """Daniel, 2026-12-01: *"it has happened. perhaps a yellow checkmark"* — four times in
+        October the model refused the rewrite and the answer was read as written. The station is
+        ticked, since the job went on, and carries `warn`: never red, since nothing failed."""
+        rr = _rewrite_record()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, claim = self._speaking(tmp)
+            rr.began("j2", path=_rewrites_beside(path), now=claim + 0.4)
+            rr.ended("j2", rr.AS_WRITTEN, path=_rewrites_beside(path), now=claim + 3)
+            out, _ = self._walks(path, {})
+        self.assertEqual(self._rewrite(out)[0],
+                         {"name": "rewrite", "st": "done", "warn": "read as written"})
+
+    def test_an_entry_from_before_the_claim_is_an_earlier_attempts(self):
+        """A retried job begins its entry again; until it has, the entry left from the attempt
+        before is not this one's, and the station is the claim's."""
+        rr = _rewrite_record()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, claim = self._speaking(tmp)
+            rr.began("j2", path=_rewrites_beside(path), now=claim - 100)
+            rr.ended("j2", rr.LISTENING, path=_rewrites_beside(path), now=claim - 88)
+            out, walks = self._walks(path, {})
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "on"), ("speak", "wait")]})
+        self.assertEqual(self._rewrite(out)[0]["since"], int(claim))
+
+    def test_nothing_on_record_is_the_claim_and_said_once_it_is_late(self):
+        """The handler writes its entry before the model turn, milliseconds after the claim: a
+        claim with none is drawn from the claim — and once it is forty seconds old, `degraded`
+        says the station is not the work's word (in seconds, never the constant's own value: a
+        grace stretched past them would still pass a test that read it)."""
+        for ago, said in ((5, []), (40, [self.NO_RECORD])):
+            with self.subTest(ago=ago), tempfile.TemporaryDirectory() as tmp:
+                path, claim = self._speaking(tmp, claimed_ago=ago)
+                deg = []
+                out, walks = self._walks(path, {}, deg)
+                self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("rewrite", "on"),
+                                                   ("speak", "wait")]})
+                self.assertEqual(self._rewrite(out)[0]["since"], int(claim))
+                self.assertEqual(deg, said)
+
+    def test_a_record_it_cannot_read_is_said(self):
+        """Absent is silent — nothing read aloud since the worker began writing it — and a
+        record that cannot be read is named, never taken for none."""
+        for label, body, said in (
+                ("absent", None, []),
+                ("not JSON", "{half", ["obsidianai rewrite record unreadable (JSONDecodeError)"]),
+                ("no rewrites in it", "[]", ["obsidianai rewrite record unreadable (no rewrites)"])):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path, claim = self._speaking(tmp)
+                if body is not None:
+                    with open(_rewrites_beside(path), "w") as fh:
+                        fh.write(body)
+                deg = []
+                out, _ = self._walks(path, {}, deg)
+                self.assertEqual((self._rewrite(out)[0]["st"], deg), ("on", said))
+
+    def test_the_record_is_read_only_when_a_claimed_speech_job_asks(self):
+        """Read once a tick at most, and not at all while no reading is claimed — an unreadable
+        record with nothing to draw from it is no note."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("j3", "c1", "m3", "speak_reply", "pending", self.T2, None, "daily")], tts=1)
+            with open(_rewrites_beside(path), "w") as fh:
+                fh.write("{half")
+            deg = []
+            self._walks(path, {}, deg)
+        self.assertEqual(deg, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self._speaking(tmp)
+            self._add(path, ("j9", "c1", "m9", "speak_reply", "processing", self.T2, self.T2,
+                             "daily"))
+            with open(_rewrites_beside(path), "w") as fh:
+                fh.write("{half")
+            deg = []
+            with mock.patch.object(hs, "_oai_rewrites", wraps=hs._oai_rewrites) as read:
+                self._walks(path, {}, deg)
+        self.assertEqual(read.call_count, 1)
 
 
 class TestObsidianaiFinished(unittest.TestCase):
@@ -2092,9 +2256,10 @@ class TestObsidianaiFinished(unittest.TestCase):
         con.commit()
         con.close()
 
-    def _jobs(self, path, whisper=None, renders=None):
-        with mock.patch.object(hs, "OBSIDIANAI_DB", path):
-            return hs.obsidianai_jobs([], whisper, renders)
+    def _jobs(self, path, whisper=None, renders=None, degraded=None):
+        with mock.patch.object(hs, "OBSIDIANAI_DB", path), \
+                mock.patch.object(hs, "OBSIDIANAI_REWRITES", _rewrites_beside(path)):
+            return hs.obsidianai_jobs([] if degraded is None else degraded, whisper, renders)
 
     @staticmethod
     def _walk(row):
@@ -2142,12 +2307,14 @@ class TestObsidianaiFinished(unittest.TestCase):
             self._set(path, "j2", "picked_up_at", made)
             (walking,) = self._jobs(path)["jobs"]
             self.assertNotIn("ended", walking)
-            self.assertEqual(self._walk(walking), [("reply", "done"), ("speak", "on")])
-            at = self._close(path, "j2", result={"audio_path": "/data/x.opus"}, ago=5)
+            self.assertEqual(self._walk(walking), [("reply", "done"), ("rewrite", "on"),
+                                                   ("speak", "wait")])
+            at = self._close(path, "j2", result={"audio_path": "/data/x.opus",
+                                                 "read": "listening version"}, ago=5)
             renders = {}
             (row,) = self._jobs(path, renders=renders)["jobs"]
         self.assertEqual((row["key"], row["ended"], row["lane"]), ("c1:m1", at, "speech"))
-        self.assertEqual(self._walk(row), [("reply", "done"), ("speak", "done")])
+        self.assertEqual(self._walk(row), [("reply", "done"), ("rewrite", "done"), ("speak", "done")])
         self.assertEqual(renders, {}, "a finished walk waits on no render")
 
     def test_a_failed_job_reds_its_own_station_and_leaves_the_rest_as_engraved(self):
@@ -2156,11 +2323,11 @@ class TestObsidianaiFinished(unittest.TestCase):
             ([("j1", "c1", "m1", "transcribe", "done", self.T0, self.T1, "daily"),
               ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily")],
              "j2", 1, "voice",
-             [("transcribe", "done"), ("reply", "bad"), ("speak", "wait")]),
-            # the speech that failed behind a posted answer
+             [("transcribe", "done"), ("reply", "bad"), ("rewrite", "wait"), ("speak", "wait")]),
+            # the speech that failed behind a posted answer, nothing on record for its rewrite
             ([("j1", "c1", "m1", "ask_claude", "done", self.T0, self.T1, "daily"),
               ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
-             "j2", 1, "chat", [("reply", "done"), ("speak", "bad")]),
+             "j2", 1, "chat", [("reply", "done"), ("rewrite", "wait"), ("speak", "bad")]),
             # a first link that failed outright
             ([("j1", "c1", "m1", "transcribe", "processing", self.T0, self.T1, "daily")],
              "j1", None, "voice", [("transcribe", "bad"), ("reply", "wait")]),
@@ -2176,6 +2343,69 @@ class TestObsidianaiFinished(unittest.TestCase):
                 self.assertEqual((row["key"], row["kind"], row["ended"]), ("c1:m1", kind, at))
                 self.assertEqual(self._walk(row), walk)
 
+    def test_a_readings_lap_says_how_its_rewrite_went(self):
+        """[[hub-oai-listening-stage]]: a done reading's result is the receipt — the listening
+        version ticked, an answer read as written yellow, nothing to say both passed over (the
+        router posts nothing), and a result that says none of it leaves `rewrite` unread."""
+        for label, result, want in (
+                ("the listening version", {"read": "listening version"},
+                 [("rewrite", "done", None), ("speak", "done", None)]),
+                ("read as written", {"read": "as written", "listening_error": "refused"},
+                 [("rewrite", "done", "read as written"), ("speak", "done", None)]),
+                ("nothing to say", {"skipped": "no speakable text"},
+                 [("rewrite", "skip", None), ("speak", "skip", None)]),
+                ("a result that says neither", {"audio_path": "/data/x.opus"},
+                 [("rewrite", "wait", None), ("speak", "done", None)])):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", "ask_claude", "done", self.T0, self.T1, "daily"),
+                    ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
+                    tts=1)
+                at = self._close(path, "j2", result=result, ago=5)
+                (row,) = self._jobs(path)["jobs"]
+                self.assertEqual(row["ended"], at)
+                self.assertEqual([(a["name"], a["st"], a.get("warn")) for a in row["acts"]],
+                                 [("reply", "done", None), *want])
+
+    def test_a_failed_reading_is_red_where_its_record_says_it_stopped(self):
+        """Failed, a reading has no result, and its record says how far it got. All three speech
+        jobs that failed on msa2 failed at the portal with their rewrite done: ticked — yellow
+        when it was read as written — and red at `speak`. A rewrite that began and never ended is
+        where it stopped; nothing on record for this attempt — none, or an earlier attempt's —
+        leaves `rewrite` unlit and the failure `speak`'s."""
+        rr = _rewrite_record()
+        for label, writes, want in (
+                ("its rewrite ended", ((0.4, None), (12.6, "listening version")),
+                 [("rewrite", "done", None), ("speak", "bad", None)]),
+                ("read as written, then the portal", ((0.4, None), (3, "as written")),
+                 [("rewrite", "done", "read as written"), ("speak", "bad", None)]),
+                ("its rewrite never ended", ((0.4, None),),
+                 [("rewrite", "bad", None), ("speak", "wait", None)]),
+                ("nothing on record", (),
+                 [("rewrite", "wait", None), ("speak", "bad", None)]),
+                ("an earlier attempt's", ((-100, None), (-88, "listening version")),
+                 [("rewrite", "wait", None), ("speak", "bad", None)])):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                from datetime import datetime as _dt
+                claim = _stamp_ago(60)
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", "ask_claude", "done", self.T0, self.T1, "daily"),
+                    ("j2", "c1", "m1", "speak_reply", "processing", claim, claim, "daily")],
+                    tts=1)
+                at = _dt.fromisoformat(claim).timestamp()
+                for after, read in writes:
+                    if read is None:
+                        rr.began("j2", path=_rewrites_beside(path), now=at + after)
+                    else:
+                        rr.ended("j2", read, path=_rewrites_beside(path), now=at + after)
+                self._close(path, "j2", status="failed", ago=3)
+                deg = []
+                (row,) = self._jobs(path, degraded=deg)["jobs"]
+                self.assertIn("ended", row)
+                self.assertEqual([(a["name"], a["st"], a.get("warn")) for a in row["acts"]],
+                                 [("reply", "done", None), *want])
+                self.assertEqual(deg, [])
+
     def test_a_held_turn_ends_at_its_reply_after_its_first_reading_ended(self):
         """[[hub-oai-two-answers-one-turn]]: a turn that answered while its run was held open
         (ADR-0095 §7) has a reading that ended before its reply did, so its end — and its verdict
@@ -2184,15 +2414,16 @@ class TestObsidianaiFinished(unittest.TestCase):
         that ended inside five minutes of that reading drew its end at the reading's."""
         for label, reading, ago, reply, result, walk in (
                 ("ended at its backstop", "done", 3600, "failed", None,
-                 [("reply", "bad"), ("speak", "done")]),
+                 [("reply", "bad"), ("rewrite", "done"), ("speak", "done")]),
                 ("its first reading failed, nothing left to read", "failed", 100, "done",
-                 {"response_text": ""}, [("reply", "done"), ("speak", "bad")])):
+                 {"response_text": ""}, [("reply", "done"), ("rewrite", "wait"), ("speak", "bad")])):
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 path = _oai_db(self, tmp, [
                     ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
                     ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
                     tts=1)
-                self._close(path, "j2", status=reading, ago=ago)
+                self._close(path, "j2", status=reading, ago=ago,
+                            result={"read": "listening version"} if reading == "done" else None)
                 at = self._close(path, "j1", status=reply, result=result, ago=10)
                 (row,) = self._jobs(path)["jobs"]
                 self.assertEqual((row["key"], row["ended"], row["lane"]), ("c1:m1", at, "claude"))
@@ -2217,8 +2448,8 @@ class TestObsidianaiFinished(unittest.TestCase):
                 (row,) = self._jobs(path)["jobs"]
                 self.assertEqual((row["key"], row["kind"], row["ended"], row["lane"]),
                                  ("c1:m1", kind, at, "transcribe"))
-                self.assertEqual(self._walk(row),
-                                 [(head, "bad"), ("reply", "wait"), ("speak", "wait")])
+                self.assertEqual(self._walk(row), [(head, "bad"), ("reply", "wait"),
+                                                   ("rewrite", "wait"), ("speak", "wait")])
 
     def test_an_end_nobody_recorded_draws_nothing(self):
         """A reply that was promised and never came, and a result that cannot be read: how
@@ -2248,7 +2479,8 @@ class TestObsidianaiFinished(unittest.TestCase):
             self._close(path, "j1", result={"response_text": "hi"}, ago=5)
             (row,) = self._jobs(path)["jobs"]
             self.assertNotIn("ended", row)
-            self.assertEqual(self._walk(row), [("reply", "done"), ("speak", "wait")])
+            self.assertEqual(self._walk(row), [("reply", "done"), ("rewrite", "wait"),
+                                               ("speak", "wait")])
         with tempfile.TemporaryDirectory() as tmp:
             path = _oai_db(self, tmp, [
                 ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily")])
@@ -2268,7 +2500,8 @@ class TestObsidianaiFinished(unittest.TestCase):
             self._close(path, "j1", result={"response_text": "Here is the answer."}, ago=1)
             rows = self._jobs(path)["jobs"]
         self.assertEqual([(r["key"], "ended" in r) for r in rows], [("c1:m1", False)])
-        self.assertEqual(self._walk(rows[0]), [("reply", "done"), ("speak", "wait")])
+        self.assertEqual(self._walk(rows[0]), [("reply", "done"), ("rewrite", "wait"),
+                                               ("speak", "wait")])
 
     def test_a_message_with_any_link_open_has_not_ended_whatever_its_furthest_says(self):
         """Two jobs of one type under one message has never happened on msa2 (read
@@ -2683,6 +2916,32 @@ class TestObsidianaiContracts(unittest.TestCase):
         on one side only, every spoken answer's station would count nothing, and nothing reds."""
         self.assertEqual(hs._OAI_SPEAK_RENDER,
                          self._literal("OBSIDIANAI_SPEAK_REPLY_PY", "RENDER_FILENAME"))
+
+    def test_the_rewrite_record_is_the_workers_own(self):
+        """[[hub-oai-listening-stage]]: the `rewrite` station is read from the file the worker's
+        own module writes — the same file, /data in the container and the verdict's directory
+        here, in the same words — and a record it wrote reads back whole."""
+        rr = _rewrite_record()
+        self.assertEqual(os.path.basename(hs.OBSIDIANAI_REWRITES), rr.RECORD_FILE.name)
+        self.assertEqual(str(rr.RECORD_FILE.parent), "/data")
+        self.assertEqual(os.path.dirname(hs.OBSIDIANAI_REWRITES),
+                         os.path.dirname(hs.OBSIDIANAI_GATE))
+        self.assertEqual((hs._OAI_LISTENING, hs._OAI_AS_WRITTEN), (rr.LISTENING, rr.AS_WRITTEN))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "speech-rewrites.json")
+            rr.began("j1", path=path, now=1000.0)
+            rr.ended("j1", rr.AS_WRITTEN, path=path, now=1012.0)
+            rr.began("j2", path=path, now=1013.0)
+            deg = []
+            with mock.patch.object(hs, "OBSIDIANAI_REWRITES", path):
+                got = hs._oai_rewrites(deg)
+        self.assertEqual(deg, [])
+        self.assertEqual(hs._oai_rewrite_of(got, "j1", 999), {"began": 1000.0, "ended": 1012.0,
+                                                               "read": "as written"})
+        self.assertEqual(hs._oai_rewritten(got["j1"]["read"]),
+                         {"name": "rewrite", "st": "done", "warn": "read as written"})
+        self.assertEqual(hs._oai_rewrite_of(got, "j2", 1013), {"began": 1013.0, "ended": None,
+                                                               "read": None})
 
     def test_the_briefing_render_name_is_the_handlers_own(self):
         """The same contract for the morning report's render ([[hub-briefing-speak-stage]]):
@@ -3500,6 +3759,7 @@ class TestTtsJobs(unittest.TestCase):
                 ("j3", "c1", "m1", "speak_reply", "processing", "2026-08-12T10:01:10+00:00",
                  "2026-08-12T10:01:11+00:00", "daily"),
             ], tts=1)
+            self._rewritten(oai, "j3", "2026-08-12T10:01:11+00:00")
             self._row("abcd1234-x", "processing", target="ephemeral", engine="higgs",
                       picked_ago=90, filename="speak_reply-j3")
             with open(self.state, "w") as fh:
@@ -3507,16 +3767,71 @@ class TestTtsJobs(unittest.TestCase):
                            "job": {"chunk": 7, "chunks": 22, "waiting_for_card": False,
                                    "running_since": now - 60}}, fh)
             with mock.patch.object(hs, "OBSIDIANAI_DB", oai), \
+                 mock.patch.object(hs, "OBSIDIANAI_REWRITES", _rewrites_beside(oai)), \
                  mock.patch.object(hs, "TTS_DB", self.db), \
                  mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
                 snap = hs.snapshot(os.path.join(tmp, "latest.json"))
         (row,) = snap["obsidianai"]["jobs"]
         self.assertEqual([(a["name"], a["st"], a.get("k"), a.get("n")) for a in row["acts"]],
                          [("transcribe", "done", None, None), ("reply", "done", None, None),
-                          ("speak", "on", 7, 22)])
+                          ("rewrite", "done", None, None), ("speak", "on", 7, 22)])
         self.assertEqual([(j["id"], j["acts"][2]["k"]) for j in snap["jobs"]
                           if str(j.get("id", "")).startswith("tts/")], [("tts/abcd1234", 7)])
         self.assertEqual([x for x in snap["degraded"] if "tts" in x or "obsidianai" in x], [])
+
+    @staticmethod
+    def _rewritten(oai, jid, claim, read=None, ended=True):
+        """The reading's rewrite on record, as the worker's own module writes it: begun a second
+        after the claim, ended twelve seconds later (the median on msa2) — or not yet."""
+        from datetime import datetime as _dt
+        rr = _rewrite_record()
+        at = _dt.fromisoformat(claim).timestamp()
+        rr.began(jid, path=_rewrites_beside(oai), now=at + 1)
+        if ended:
+            rr.ended(jid, read or rr.LISTENING, path=_rewrites_beside(oai), now=at + 13)
+
+    def test_once_its_render_runs_a_reading_read_as_written_keeps_its_yellow_rewrite(self):
+        """[[hub-oai-listening-stage]], through the REAL snapshot(): once the render exists every
+        station before `speak` is ticked, and a rewrite that failed — the answer read as written —
+        stays yellow. A rewrite whose record never says it ended is ticked by the render too: the
+        handler submits only after the rewrite."""
+        import time as _time
+        now = int(_time.time())
+        for label, ended, want in (
+                ("read as written", True, {"name": "rewrite", "st": "done", "warn": "read as written"}),
+                ("its end never on record", False, {"name": "rewrite", "st": "done", "since": None})):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                oai = _oai_db(self, tmp, [
+                    ("j2", "c1", "m1", "ask_claude", "done", "2026-08-12T10:00:30+00:00",
+                     "2026-08-12T10:00:31+00:00", "daily"),
+                    ("j3", "c1", "m1", "speak_reply", "processing", "2026-08-12T10:01:10+00:00",
+                     "2026-08-12T10:01:11+00:00", "daily"),
+                ], tts=1)
+                self._rewritten(oai, "j3", "2026-08-12T10:01:11+00:00", read="as written",
+                                ended=ended)
+                import sqlite3
+                con = sqlite3.connect(self.db)          # one portal per test, not per subtest
+                con.execute("DELETE FROM jobs")
+                con.commit()
+                con.close()
+                self._row("abcd1234-x", "processing", target="ephemeral", engine="higgs",
+                          picked_ago=90, filename="speak_reply-j3")
+                with open(self.state, "w") as fh:
+                    json.dump({"schema": "tts-engine/v1", "updated": now, "last": None,
+                               "engine": {}, "job": {"chunk": 7, "chunks": 22,
+                                                     "waiting_for_card": False,
+                                                     "running_since": now - 60}}, fh)
+                with mock.patch.object(hs, "OBSIDIANAI_DB", oai), \
+                     mock.patch.object(hs, "OBSIDIANAI_REWRITES", _rewrites_beside(oai)), \
+                     mock.patch.object(hs, "TTS_DB", self.db), \
+                     mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
+                    snap = hs.snapshot(os.path.join(tmp, "latest.json"))
+                (row,) = snap["obsidianai"]["jobs"]
+                rewrite = dict(row["acts"][1])
+                if "since" in want:
+                    rewrite["since"] = None          # began a second after a claim in August
+                self.assertEqual(rewrite, want)
+                self.assertEqual((row["acts"][2]["st"], row["acts"][2].get("k")), ("on", 7))
 
     def test_snapshot_draws_a_held_turns_reading_beside_its_open_reply(self):
         """[[hub-oai-two-answers-one-turn]], through the REAL snapshot(): a run held open by a
@@ -3533,6 +3848,7 @@ class TestTtsJobs(unittest.TestCase):
                 ("j3", "c1", "m1", "speak_reply", "processing", "2026-08-12T10:01:10+00:00",
                  "2026-08-12T10:01:11+00:00", "daily"),
             ], tts=1)
+            self._rewritten(oai, "j3", "2026-08-12T10:01:11+00:00")
             self._row("abcd1234-x", "processing", target="ephemeral", engine="higgs",
                       picked_ago=90, filename="speak_reply-j3")
             with open(self.state, "w") as fh:
@@ -3540,12 +3856,14 @@ class TestTtsJobs(unittest.TestCase):
                            "job": {"chunk": 7, "chunks": 22, "waiting_for_card": False,
                                    "running_since": now - 60}}, fh)
             with mock.patch.object(hs, "OBSIDIANAI_DB", oai), \
+                 mock.patch.object(hs, "OBSIDIANAI_REWRITES", _rewrites_beside(oai)), \
                  mock.patch.object(hs, "TTS_DB", self.db), \
                  mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
                 snap = hs.snapshot(os.path.join(tmp, "latest.json"))
         (row,) = snap["obsidianai"]["jobs"]
         self.assertEqual([(a["name"], a["st"], a.get("k"), a.get("n")) for a in row["acts"]],
-                         [("reply", "on", None, None), ("speak", "on", 7, 22)])
+                         [("reply", "on", None, None), ("rewrite", "done", None, None),
+                          ("speak", "on", 7, 22)])
         self.assertEqual((row["key"], row["lane"]), ("c1:m1", "claude"))
         self.assertEqual([j["id"] for j in snap["jobs"] if str(j.get("id", "")).startswith("tts/")],
                          ["tts/abcd1234"])

@@ -929,6 +929,7 @@ a disc blooms under it, a tick or a cross strokes itself in.
 | `wait` | queued — dashed, and still nothing moves. Waiting is a fact, not activity. |
 | `run` | with an honest fraction the arc walks to it; with none, a quarter arc **orbits**. |
 | `ok` | arc closes → disc blooms → tick. |
+| `warn` | the same tick in the warn register: **done, not as it should**. An act that is `done` and carries `warn` (the job contract, below) — a spoken answer whose rewrite failed, so it was read as written. It walks on, never reds the lane, and a lap with one is still green. |
 | `bad` | the same shape in the alarm register, plus **one** shock ring, then dead quiet. |
 | `skip` | dashed and slashed. A THIRD state, and it is NOT done — part 1 of the press passes a box's build without working when that box's repo was not read. |
 
@@ -1222,6 +1223,31 @@ in the worker's speech lane, so it never carries the usage-gate note; hoststats'
 lanes and of the render's name are both read from obsidianai's own files in the gate.
 `check.py --scenario speak` gates the shapes.
 
+Before its render, the speech job has the answer **rewritten for listening** by one Opus turn
+(ADR-0087's amendment), and since 2026-12-01 that turn is a station of its own, **`rewrite`**,
+between `reply` and `speak` (Daniel: *"rewrite"*, [[hub-oai-listening-stage]]). Measured on msa2
+over 260 spoken answers: 12 s at the median, 25 s at the 90th percentile, 50 s at most — a third
+of a Kokoro answer's walk, which until then passed inside a `speak` lit from the claim and
+counting nothing. The station is the **worker's own word**, never a guess from the render's
+absence: the handler writes when the rewrite began and ended, and which text the job went on to
+read, to `/data/speech-rewrites.json` (`app/obsidianai/src/worker/rewrite_record.py`), and
+hoststats reads it. A reading waits at `rewrite` while it is queued in the speech lane; `rewrite`
+orbits from the moment the record says the turn began — a model turn has no numerator — and the
+note counts its seconds, `chat · rewrite 12s`; once it has ended, `speak` waits for its render as
+above. A rewrite that failed reads the answer as written (four times in October, each a rewrite
+the model refused): `rewrite` is a **yellow tick** and the note says `read as written` while the
+strip walks. A claimed reading with nothing on record is drawn from its claim, and past thirty
+seconds `degraded` says so; a record that cannot be read is named there too. The lap says how the
+rewrite went from the job's result (`read`; an answer with nothing to say passes both stations
+over), and a failed reading, which has no result, from the record — ticked and red at `speak`
+when the portal failed after it, which is how every failed reading on msa2 has failed. With two
+of a message's jobs open, each station is its owner's — the reply's `reply`, the reading's
+`rewrite` and `speak` — so the render's fill always reaches the row. `check.py --scenario
+rewrite` draws every moment from obsidianai's own migrations and record writer and the portal's,
+read by hoststats' own producers, and holds the yellow to the stylesheet's `--warn`. The morning
+briefing's spoken script is a model turn too, and stays inside its `briefing` station (Daniel:
+*"leave it"*).
+
 A boxed room's turn can **answer twice** (ADR-0095 §7, [[hub-oai-two-answers-one-turn]]): what it
 has while a command it left running holds the run open, posted at once, and the rest at the run's
 end — in a room that reads aloud, each with a speech job of its own. So two of a message's jobs
@@ -1462,8 +1488,14 @@ Every long-running thing on the estate emits **one shape**, and this file render
 no code that knows what it is:
 
 ```
-{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note, ended, face }
+{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par, warn}], note, ended, face }
 ```
+
+`warn` (since 2026-12-01, ADR-0081's amendment) is a few words on an act that is `done` but not
+as it should be: the work went on without what the stage was for. The node draws its tick in the
+warn register — Daniel's *"perhaps a yellow checkmark"* — and every law here reads the act as
+`done`: `curAct` walks past it, `laneCls` never reds for it, and a lap with one is a pass. The first
+is a spoken answer's `rewrite`, below.
 
 `ended` (since 2026-09-29, ADR-0081's amendment) marks a FINISHED record: epoch seconds, when
 the work stopped, the verdict riding the acts — a `bad` act failed it, anything else passed.

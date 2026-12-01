@@ -1546,6 +1546,10 @@ function actFill(a, now) {
 const actCells = (acts, now) => (acts ?? []).map((a) => {
   const c = { name: a.name, st: a.st };
   if (a.par) c.par = true;                 // parallel work claims no rail
+  // A stage that is done but not as it should be — the producer says what in `warn` — draws
+  // its tick in the warn hue (ADR-0081's amendment of 2026-12-01). It stays `done` for every
+  // law here: the lane walks on, nothing reds, and a lap is still a pass.
+  if (a.warn && a.st === "done") c.warn = a.warn;
   return Object.assign(c, actFill(a, now));
 });
 
@@ -2086,8 +2090,12 @@ function forgeModel(d, mem) {
   // digest its own single station. A room that reads its answers aloud ends every
   // walk in `speak` ([[hub-oai-speak-stage]]), the chain's third job, and the
   // morning briefing walks briefing → speak inside its one job
-  // ([[hub-briefing-speak-stage]]). Same pipe device, no fills for the Claude stages: they have no honest
-  // numerator (a Claude reply has no denominator), so an active cell pulses full
+  // ([[hub-briefing-speak-stage]]). Since [[hub-oai-listening-stage]] a spoken answer walks
+  // `rewrite` before `speak` — the one model turn that rewrites it for listening, from the
+  // worker's own record — and a rewrite that failed, so the answer is read as written, is a
+  // yellow tick whose reason rides the note. Same pipe device, no fills for the Claude
+  // stages: they have no honest numerator (a Claude reply has no denominator — nor a
+  // rewrite), so an active cell pulses full
   // and the note carries elapsed. A pending job draws quiet — the usage-gated lane
   // parking is a fact.
   // ⭐ The strip's key is `j.key`, the collector's MESSAGE identity, never a job
@@ -2140,6 +2148,9 @@ function forgeModel(d, mem) {
       // claude-lane job, but its `speak` station queues at the speech portal.
       if (j.lane === "claude" && cur.name !== "speak") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
+    // A station done not as it should says why while the strip walks: a rewrite that failed,
+    // so the answer is read as written ([[hub-oai-listening-stage]]).
+    for (const a of j.acts ?? []) if (a.st === "done" && a.warn) bits.push(a.warn);
     // Same parked/queued split as the recording strip, and it is the shared one now:
     // a message between its transcribe and its reply has walked, and keeps its shape
     // while it waits. ⭐ laneCls also reds a lane whose act FAILED, which this builder
@@ -2447,13 +2458,15 @@ function setLoad(f, seg, glide, nowS) {
 
 // ── the status node ───────────────────────────────────────────────────────────
 // The object that replaced every stage cell on 2026-08-23 ([[hub-status-node]]):
-// a ring that fills and then STOPS BEING A RING. Six states, one setter, and every
+// a ring that fills and then STOPS BEING A RING. Seven states, one setter, and every
 // station on the page draws through it — CI stages, press stations, converging Pis.
 //
 //   todo  engraved: the station exists and has not started
 //   wait  queued: dashed, and nothing moves. Waiting is a fact, not activity
 //   run   working — with a fraction the arc walks to it, with none it orbits
 //   ok    done: the arc closes, a disc blooms, a tick strokes itself in
+//   warn  done, not as it should: the same tick in the warn register — an act that is
+//         `done` and carries `warn` (ADR-0081's amendment of 2026-12-01)
 //   bad   failed: the same shape in the alarm register, plus one shock ring
 //   skip  no-opped, and NOT done
 //
@@ -3641,7 +3654,7 @@ function renderWorkLanes(lanes, blindNote) {
         w.cells.forEach((c, i) => {
           const cell = track.children[i];
           const st = c.st === "rest" ? "wait" : c.st;
-          const ns = nodeState(st);
+          const ns = c.warn ? "warn" : nodeState(st);
           // A `par` node claims no rail (parallel work); the ordered station after a
           // parallel block keeps its link, walked once that station is reached.
           cell.className = `cistage ${st}${i && !c.par ? "" : " nolink"}`

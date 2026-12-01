@@ -1567,6 +1567,10 @@
               env.OBSIDIANAI_LANES_PY = "${./app/obsidianai/src/worker/lanes.py}";
               env.OBSIDIANAI_SPEAK_REPLY_PY = "${./app/obsidianai/src/worker/handlers/speak_reply.py}";
               env.OBSIDIANAI_BRIEFING_PY = "${./app/obsidianai/src/worker/handlers/briefing.py}";
+              # ...and the speech lane's record of each rewrite for listening, which the `rewrite`
+              # station is read from: the suite writes records through the worker's own module
+              # and reads them back ([[hub-oai-listening-stage]]).
+              env.OBSIDIANAI_REWRITE_RECORD_PY = "${./app/obsidianai/src/worker/rewrite_record.py}";
               # ...and the page's own lap length. A producer keeps finished work on the wire
               # at least the wall's DONE_LAP_S plus a tick (ADR-0081's amendment); hoststats,
               # statuspage-stats and bambu-stats each hold their window against the constant in

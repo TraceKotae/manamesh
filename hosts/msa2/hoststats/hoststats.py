@@ -203,6 +203,12 @@ OBSIDIANAI_DB = "/var/lib/obsidianai/assistant.db"
 # included). Written only while claude-lane work is pending, so staleness means
 # "no verdict", never "not gated".
 OBSIDIANAI_GATE = "/var/lib/obsidianai/usage-gate.json"
+# The speech lane's record of each rewrite for listening, written by the worker's own handler
+# (app/obsidianai/src/worker/rewrite_record.py, schema speech-rewrites/v1, /data in the
+# container): when each rewrite began and ended, and which text its job read
+# ([[hub-oai-listening-stage]]). The same direct-read mold as the verdict above; the gate
+# writes a record through obsidianai's own module and reads it back here.
+OBSIDIANAI_REWRITES = "/var/lib/obsidianai/speech-rewrites.json"
 # whisper's running-job file (app/whisper/app/main.py, schema whisper-job/v1), written
 # by the pod over its bind mount — the same direct-read mold as the db above
 # ([[whisper-progress-any-caller]]). Read ONCE per tick: obsidianai's voice lane fills
@@ -863,6 +869,130 @@ _OAI_LINK = {"ask_claude": 1, "speak_reply": 2}
 # one case a result cannot rule out — a backend that dies mid-handoff, or a room that
 # never gets created. Past it the row drops rather than lingering forever.
 _OAI_HANDOFF_S = 60
+# A speech job walks two stations of its own ([[hub-oai-listening-stage]]): `rewrite`, the one
+# model turn that rewrites the answer for listening (Daniel, 2026-12-01: "rewrite"), and `speak`,
+# its render. The rewrite's station is the worker's own record of it (OBSIDIANAI_REWRITES), and
+# these are the record's words for which text the job read — its result's `read` carries the
+# same. The gate writes a record through obsidianai's own module and reads it back here.
+_OAI_LISTENING = "listening version"
+_OAI_AS_WRITTEN = "as written"
+# How long a claimed speech job may have no rewrite on record before `degraded` says the station
+# is drawn from the claim. The handler writes the entry before its model turn, milliseconds after
+# the claim; the turn itself ran 2 to 50 s on msa2 (260 jobs, 2026-10-29 to 2026-11-30).
+_OAI_REWRITE_GRACE_S = 30
+
+
+def _oai_engraved_speech() -> list[dict]:
+    """A message's speech stations as engraved from arrival in a room that reads aloud — new
+    dicts at every call, because tts_jobs fills a walk's stations in place."""
+    return [{"name": "rewrite", "st": "wait"}, {"name": "speak", "st": "wait"}]
+
+
+def _oai_rewrites(degraded: list[str]) -> dict:
+    """The speech lane's record of its rewrites, by job (OBSIDIANAI_REWRITES). Absent: nothing has
+    been read aloud since the worker began writing it — empty, and silent. Unreadable: empty, and
+    said in `degraded`, since every `rewrite` station is then drawn from its job's claim, which is
+    not the work's word."""
+    try:
+        with open(OBSIDIANAI_REWRITES) as fh:
+            doc = json.load(fh)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        degraded.append(f"obsidianai rewrite record unreadable ({type(exc).__name__})")
+        return {}
+    rewrites = doc.get("rewrites") if isinstance(doc, dict) else None
+    if not isinstance(rewrites, dict):
+        degraded.append("obsidianai rewrite record unreadable (no rewrites)")
+        return {}
+    return rewrites
+
+
+def _oai_rewrite_of(rewrites: dict, jid, claimed) -> dict | None:
+    """This attempt's entry for a speech job, or None. A retried job begins its entry again, so an
+    entry that began before the attempt's claim is an earlier attempt's (a second of slack: the
+    claim is the backend's stamp and the entry the worker's, on msa2's one clock)."""
+    entry = rewrites.get(jid)
+    if not isinstance(entry, dict) or not isinstance(entry.get("began"), (int, float)):
+        return None
+    if claimed is not None and entry["began"] < claimed - 1:
+        return None
+    return entry
+
+
+def _oai_rewritten(read) -> dict:
+    """The `rewrite` station once the turn has ended: ticked — and `warn`, the yellow tick, when
+    the job went on to read the answer as written (Daniel, 2026-12-01: "perhaps a yellow
+    checkmark"; it happened four times in October, each a rewrite the model refused)."""
+    act = {"name": "rewrite", "st": "done"}
+    if read == _OAI_AS_WRITTEN:
+        act["warn"] = "read as written"
+    return act
+
+
+def _oai_speech_walk(jid, status, created, claimed, rewrites, now, degraded) -> list[dict]:
+    """A speech job's own two stations while it walks ([[hub-oai-listening-stage]]).
+
+    Pending, it waits at `rewrite` from when the router wrote it. Claimed, `rewrite` is on from
+    the moment the worker's record says the turn began and ends as the record says, ticked or
+    yellow; `speak` then waits until tts_jobs fills it from the render. No entry for this attempt
+    is read as its claim — the handler writes one before its model turn, milliseconds after the
+    claim — and once the claim is _OAI_REWRITE_GRACE_S old with still none, `degraded` says the
+    station is the claim's and not the work's word. `rewrites` is called, never held: the file is
+    read once a tick, and only when a speech job asks.
+    """
+    if status != "processing":
+        return [{"name": "rewrite", "st": "wait", "since": created}, {"name": "speak", "st": "wait"}]
+    entry = _oai_rewrite_of(rewrites(), jid, claimed)
+    if entry is None:
+        if claimed is not None and now - claimed >= _OAI_REWRITE_GRACE_S:
+            degraded.append("obsidianai: a speech job has no rewrite on record — its rewrite "
+                            "station is drawn from its claim")
+        return [{"name": "rewrite", "st": "on", "since": claimed}, {"name": "speak", "st": "wait"}]
+    if not isinstance(entry.get("ended"), (int, float)):
+        return [{"name": "rewrite", "st": "on", "since": int(entry["began"])},
+                {"name": "speak", "st": "wait"}]
+    return [_oai_rewritten(entry.get("read")),
+            {"name": "speak", "st": "wait", "since": int(entry["ended"])}]
+
+
+def _oai_speech_end(con, jid, status, rewrites) -> list[dict]:
+    """A speech job's two stations once it has closed — the worker's word on each, never worked
+    out here.
+
+    Done, its result is the receipt: `read` says the rewrite gave the listening version (ticked)
+    or failed so the answer was read as written (yellow), and `skipped` that there was nothing to
+    say, so nothing was rewritten or rendered (both passed over). A result that says neither
+    leaves `rewrite` unlit — unread — and `speak` ticked.
+
+    Failed, it has no result, and the record says how far it got. A rewrite that ended is ticked
+    and the job failed at `speak` — how all three speech jobs that failed on msa2 failed, at the
+    portal; one that began and never ended is where it stopped, `speak` unlit. With nothing on
+    record for this attempt, it failed before its rewrite began (no portal address) or the record
+    was lost: `rewrite` stays unlit, and the failure is `speak`'s, the job's own station as it was.
+    """
+    row = con.execute(
+        "SELECT picked_up_at, "
+        "CASE WHEN json_valid(result) THEN json_extract(result, '$.read') END, "
+        "CASE WHEN json_valid(result) THEN json_extract(result, '$.skipped') END "
+        "FROM jobs WHERE id = ?", (jid,)).fetchone()
+    picked, read, skipped = row if row else (None, None, None)
+    if status == "done":
+        if read in (_OAI_LISTENING, _OAI_AS_WRITTEN):
+            return [_oai_rewritten(read), {"name": "speak", "st": "done"}]
+        if skipped is not None:
+            return [{"name": "rewrite", "st": "skip"}, {"name": "speak", "st": "skip"}]
+        return [{"name": "rewrite", "st": "wait"}, {"name": "speak", "st": "done"}]
+    try:
+        claimed = datetime.fromisoformat(str(picked)).timestamp()
+    except (TypeError, ValueError):
+        claimed = None
+    entry = _oai_rewrite_of(rewrites(), jid, claimed)
+    if entry is None:
+        return [{"name": "rewrite", "st": "wait"}, {"name": "speak", "st": "bad"}]
+    if not isinstance(entry.get("ended"), (int, float)):
+        return [{"name": "rewrite", "st": "bad"}, {"name": "speak", "st": "wait"}]
+    return [_oai_rewritten(entry.get("read")), {"name": "speak", "st": "bad"}]
 
 
 def _oai_key(jid, conv, msg) -> str:
@@ -923,7 +1053,7 @@ def _oai_handoff(con, first_of, chained, gapped) -> dict:
                     "vault": vault, "room": title, "lane": "claude",
                     "acts": [{"name": first, "st": "done"},
                              {"name": "reply", "st": "wait", "since": done_at},
-                             *([{"name": "speak", "st": "wait"}] if speaks else [])]}
+                             *(_oai_engraved_speech() if speaks else [])]}
     return out
 
 
@@ -962,11 +1092,12 @@ def _oai_speak_handoff(con, first_of, spoken, answered) -> dict:
                     "vault": vault, "room": title, "lane": "speech",
                     "acts": [*([{"name": first, "st": "done"}] if first else []),
                              {"name": "reply", "st": "done"},
-                             {"name": "speak", "st": "wait", "since": done_at}]}
+                             {"name": "rewrite", "st": "wait", "since": done_at},
+                             {"name": "speak", "st": "wait"}]}
     return out
 
 
-def _oai_finished(con, now, ends, first_of, chained, read) -> list[tuple]:
+def _oai_finished(con, now, ends, first_of, chained, read, heard, rewrites) -> list[tuple]:
     """The messages whose chain has just ENDED, as rows that still carry their walk and say
     when it ended ([[hoststats-finished-work]]) — so the wall holds each lane three minutes,
     green or red, instead of losing it the moment its last job closes.
@@ -978,9 +1109,10 @@ def _oai_finished(con, now, ends, first_of, chained, read) -> list[tuple]:
     last to close is the furthest link, except in a turn that answered while its run was held
     open: its first answer's reading can end before the reply does
     ([[hub-oai-two-answers-one-turn]]), and the end drawn from that reading made a reply ended at
-    its backstop green, or drew nothing at all. Such a reply's `speak` station keeps what its
-    reading did (`read`, the newest speech job's status), and stays as engraved when nothing was
-    read. The verdict is the WORKER's, never
+    its backstop green, or drew nothing at all. Such a reply's speech stations keep what its
+    reading did (`read`, the newest speech job's status, and `heard`, its id — read through
+    `_oai_speech_end`), and stay as engraved when nothing was read. The verdict is the WORKER's,
+    never
     worked out here: a `failed` job reds its own station, and so does a first link whose
     result says no reply will come — a voice note it could not make out, nothing heard, a
     room with no sender (Daniel, 2026-10-01: red, on the wall's ordinary three minutes; the
@@ -999,10 +1131,10 @@ def _oai_finished(con, now, ends, first_of, chained, read) -> list[tuple]:
         first = first_of.get(mid)
         end = "bad" if status == "failed" else "done"
         # Engraved from arrival in a room that reads aloud — the rule the open rows follow.
-        speak = [{"name": "speak", "st": "wait"}] if tts else []
+        speak = _oai_engraved_speech() if tts else []
         if jtype == "speak_reply":
             lane, kind = "speech", _OAI_KIND["speak_reply"]
-            acts = [{"name": "speak", "st": end}]
+            acts = _oai_speech_end(con, jid, status, rewrites)
             if mid in chained:
                 kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
                 acts = [*([{"name": first, "st": "done"}] if first else []),
@@ -1011,7 +1143,7 @@ def _oai_finished(con, now, ends, first_of, chained, read) -> list[tuple]:
             lane = "claude"
             kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
             if read.get(mid) in ("done", "failed"):
-                speak = [{"name": "speak", "st": "bad" if read[mid] == "failed" else "done"}]
+                speak = _oai_speech_end(con, heard[mid], read[mid], rewrites)
             acts = [*([{"name": first, "st": "done"}] if first else []),
                     {"name": "reply", "st": end}, *speak]
         else:
@@ -1074,9 +1206,13 @@ def _oai_finished_solo(con, now, ep, degraded) -> list[tuple]:
 
 # How lit a station is, for the one row a message ships while two of its jobs are open.
 _OAI_LIVE = {"on": 2, "wait": 1}
+# Which stations a row's job OWNS, by its lane: the reply its `reply`, a reading its `rewrite`
+# and `speak`, a first link its own. Every other station in a row is a copy or engraved.
+_OAI_OWNS = {"claude": ("reply",), "speech": ("rewrite", "speak"),
+             "transcribe": ("transcribe", "room")}
 
 
-def _oai_one_row_per_message(rows: list[tuple]) -> list[tuple]:
+def _oai_one_row_per_message(rows: list[tuple], claimed: set[int] = frozenset()) -> list[tuple]:
     """The walking rows, one per message even while two of its jobs are open.
 
     A boxed room's turn can answer twice (ADR-0095 §7): the answer it has while a command the
@@ -1085,9 +1221,12 @@ def _oai_one_row_per_message(rows: list[tuple]) -> list[tuple]:
     its first reading open at once, or both readings, and a row per open job put it on the wire
     twice under one key, which the wall cannot draw ([[hub-oai-two-answers-one-turn]]). Here the
     message's rows become one, in the place of its first: each station is the act of the job
-    that has it most lit — `on`, then `wait`, then `done` — so the reply stays lit while the run
-    is open and `speak` lights for each reading in turn (Daniel, 2026-10-24: *"D1 a) as
-    recommended"*), and the lane is that of the job the walk is on.
+    that owns it (`_OAI_OWNS`), of a claimed job before a queued one (`claimed`, the rows' ids),
+    and of the job that has it most lit — `on`, then `wait`, then `done` — so the reply stays lit
+    while the run is open and `rewrite` and `speak` are each reading's own in turn (Daniel,
+    2026-10-24: *"D1 a) as recommended"*), and the lane is that of the job the walk is on.
+    Owner first since [[hub-oai-listening-stage]]: a reading's `speak` waits while its rewrite
+    runs, level with the reply's engraved one, and the row must hold the reading's own.
 
     ⭐ Each station IS its job's own act, never a copy. tts_jobs fills a reading's `speak` in
     place, and marks every station before it done in that job's own walk (`renders`): through a
@@ -1107,8 +1246,9 @@ def _oai_one_row_per_message(rows: list[tuple]) -> list[tuple]:
             continue
         acts, lanes = [], []
         for name in (a["name"] for a in max((r["acts"] for r in group), key=len)):
-            act, lane = max(((a, r["lane"]) for r in group for a in r["acts"] if a["name"] == name),
-                            key=lambda pair: _OAI_LIVE.get(pair[0]["st"], 0))
+            act, lane = max(((a, r["lane"], name in _OAI_OWNS.get(r["lane"], ()), id(r) in claimed)
+                             for r in group for a in r["acts"] if a["name"] == name),
+                            key=lambda c: (c[2], c[3], _OAI_LIVE.get(c[0]["st"], 0)))[:2]
             acts.append(act)
             lanes.append(lane)
         on = next((i for i, a in enumerate(acts) if a["st"] != "done"), len(acts) - 1)
@@ -1324,9 +1464,12 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
 
     A room that reads its answers aloud (`conversations.tts`, ADR-0087) adds a third link:
     the reply's completion writes `speak_reply` under the same message
-    ([[hub-oai-speak-stage]]), so the walk ends in a `speak` station — engraved from arrival,
-    held across the reply → speech gap (`_oai_speak_handoff`), and filled from its render. The
-    morning briefing ends in the same station inside its ONE job ([[hub-briefing-speak-stage]]):
+    ([[hub-oai-speak-stage]]), so the walk ends in that job's two stations — `rewrite`, the model
+    turn that rewrites the answer for listening, drawn from the worker's own record of it
+    ([[hub-oai-listening-stage]], `_oai_speech_walk`), and `speak`, its render — engraved from
+    arrival, held across the reply → speech gap (`_oai_speak_handoff`), `speak` filled from its
+    render. The morning briefing ends in a `speak` station inside its ONE job
+    ([[hub-briefing-speak-stage]]):
     `briefing` is the Claude work, `speak` the reading. Each walk waiting on a render is handed
     out in `renders` — keyed by the name the render goes by at the portal, with the time this
     attempt was claimed — and tts_jobs fills it from the read that draws the card's lanes.
@@ -1356,6 +1499,14 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
         return None if t is None else int(t)
 
     now = time.time()
+    # The speech lane's record of its rewrites, read once a tick and only when a speech job asks.
+    memo: dict = {}
+
+    def rewrites() -> dict:
+        if "r" not in memo:
+            memo["r"] = _oai_rewrites(degraded)
+        return memo["r"]
+
     try:
         con = sqlite3.connect(f"file:{OBSIDIANAI_DB}?mode=ro", uri=True, timeout=2)
         try:
@@ -1379,9 +1530,9 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
             # an "audio filename" read as audio and its walk changed station at the
             # handoff.
             first_of, chained, start_of, gapped = {}, set(), {}, {}
-            # `spoken`: when a message's newest speech job was created, and `read` that job's
-            # status — a held turn has one before its reply ends (`_oai_speak_handoff`).
-            spoken, read, answered = {}, {}, {}
+            # `spoken`: when a message's newest speech job was created, `read` that job's status
+            # and `heard` its id — a held turn has one before its reply ends (`_oai_speak_handoff`).
+            spoken, read, heard, answered = {}, {}, {}, {}
             # ...and, for the messages that have just finished, two readings of each chain: its
             # FURTHEST link, which says whether the chain has ended with its end stamped, and the
             # link that closed LAST, which its end is drawn from (`_oai_finished`).
@@ -1410,7 +1561,7 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                 if jtype == "speak_reply":
                     made = _ts(created) or 0.0
                     if made >= spoken.get(mid, float("-inf")):
-                        spoken[mid], read[mid] = made, status
+                        spoken[mid], read[mid], heard[mid] = made, status, jid
                 elif jtype == "ask_claude":
                     chained.add(mid)
                     if status == "done" and tts and at is not None \
@@ -1428,7 +1579,7 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
             # run was held open, whose first reading can end before its reply does.
             ends = {mid: lasts[mid] for mid, (_order, _jtype, status, at, *_) in tails.items()
                     if status in ("done", "failed") and at is not None}
-            finished = _oai_finished(con, now, ends, first_of, chained, read)
+            finished = _oai_finished(con, now, ends, first_of, chained, read, heard, rewrites)
             solo = _oai_finished_solo(con, now, _ep, degraded)
         finally:
             con.close()
@@ -1437,6 +1588,7 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
         return None
 
     rows, queue = [], {"claude": 0, "transcribe": 0, "speech": 0}
+    claimed: set[int] = set()      # the rows of claimed jobs, for the one row per message
     for jid, jtype, status, conv, msg, vault, created, picked, payload, title, tts in open_rows:
         lane = ("transcribe" if jtype in _OAI_TRANSCRIBE_LANE
                 else "speech" if jtype in _OAI_SPEECH_LANE else "claude")
@@ -1446,10 +1598,10 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
         since = _ep(picked if status == "processing" else created)
         kind = _OAI_KIND.get(jtype, jtype)
         first = first_of.get((conv, msg))
-        # A message in a room that reads its answers aloud ends in `speak`, engraved from
-        # arrival so the strip never grows a station mid-walk. Only a message's own chain
-        # speaks: the router writes the speech job behind that message's answer.
-        speak = [{"name": "speak", "st": "wait"}] if tts and msg else []
+        # A message in a room that reads its answers aloud ends in `rewrite` and `speak`,
+        # engraved from arrival so the strip never grows a station mid-walk. Only a message's
+        # own chain speaks: the router writes the speech job behind that message's answer.
+        speak = _oai_engraved_speech() if tts and msg else []
         if jtype == "transcribe":
             acts = [{"name": "transcribe", "st": st, "since": since},
                     {"name": "reply", "st": "wait"}, *speak]
@@ -1467,16 +1619,18 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
             acts = [{"name": first, "st": "done"},
                     {"name": "reply", "st": st, "since": since}, *speak]
         elif jtype == "speak_reply":
-            # The message's last link: its walk before it is done, and the station fills from
-            # its render (tts_jobs, via `renders`). A speech job with no chain behind it — one
-            # written before it carried its message — keeps the one station it has.
-            act = {"name": "speak", "st": st, "since": since}
+            # The message's last link: its walk before it is done, then the job's own two
+            # stations — `rewrite` from the worker's record of it, `speak` filled from its render
+            # (tts_jobs, via `renders`) ([[hub-oai-listening-stage]]). A speech job with no chain
+            # behind it — one written before it carried its message — keeps its own two alone.
+            own = _oai_speech_walk(jid, status, _ep(created), _ep(picked), rewrites, now,
+                                   degraded)
             if (conv, msg) in chained:
                 kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
                 acts = [*([{"name": first, "st": "done"}] if first else []),
-                        {"name": "reply", "st": "done"}, act]
+                        {"name": "reply", "st": "done"}, *own]
             else:
-                acts = [act]
+                acts = own
             if status == "processing" and renders is not None:
                 renders[_OAI_SPEAK_RENDER.format(job_id=jid)] = (since, acts)
         elif jtype == "briefing_assemble":
@@ -1493,9 +1647,11 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                 renders[_OAI_BRIEFING_RENDER.format(date=date)] = (since, acts)
         else:
             acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}, *speak]
-        rows.append((start_of.get((conv, msg), _ep(created)),
-                     {"key": _oai_key(jid, conv, msg), "kind": kind, "vault": vault,
-                      "room": title, "lane": lane, "acts": acts}))
+        row = {"key": _oai_key(jid, conv, msg), "kind": kind, "vault": vault,
+               "room": title, "lane": lane, "acts": acts}
+        if status == "processing":
+            claimed.add(id(row))
+        rows.append((start_of.get((conv, msg), _ep(created)), row))
     for mid, row in held.items():
         rows.append((start_of.get(mid), row))
     # The messages and jobs that have just ended ride the same list, each with `ended`, so
@@ -1509,7 +1665,7 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
     # between the open-rows read and the chain scan is open in one and ended in the other;
     # it ends on the next tick (found in review, 2026-10-01, by committing a completion
     # between the two reads).
-    rows = _oai_one_row_per_message(rows)
+    rows = _oai_one_row_per_message(rows, claimed)
     walking = {row["key"] for _, row in rows}
     rows.extend((start_of.get(mid), row) for mid, row in finished if row["key"] not in walking)
     rows.extend(entry for entry in solo if entry[1]["key"] not in walking)
@@ -1708,8 +1864,9 @@ def tts_jobs(degraded: list[str], now: float | None = None,
     after the claim — a briefing's name is its date, so a retry must not read the render an
     earlier attempt left behind, and a restarted speech job must not read its first render
     (both stamps are msa2's one clock). Once that render exists, every station before `speak`
-    is done: the job has handed its work to the card. No row yet and a `failed` one (the worker
-    ends its job on the next poll) leave the walk as built.
+    is done: the job has handed its work to the card — a spoken answer's `rewrite` among them,
+    which keeps its `warn` when the answer was read as written ([[hub-oai-listening-stage]]). No
+    row yet and a `failed` one (the worker ends its job on the next poll) leave the walk as built.
     """
     now = time.time() if now is None else now
     if not os.path.exists(TTS_DB):
@@ -1803,7 +1960,7 @@ def tts_jobs(degraded: list[str], now: float | None = None,
             continue
         row = mine[-1]
         for station in walk[:-1]:
-            station["st"] = "done"
+            station["st"] = "done"          # a yellow rewrite stays yellow: its `warn` is kept
         if row[1] == "done":
             walk[-1].update(st="on", p=1.0, post="posting")
         else:

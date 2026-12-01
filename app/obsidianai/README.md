@@ -516,12 +516,18 @@ any render ahead of it, in the speech lane and in the portal's one worker — by
   and the submit never is, since sent twice it renders twice (`POLL_RETRY` in
   `src/worker/tts_client.py`, since 2026-11-03: until then one dropped poll lost the voice message
   of a render the portal went on to finish).
-- **On the wall:** the message's strip ends in a `speak` station, filled with the render's
-  pieces as the engine counts them ([[hub-oai-speak-stage]]). Two facts make that exact rather
-  than guessed: `speak_reply` carries the message that started its chain, like `transcribe` and
-  `ask_claude` do, and its render is named `speak_reply-<job id>` at the portal
-  (`RENDER_FILENAME`). hosts/msa2/hoststats reads both, and its gate checks its copy of that name
-  against this file.
+- **On the wall:** the message's strip ends in two stations, `rewrite` and `speak`. `speak` is
+  filled with the render's pieces as the engine counts them ([[hub-oai-speak-stage]]). Two facts
+  make that exact rather than guessed: `speak_reply` carries the message that started its chain,
+  like `transcribe` and `ask_claude` do, and its render is named `speak_reply-<job id>` at the
+  portal (`RENDER_FILENAME`). hosts/msa2/hoststats reads both, and its gate checks its copy of
+  that name against this file. `rewrite` is the model turn before it, read from the job's own
+  record ([[hub-oai-listening-stage]]): the handler writes when the rewrite began and ended, and
+  which text the job went on to read, to `/data/speech-rewrites.json`
+  (`src/worker/rewrite_record.py`, best effort — a write that fails is logged and the speech goes
+  on). An answer read as written ticks `rewrite` in yellow; it happened four times in October,
+  each a rewrite the model refused. hoststats' gate writes a record through that module and reads
+  it back.
 
 ### Repository / room map
 
@@ -873,7 +879,9 @@ no list to keep (ADR-0095 §4), and the old way left the worker with the second 
   — goes 30 days after it was written, by the container's own tmpfiles rules and daily clean
   (`container.nix`; `tests/test_audio_ages_out.py` holds each folder the code names to a rule,
   [[audio-ages-out]]). The copies posted to a room live in Matrix, a year after anyone last
-  opened them (ADR-0053); the portal keeps its own for 30 days (`app/tts/README.md`).
+  opened them (ADR-0053); the portal keeps its own for 30 days (`app/tts/README.md`). The speech
+  lane's record of its rewrites for the wall, `/data/speech-rewrites.json`, keeps an hour of them
+  and drops the rest at each write (`src/worker/rewrite_record.py`).
 - **Backup**: state is **Kopia-exempt** — it is reconstructible (the vaults are
   the durable record, in git; CLI sessions are ephemeral by design). The vault
   *content* is backed up as the `campaigns/*` repos already are

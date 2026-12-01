@@ -254,3 +254,28 @@ device that specialises over the contract's shape, picked by a payload key of it
 
 What the band shows, what the shelf's chip and the menu say, and what each part writes is ADR-0102's
 amendment of this date. Nothing is built; the build is [[press-on-the-wall]]'s.
+
+## Amendment (2026-12-01): a done act may carry `warn`, and draws a yellow tick
+
+Decider: Daniel, in [[hub-wall-redesign]] #2, asked how a spoken answer's rewrite for listening
+should look when it fails and the answer is read as written (the agent had offered the press's
+`skip` or a plain tick): *"it has happened. perhaps a yellow checkmark"*. How it is carried is the
+agent's, below.
+
+An act that is `done` may carry **`warn`**: a few words saying the stage ended, but not as it
+should — the work went on without what the stage was for. The wall draws its tick in the warn
+register (`--warn`, the hue the page already uses for *yellow*). It is a field on a `done` act and
+not a state of `st`, so every law that reads `done` keeps reading it: `curAct` walks past it,
+`laneCls` never reds a lane for it, and a lap that holds one is still a pass. A page from before
+the field draws a plain tick.
+
+- **The first producer is hoststats' `rewrite` station** ([[hub-oai-listening-stage]]): the one
+  model turn that rewrites a spoken answer for listening, read from the worker's own record of it.
+  When the model refused or failed, the answer was read as written — four times in October — and
+  the station is ticked with `warn: "read as written"`, which the message's strip also puts in its
+  note while it walks.
+
+Proof: `check.py --scenario rewrite` draws the yellow tick live and in a green lap from what
+hoststats' own producers make of obsidianai's own migrations and record writer, and holds the
+disc's fill to the stylesheet's `--warn`; hoststats' suite holds the field through the render's
+fill, which ticks every station before `speak`.
