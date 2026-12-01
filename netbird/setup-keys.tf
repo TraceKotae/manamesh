@@ -568,6 +568,21 @@ resource "netbird_setup_key" "daniel_pixel6" {
   ]
 }
 
+resource "netbird_setup_key" "daniel_pixel11pro" {
+  # Daniel's Pixel 11 Pro (2026-12-01), the Pixel 6's successor — identity only, its acc_*
+  # membership lands declaratively once it has enrolled. A setup key and never the app's login:
+  # a login enrolls a peer tied to a NetBird user that expires daily (measured 2026-12-01,
+  # [[pixel11pro-on-mesh]]; ADR-0013).
+  name           = "frd-me-pixel11pro"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_me_pixel11pro.id,
+  ]
+}
+
 resource "netbird_setup_key" "robin_pixel6" {
   name           = "frd-robin-pixel6"
   type           = "one-off"

@@ -95,6 +95,14 @@ resource "netbird_group" "frd_me_pixel6" {
   name = "frd_me_pixel6"
   lifecycle { create_before_destroy = true }
 }
+# Daniel's Pixel 11 Pro (2026-12-01, [[pixel11pro-on-mesh]]) — the Pixel 6's successor, a device
+# of its own (new-user-onboarding.md §7). Identity only, like every frd_* group: its grants land by
+# the peer's name once it has enrolled with its setup key. It reports its codename "grizzly" as
+# its hostname; the peer is renamed daniel-pixel11pro at enrollment, as the Pixel 6's was.
+resource "netbird_group" "frd_me_pixel11pro" {
+  name = "frd_me_pixel11pro"
+  lifecycle { create_before_destroy = true }
+}
 # kira-* — the SECOND FRIEND (2026-06-13). Her first PC, DESKTOP-EXAMPLE2 (frd_kira_mainpc),
 # left the mesh on 2026-11-13 when it passed to someone else ([[kira-new-pc]]): its grants,
 # lookup, group, key and output in one change, the peer deleted after it applied. Her new PC:
