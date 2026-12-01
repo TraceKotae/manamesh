@@ -513,7 +513,11 @@
   # pipeline lane since Phase 8 item 2 / P1 + the edgewalk lane since 2026-07-15 + the
   # nixci-gate lane since 2026-11-14).
   # Rendered to a FIXED path that the pod bind-mounts READ-ONLY over
-  # /etc/gitlab-runner/config.toml — the tokens never touch git or the Nix store.
+  # /etc/gitlab-runner/config.toml — the tokens never touch git, the Nix store or a disk
+  # (/run/secrets.d is a ramfs, read 2026-12-01).
+  # A bind takes the file as rendered when the container is made; the pod follows a rotation
+  # because a new value in app/gitlab-runner/secrets.yaml restarts it (modules/service-pod.nix,
+  # [[lane2-sops-binds]]).
   sops.templates."gitlab-runner-config.toml" = {
     path = "/run/secrets/rendered/gitlab-runner-config.toml";
     content = builtins.replaceStrings
@@ -1918,12 +1922,9 @@
     dir = ../../app/factorio;
     netbird.keyFile = config.sops.templates."factorio-nb.env".path;
     images = [ (import ../../app/factorio/image.nix { pkgs = imagePkgs; }) ];
-    environmentFiles = [
-      # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
-      # /factorio/config/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/845).
-      "${pkgs.writeText "factorio-app.env"
-        "FACTORIO_RCONPW_FILE=${config.sops.secrets."factorio_rcon_password".path}"}"
-    ];
+    # The rcon secret is bound in compose.yaml by its literal path (0440/845), where the pod
+    # module traces it; a store env file handed compose that path until 2026-12-01
+    # ([[lane2-sops-binds]]).
   };
 
   # minecraft — the modded server (app/minecraft/, ADR-0045 cycle 2): the Create Aeronautics
@@ -1948,12 +1949,7 @@
     dir = ../../app/minecraft;
     netbird.keyFile = config.sops.templates."minecraft-nb.env".path;
     images = [ (import ../../app/minecraft/image.nix { pkgs = imagePkgs; }) ];
-    environmentFiles = [
-      # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
-      # /run/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/846).
-      "${pkgs.writeText "minecraft-app.env"
-        "MINECRAFT_RCONPW_FILE=${config.sops.secrets."minecraft_rcon_password".path}"}"
-    ];
+    # The rcon secret is bound in compose.yaml by its literal path (0440/846) — factorio's shape.
   };
 
   # games — games.manamesh.org + map.manamesh.org, the games dashboard (ADR-0045/0058) — is a

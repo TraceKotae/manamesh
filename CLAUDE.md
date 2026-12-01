@@ -89,8 +89,8 @@ ADR. Investigate the code, docs and live estate related to the task thoroughly.
   Editing is full of silent traps, so **follow `docs/runbook-sops.md` for any sops edit**
   and verify the recipient set after writing (`tools/sops-recipients.py`): a wrong one is
   good ciphertext to every other check and fails only when the box activates.
-  Never bind-mount a path sops manages: the bind keeps a stale or dangling copy after a
-  rotation. How each kind of service reads its secrets: `new-service-onboarding.md` §4.
+  Bind no sops path into a lane-1 container and no sops directory anywhere; a pod binds one
+  declared file. How each kind of service reads its secrets: `new-service-onboarding.md` §4.
 - **Everything autoupdates** (Daniel) through **the press**, save what `update-guide.md`
   lists as moved by hand, each by decision. Read the guide before touching updates, never
   re-derive it.

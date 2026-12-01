@@ -107,7 +107,7 @@ in
     # games dashboard — a lane-1 container since 2026-08-30 — decrypts ITS OWN copy inside
     # (app/games/secrets-container.yaml), so the token is encrypted twice for good and a
     # rotation edits both envelopes (app/games/container.nix); the RCON password is ALSO bind-mounted
-    # into the factorio pod as the image's /factorio/config/rconpw (services.nix), where
+    # into the factorio pod as the image's /factorio/config/rconpw (app/factorio/compose.yaml), where
     # the game reads it as the non-root factorio user (uid 845) — hence gid-845
     # group-read (root 0400 would be unreadable after the container's privilege drop).
     users.groups.games-factorio.gid = 845;
@@ -153,6 +153,13 @@ in
       after = [ "network-online.target" "netbird-mesh.service" "docker.service" ];
       wants = [ "network-online.target" ];
       path = [ pkgs.systemd pkgs.docker ];
+      # The daemon reads its token and both RCON passwords once, as it starts (games_control.py,
+      # main), so a new value in any of their files restarts it. Without that, a rotated RCON
+      # password reads as -1 players, which the reaper counts as occupied, so that server would
+      # never stop, with nothing red ([[lane2-sops-binds]]; modules/service-pod.nix says why a
+      # trigger and not sops-nix's restartUnits).
+      restartTriggers = map (s: config.sops.secrets.${s}.sopsFile)
+        [ "games_control_token" "factorio_rcon_password" "minecraft_rcon_password" ];
       serviceConfig = {
         ExecStart = "${pkgs.python3}/bin/python3 ${gamesDir}/games_control.py ${daemonConfig}";
         Restart = "on-failure";

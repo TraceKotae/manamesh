@@ -158,8 +158,11 @@ when the next re-seed is due.
   The one-off setup key is spent, so this is a fresh enrollment: on the applier (forgebee),
   `sudo manamesh-tofu taint netbird_setup_key.claude_usage && sudo manamesh-tofu apply`,
   then give the container the new key ONCE — the NixOS netbird module reads it from
-  a `NB_SETUP_KEY_FILE` credential (a host-rendered sops file bind-mounted in; the key
-  never lands in the repo in plaintext) — and expect a **new mesh IP**.
+  its `login.setupKeyFile`, a file the container decrypts itself by lane 1's recipe
+  (`new-service-onboarding.md` §4: an age identity and a file of its own, as exit's and
+  claude's containers have; the key never lands in the repo in plaintext). Never a
+  host-rendered sops file bound in: nothing restarts a lane-1 container on a new value,
+  and `modules/service-pod.nix` refuses the bind at the gate — and expect a **new mesh IP**.
 - **Mesh IP changed** (only on a re-enrollment): update the pinned IP in **two**
   places — `claudeUsageUrl` in `app/obsidianai/container.nix` and the probe URL
   in `control/watchpi/gatus/config.yaml` — then redeploy both. Read the new IP with

@@ -384,6 +384,9 @@ in
       settings.priority = 30;
       settings.enable_compression = true;
     };
+    # harmonia takes the key as a credential, copied as the unit starts, so a new key restarts it
+    # and the cache never signs with the one before a rotation ([[lane2-sops-binds]]).
+    systemd.services.harmonia.restartTriggers = [ config.sops.secrets.nixcache_signing_key.sopsFile ];
     networking.firewall.interfaces.wt0.allowedTCPPorts = [ 5000 manifestPort ];
 
     # The manifest's door (ADR-0078's amendment of 2026-11-13): buildpi's server for the same

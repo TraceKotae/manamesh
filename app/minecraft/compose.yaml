@@ -118,7 +118,7 @@ services:
       # sync to clients at login: zero client downloads, JEI lists them. Datapack edits change
       # the app store path -> the pod bounces at deploy like any pack change (time merges).
       - ./datapacks/manamesh:/data/world/datapacks/manamesh:ro
-      - ${MINECRAFT_RCONPW_FILE:?set MINECRAFT_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/run/rconpw:ro
+      - /run/secrets/minecraft_rcon_password:/run/rconpw:ro # one declared sops file, literal (modules/service-pod.nix)
       # BlueMap (ADR-0045 cycle 2): declarative config overrides (sparse HOCON, RO — BlueMap
       # only generates-if-absent) + the shared tile/webapp dir the games nginx serves statically
       # at map.manamesh.org (external-static mode: map stays browsable while the server sleeps).

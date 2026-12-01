@@ -73,6 +73,10 @@ in
       after = [ "network-online.target" "netbird-mesh.service" ];
       wants = [ "network-online.target" ];
       path = [ pkgs.systemd ];
+      # The daemon reads its token once, as it starts (update_control.py, main), and the hub's copy
+      # restarts with its container, so a new value in app/hub/secrets.yaml restarts this too, or
+      # the wall's button would be refused with nothing red ([[lane2-sops-binds]]).
+      restartTriggers = [ config.sops.secrets."update_control_token".sopsFile ];
       serviceConfig = {
         ExecStart = "${pkgs.python3}/bin/python3 ${src}/update_control.py ${daemonConfig}";
         Restart = "on-failure";

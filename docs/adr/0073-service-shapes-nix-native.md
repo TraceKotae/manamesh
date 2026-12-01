@@ -381,3 +381,18 @@ The rules of what an update moves left the old program's file for one of their o
 `hosts/msa2/press/rules.py`, with their checks and every rule as it was, and the rest of that file
 and its module were deleted ([[press-rules-own-file]];
 [ADR-0102](0102-the-press-in-three-parts.md), its amendment of the day).
+
+## Amendment (2026-12-01): rule 2 by shape, and a rotation reaches every reader
+
+Daniel's call (D1 b, [[lane2-sops-binds]]): rule 2 is read by shape. A lane-1 container decrypts its
+own file inside and binds no sops path: nothing restarts it when a value changes, so a bind would
+hold the value from before a rotation for as long as it runs. A pod reads its secrets from env files
+its host renders, or binds the one declared file a seat needs, read-only, by its literal path —
+docker's own way to hand a container a secret file — and never a directory of them, which would hand
+it the box's age key or every secret. Both are snapshots taken when docker makes the container (on
+2026-12-01 the runner's bound config was generation 1's copy, deleted, on a box at generation 59), so
+what follows a rotation is the restart: a new value in any sops file a pod reads, its own folder's or
+another's, restarts it, and the pod module refuses what it cannot trace (`modules/service-pod.nix`).
+A host daemon that reads a value once as it starts takes its files as restart triggers the same way.
+Before this, livekit, kestra and hello read values another folder's file held, and games-control,
+update-control, agenda-control and harmonia read theirs once, with nothing to restart them.

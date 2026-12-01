@@ -98,6 +98,10 @@ in
       after = [ "network-online.target" "netbird-mesh.service" ];
       wants = [ "network-online.target" ];
       path = [ pkgs.curl ];
+      # systemd copies each credential below as the unit starts, so a new value in any of their
+      # files restarts it, or it would keep the copy from before a rotation ([[lane2-sops-binds]]).
+      restartTriggers = map (s: config.sops.secrets.${s}.sopsFile)
+        [ "agenda_control_token" "taskmesh_todoist_token" "kestra_basic_auth_password" ];
       serviceConfig = {
         ExecStart = "${pkgs.python3}/bin/python3 ${src}/agenda_control.py ${daemonConfig}";
         Restart = "on-failure";

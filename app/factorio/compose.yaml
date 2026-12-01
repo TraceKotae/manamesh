@@ -18,8 +18,9 @@
 # ([[press-recipe-versions]], 2026-09-03).
 #
 # RCON (tcp 27015) is bound in the pod netns but appears in NO mesh policy — only games-control
-# on the host reads it (docker-bridge IP) for player counts. The password renders from sops
-# (services.nix) and is mounted as the image's expected /factorio/config/rconpw.
+# on the host reads it (docker-bridge IP) for player counts. The password is a sops secret
+# (app/factorio/secrets.yaml), bound by its literal path as the image's expected
+# /factorio/config/rconpw: the pod restarts when that file changes (modules/service-pod.nix).
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `factorio`). Kernel-mode WireGuard is
@@ -80,7 +81,7 @@ services:
       - ./config/server-settings.json:/factorio/config/server-settings.json:ro
       - ./config/server-adminlist.json:/factorio/config/server-adminlist.json:ro
       - ./config/map-gen-settings.json:/factorio/config/map-gen-settings.json:ro # world recipe — used at CREATION only (richness 3x)
-      - ${FACTORIO_RCONPW_FILE:?set FACTORIO_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/factorio/config/rconpw:ro
+      - /run/secrets/factorio_rcon_password:/factorio/config/rconpw:ro # one declared sops file, literal (modules/service-pod.nix)
     restart: unless-stopped              # crash self-heal while RUNNING; a systemctl stop still downs the stack
 
 volumes:

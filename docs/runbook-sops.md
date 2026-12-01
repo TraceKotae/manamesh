@@ -140,7 +140,14 @@ on the stale key, with its service down (read from the unit, not fired yet).
 
 More than its diff suggests. A pod's `secrets.yaml` is part of the pod's store source, so
 new ciphertext restarts every running pod whose file changed, although no value did; and a
-container that decrypts its own file restarts when that file changes. Re-keying every
+container that decrypts its own file restarts when that file changes. Since 2026-12-01 a file
+also restarts every running pod and host daemon that reads a value from it outside its own
+folder ([[lane2-sops-binds]]): `app/matrix/secrets.yaml` restarts livekit too, the five
+folders kestra reads from restart kestra, `app/hub/secrets.yaml` restarts update-control and
+agenda-control, the games' three files restart games-control, and the cache's key file
+restarts harmonia. `systemctl show` does not list a unit's triggers; `systemctl cat <unit>`
+names a store file under `X-Restart-Triggers=`, and that file lists them (read 2026-12-01).
+Re-keying every
 file therefore restarts every running pod and those containers on msa2 in one landing —
 on 2026-10-01 the dry activation listed fifteen pods, six containers and
 `foundryvtt-smoke-start`, and nothing on nas or kopia. No reboot. Pick the moment, and

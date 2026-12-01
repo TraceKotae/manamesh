@@ -26,6 +26,9 @@
 #     NetBird client the estate runs — see `logsWarn` below.
 #   * the PAGE RULE: every nginx seat that serves pages mounts the estate's page rule
 #     (modules/nginx-page-revalidate.nix) — see `nginxSeats` below.
+#   * the SOPS TRACE: a new value in any sops file a pod reads, its own folder's or
+#     another's, restarts it, and what the trace cannot read is refused; a lane-1
+#     container binds no sops path at all — see `outsideSopsFiles` below.
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
@@ -216,7 +219,8 @@ let
           # What is NOT filtered out: the pod's sops file (`secrets.yaml`, ciphertext). It is
           # an eval input like the `.nix` files below, yet it stays in, and that is
           # load-bearing: the rehash it causes is what restarts a pod when one of its secrets
-          # changes (`restartUnits` on a pod secret is the exception — `git grep restartUnits`).
+          # changes; a value the pod reads from another folder's file restarts it through
+          # `outsideSopsFiles` instead ([[lane2-sops-binds]]).
           # The price is that a re-key — new ciphertext, the same values — restarts every
           # running pod whose file it touched: fifteen in one landing on 2026-10-01
           # (docs/runbook-sops.md, "What a re-key restarts").
@@ -390,7 +394,11 @@ let
           # with them via ExecStartPre/Environment).
           # The sidecar drv is in here too, so a bump of the ONE recipe file bounces
           # every pod — which is exactly the fleet move this shape exists to make cheap.
-          restartTriggers = [ src ] ++ allImages;
+          # Last, each sops file the unit reads outside the pod folder (`outsideSopsFiles`),
+          # so a value another folder holds restarts the pod as its own file's do; a pod that
+          # reads none keeps the list, and its unit, as they were ([[lane2-sops-binds]]).
+          restartTriggers = [ src ] ++ allImages
+            ++ outsideSopsFiles pod (lib.optional (keyFile != null) keyFile ++ envFiles);
 
           serviceConfig = {
             Type = "oneshot";
@@ -581,6 +589,95 @@ let
   # the image's own default is INFO, so a seat that declares nothing logs at INFO.
   logsWarn = block:
     builtins.match ".*\n      NB_LOG_LEVEL:[[:space:]]+[$][{]NB_LOG_LEVEL:-warn[}]([[:space:]].*)?" block != null;
+
+  # ── what a pod reads from sops, and the restart that follows a rotation (2026-12-01,
+  #    [[lane2-sops-binds]]; ADR-0073 rule 2 as amended that day) ──
+  #
+  # A CONTAINER READS A SECRET AS IT WAS WHEN DOCKER MADE THE CONTAINER: compose sets an env var
+  # then, and a bind takes the file sops-nix had rendered then — on 2026-12-01 the runner's
+  # config.toml was generation 1's copy, deleted, on a box at generation 59, equal to the live one
+  # only because nothing had rotated. So a pod follows a rotation by restarting, and a switch
+  # restarts a running pod whose unit changed. Its own folder's sops file rides in `src` and does
+  # that. A value it read from ANOTHER folder's file changed nothing its unit held, and the pod kept
+  # the old one with nothing red: livekit the LiveKit key in app/matrix, kestra fourteen values in
+  # five folders, hello its setup key in secrets/ (an eval of msa2's 25 pods, 2026-12-01). So every
+  # sops file a pod reads outside its folder is one of its restart triggers, traced from what it
+  # reads: its env files, and each sops path its compose file names — a template by the secrets its
+  # content's placeholders name.
+  #
+  # NOT sops-nix's `restartUnits`: on these hosts sops-nix runs in the activation script, where a
+  # restart it asks for STARTS a unit that was not running — a manual-start game pod would boot at
+  # a rotation — and 26.05's switch-to-configuration calls that way deprecated, to go in 26.11
+  # (read in switch-to-configuration-ng, 2026-12-01; [[sops-restart-units-2611]]). A restart trigger
+  # restarts only a running unit, as `src` does.
+  #
+  # WHAT THE TRACE CANNOT READ IS REFUSED (the assertions below), so nothing it misses passes:
+  #   * an env file that is no sops secret or template this host declares — a store file, or a file
+  #     some unit writes, holds what nothing here reads (factorio and minecraft handed compose their
+  #     secret's PATH in a store file until 2026-12-01);
+  #   * a template with no content: built from `file`, which the trace does not read;
+  #   * a path under /run/secrets in the compose file that no secret or template declares — a
+  #     directory there hands the container age-keys.txt or every rendered secret, and a name
+  #     nothing renders is a directory docker makes in its place;
+  #   * a bind source in a ''${VAR} the unit does not set itself (compose would take it from an env
+  #     file, which holds secrets, never a path), or sets to a path sops renders: a seat binds a
+  #     sops file by its literal path, so the trace reads it in the compose file.
+  # A bind of ONE declared file is how a pod hands a seat a secret file — docker's own way (compose
+  # delivers a secret "by bind-mounting a single file") — and it follows a rotation as an env var
+  # does. A lane-1 container is the other case: nothing restarts it when a value changes, so it
+  # decrypts its own file inside and binds no sops path at all (refused at the end of this file).
+  sopsSecrets = config.sops.secrets;
+  placeholderSecret = lib.listToAttrs
+    (lib.mapAttrsToList (n: p: lib.nameValuePair (toString p) n) config.sops.placeholder);
+  templateSecrets = t: lib.unique (lib.concatMap
+    (m: lib.optional (placeholderSecret ? ${lib.head m}) placeholderSecret.${lib.head m})
+    (lib.filter builtins.isList (builtins.split "(<SOPS:[0-9a-f]+:PLACEHOLDER>)" t.content)));
+  # Every path sops-nix renders on this host, and the secrets each carries.
+  sopsPathSecrets =
+    lib.mapAttrs' (n: s: lib.nameValuePair s.path [ n ]) sopsSecrets
+    // lib.mapAttrs' (n: t: lib.nameValuePair t.path (templateSecrets t)) config.sops.templates;
+  sopsTemplateAt = lib.mapAttrs' (n: t: lib.nameValuePair t.path t) config.sops.templates;
+  # The compose file as code: each line up to its comment, so prose that names a path is no use of it.
+  composeCode = pod:
+    map (l: lib.head (builtins.split "(^|[[:space:]])#" l)) (lib.splitString "\n" (composeText pod));
+  # Each path under /run/secrets the compose file names, in any key — a volume, `source:`, `file:`.
+  composeSopsPaths = pod: lib.unique (lib.concatMap
+    (l: map lib.head (lib.filter builtins.isList (builtins.split "(/run/secrets[^[:space:]:\"',}]*)" l)))
+    (composeCode pod));
+  # Each ''${VAR} a bind source starts with: `- ''${VAR…}:target`, `source: ''${VAR…}`, `file: ''${VAR…}`.
+  composeVarSources = pod: lib.unique (lib.concatMap
+    (l:
+      let
+        short = builtins.match "[[:space:]]*-[[:space:]]+[\"']?[$][{]([A-Za-z_][A-Za-z0-9_]*)[^}]*[}]:.*" l;
+        long = builtins.match "[[:space:]]*(-[[:space:]]+)?(source|file):[[:space:]]+[\"']?[$][{]([A-Za-z_][A-Za-z0-9_]*).*" l;
+      in lib.optional (short != null) (lib.head short) ++ lib.optional (long != null) (lib.elemAt long 2))
+    (composeCode pod));
+  # Every env file a pod's units read, the setup key's included; a path's store context is dropped,
+  # since it names no secret and an attribute name may not carry one.
+  podEnvFiles = pod: map builtins.unsafeDiscardStringContext
+    (lib.optional (pod.netbird.keyFile != null) pod.netbird.keyFile ++ pod.environmentFiles
+      ++ lib.concatMap (i: lib.optional (i.netbird.keyFile != null) i.netbird.keyFile ++ i.environmentFiles)
+        (lib.filter (i: i.enable) (lib.attrValues pod.instances)));
+  # The sops files a unit reads that `src` does not carry: those outside the pod's folder.
+  outsideSopsFiles = pod: envFiles:
+    let
+      files = map (s: sopsSecrets.${s}.sopsFile)
+        (lib.concatMap (p: sopsPathSecrets.${p} or [ ])
+          (map builtins.unsafeDiscardStringContext envFiles ++ composeSopsPaths pod));
+    in lib.unique (lib.filter (f: !(lib.hasPrefix "${toString pod.dir}/" (toString f))) files);
+  # The units a pod runs as (`mkPod`): one, or one per enabled instance.
+  podUnits = name: pod:
+    if pod.instances == { } then [ "manamesh-pod-${name}" ]
+    else map (i: "manamesh-pod-${name}-${i}") (lib.attrNames (lib.filterAttrs (_: i: i.enable) pod.instances));
+  # A lane-1 container's binds, as the host paths they read.
+  containerBinds = lib.concatLists (lib.mapAttrsToList
+    (cname: c: lib.mapAttrsToList
+      (mountPoint: b: {
+        inherit cname;
+        host = builtins.unsafeDiscardStringContext (toString (if b.hostPath == null then mountPoint else b.hostPath));
+      })
+      c.bindMounts)
+    config.containers);
 in {
   imports = [ ./gpu.nix ./nginx-page-revalidate.nix ];
 
@@ -786,7 +883,8 @@ in {
     }));
   };
 
-  config = lib.mkIf (enabledPods != { }) {
+  config = lib.mkMerge [
+  (lib.mkIf (enabledPods != { }) {
     # The license guard (ADR-0028): counts ENABLED instances per pod against
     # maxEnabledInstances. Eval-time, so the flake-check gate catches a
     # both-worlds-on PR before it can ever reach `deploy`.
@@ -954,9 +1052,87 @@ in {
           assertion = shared == [ ];
           message = "manamesh.pods.${name}: ${lib.concatStringsSep ", " shared} named by more than one image — the unit's env keeps the first, so compose and the estate GC's keep-set never see the others (modules/service-pod.nix).";
         })
-      enabledPods;
+      enabledPods
+    # What a pod reads from sops is read whole here (`outsideSopsFiles` above), or refused: every env
+    # file a declared sops secret or template, and a template one the trace can read.
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: map
+        (p: {
+          assertion = sopsPathSecrets ? ${p} && (sopsTemplateAt.${p}.content or "secret") != "";
+          message = if !(sopsPathSecrets ? ${p}) then ''
+            manamesh.pods.${name}: it reads the env file ${p}, which is no sops secret or template
+            this host declares. A pod's env files are sops runtime files (ADR-0009), so the module can
+            trace what each carries and restart the pod when it changes; a store file, or a file some
+            unit writes, holds what nothing reads here. A path a seat binds is written in compose.yaml
+            ([[lane2-sops-binds]], modules/service-pod.nix).
+          '' else ''
+            manamesh.pods.${name}: it reads the template ${p}, which has no content — built from
+            `file`, which the module does not read, so a change to a secret it renders could not
+            restart the pod. Write it as `content` ([[lane2-sops-binds]], modules/service-pod.nix).
+          '';
+        })
+        (podEnvFiles pod))
+      enabledPods)
+    # Each path under /run/secrets a compose file names is one file sops renders: never a directory
+    # of them, never a name nothing renders.
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: map
+        (p: {
+          assertion = sopsPathSecrets ? ${p};
+          message = ''
+            manamesh.pods.${name}: its compose.yaml names ${p}, which no sops secret or template
+            on this host renders. A seat binds ONE declared file, by its literal path: a directory
+            there hands the container age-keys.txt or every rendered secret, and a name nothing
+            renders becomes a directory docker makes in its place ([[lane2-sops-binds]],
+            modules/service-pod.nix).
+          '';
+        })
+        (composeSopsPaths pod))
+      enabledPods)
+    # A bind source in a ''${VAR} is a path the unit sets itself, and never one sops renders.
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: lib.concatMap
+        (unit: map
+          (var:
+            let
+              env = config.systemd.services.${unit}.environment;
+              value = if env ? ${var} && env.${var} != null
+                then builtins.unsafeDiscardStringContext (toString env.${var}) else null;
+            in {
+              assertion = value != null && !(lib.hasPrefix "/run/secrets" value || sopsPathSecrets ? ${value});
+              message = if value == null then ''
+                manamesh.pods.${name}: its compose.yaml binds ''${${var}}, which ${unit} does not set:
+                compose would take it from an env file, and an env file holds secrets, never a path to
+                bind. Set it in the unit's environment, or write the path ([[lane2-sops-binds]],
+                modules/service-pod.nix).
+              '' else ''
+                manamesh.pods.${name}: ${unit} sets ''${${var}}, which its compose.yaml binds, to
+                ${value}, a path sops renders. A seat binds a sops file by its literal path in
+                compose.yaml, where the module traces it and restarts the pod when it changes
+                ([[lane2-sops-binds]], modules/service-pod.nix).
+              '';
+            })
+          (composeVarSources pod))
+        (podUnits name pod))
+      enabledPods);
 
     virtualisation.docker.enable = lib.mkDefault true;
     systemd.services = lib.mkMerge (lib.mapAttrsToList mkPod enabledPods);
-  };
+  })
+  # A lane-1 container binds no path sops manages, on every host, pods or none (the head of the
+  # sops trace above says why).
+  {
+    assertions = map
+      (b: {
+        assertion = !(lib.hasPrefix "/run/secrets" b.host || sopsPathSecrets ? ${b.host});
+        message = ''
+          containers.${b.cname}: it binds ${b.host}, a path sops manages. Nothing restarts a lane-1
+          container when a value changes, so the bind would hold the value from before a rotation for
+          as long as the container runs, and a directory there holds every secret. The container
+          decrypts its own file inside (new-service-onboarding.md §4, lane 1; [[lane2-sops-binds]]).
+        '';
+      })
+      containerBinds;
+  }
+  ];
 }
