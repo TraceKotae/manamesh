@@ -2118,7 +2118,7 @@ Until 2026-11-29 nothing kept them on msa2 but a system's own closure, which hol
 nixpkgs tree that system was built from and nothing else. Read that morning, msa2 held every
 input of the five repos, and `sops-nix`, `disko`, `estate-lib` and manamesh's
 `nixpkgs-unstable` (207 MiB) had no root at all. Every box collects at the same hour as msa2
-(Monday night, [`estate-gc`](../../../modules/estate-gc.nix)), so a box that evaluated after
+(Monday night, `estate-gc`, estate-lib's `estate-gc.nix`), so a box that evaluated after
 it fetched those from GitHub, cache.nixos.org and the forge again
 ([[press-keeps-flake-inputs]]).
 
@@ -2151,7 +2151,7 @@ That inputs which could not be kept make the run `not prepared` is Daniel's call
 ## What is kept
 
 A run is kept seven days; then its folder goes, and with it the links that kept its six
-systems from msa2's weekly collection ([`estate-gc`](../../../modules/estate-gc.nix), Monday
+systems from msa2's weekly collection (`estate-gc`, estate-lib's `estate-gc.nix`, Monday
 night). Two runs stay whatever their age: the one that just ended, and the newest one that
 is prepared — so msa2's store never loses the last set of systems that built. Whether a
 later part may still take a run older than seven days is that part's rule. The newest

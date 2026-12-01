@@ -19,6 +19,11 @@
   `architecture/estate-lib`, which each repo imports as a flake input (Daniel: *"its time to go
   down the "proper" route"*). The fan-out duty below holds for the copies that still exist, until
   each set has moved ([[estate-lib-copies]]).
+- Since 2026-12-01 **the collector's copies are gone** ([[estate-lib-gc]]): the module and script the
+  Decision names live once in estate-lib, `estate-gc.nix` and `estate-gc/`, and each repo that runs
+  them imports them; the box hands in its horizon, its docker phase, the units besides the pods whose
+  images to keep and its Gatus row. The suite runs in the script's own build, on every box, where the
+  Consequences name `estate-gc-tests`, and the fan-out duty left with the copies.
 
 ## Context
 

@@ -191,7 +191,7 @@ GPU_PM = f"{GPU_SYS}/power"
 # Empty = no queue handed to this collector: the `queue` field is null, never an empty list.
 GPU_QUEUE_DIR = os.environ.get("MANAMESH_GPU_QUEUE_DIR", "")
 
-# estate-gc's receipt (modules/estate-gc.nix, ADR-0079) — this host's own copy;
+# estate-gc's receipt (estate-lib's estate-gc.nix, ADR-0079) — this host's own copy;
 # nas's and kopia's ride their hubstats blobs, already in the heavy lane.
 GC_RECEIPT = "/var/lib/estate-gc/receipt.json"
 # obsidianai's job queue, read DIRECTLY (no collector module): a local read-only

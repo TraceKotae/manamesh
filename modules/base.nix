@@ -121,7 +121,10 @@
   # reporters, each box's health publisher — runs without systemd's lines about each run that goes
   # well, while every line about one that fails stays, and so does what the unit prints itself
   # ([[reduce-log-noise]], estate-lib's quiet-timers.nix says what stays and where a unit's runs are read).
-  imports = [ "${estate-lib}/nix-settings.nix" "${estate-lib}/reverse-path.nix" "${estate-lib}/quiet-timers.nix" ];
+  # And the estate's garbage collector, below, whose module and script live in estate-lib
+  # ([[estate-lib-gc]]).
+  imports = [ "${estate-lib}/nix-settings.nix" "${estate-lib}/reverse-path.nix" "${estate-lib}/quiet-timers.nix"
+              "${estate-lib}/estate-gc.nix" ];
   environment.systemPackages = with pkgs; [ git vim ];
   time.timeZone = "Europe/Berlin";
   system.stateVersion = "25.11";
@@ -162,10 +165,11 @@
   # case, it just converges on the fallback tick.
   manamesh.deployPoke.enable = true;
 
-  # Weekly GC, one clock fleet-wide (ADR-0079): 90d + always current-plus-one for
-  # nix generations, then the store; msa2 adds the docker image prune in its own
-  # config. Before this, only msa2 GC'd at all — nas/kopia had accumulated every
-  # generation since June.
+  # Weekly GC, one clock fleet-wide (ADR-0079; estate-lib's estate-gc.nix): 90d + always
+  # current-plus-one for nix generations, then the store; msa2 adds the docker image prune
+  # in its own config. Before this, only msa2 GC'd at all — nas/kopia had accumulated every
+  # generation since June. No push: the receipt reaches the wall through hoststats and
+  # nas's and kopia's hubstats.
   manamesh.estateGc.enable = true;
 
   # sops-nix: each host decrypts its own secrets unattended using its SSH host key

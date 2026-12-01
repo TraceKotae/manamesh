@@ -56,9 +56,9 @@
 #     a deferred or failed load does not stop the flow sync, which has its own reasons to
 #     run and its own reasons never to fail a generation.
 #   * NO `Environment=<NAME>_IMAGE=` lines. Those exist in ci-images.nix so the estate GC
-#     can derive docker's keep-set (modules/estate-gc/estate_gc.py `is_image_unit`, which
-#     matches `manamesh-ci-images.service` and `manamesh-pod-*.service` — never this
-#     unit). This image lives in podman's graphroot, which docker's GC does not see and
+#     can derive docker's keep-set (estate-lib's estate-gc, which reads every
+#     `manamesh-pod-*.service` and the units msa2 names in `manamesh.estateGc.imageUnits`,
+#     `manamesh-ci-images.service` alone — never this unit). This image lives in podman's graphroot, which docker's GC does not see and
 #     must not be told about; the prune below is its housekeeping instead.
 #   * the prune, in two steps, because the second cannot work without the first. A converge
 #     that moves the image leaves the previous one UNTAGGED in the graphroot, and nothing

@@ -59,7 +59,7 @@
 #     runner takes its first job. Ordering does not propagate restarts — an image change
 #     never touches the runner.
 #   * Environment="<NAME>_<TAG>_IMAGE=name:tag" per image: the estate GC derives its docker
-#     keep-set from these lines (modules/estate-gc/estate_gc.py reads this unit by name), and
+#     keep-set from these lines (it reads this unit because msa2 names it, below), and
 #     a streamLayeredImage is created 1970-01-01, so an image the lines do not name sits on the
 #     90-day LastTagTime belt alone — and a run that loads nothing tags nothing, so no converge
 #     keeps it young any more. The tag is in the name because two images share one name:
@@ -140,8 +140,12 @@ in
       message = "manamesh.ciImages: ${drv.imageName}:${drv.imageTag} is not built from the images' package set — its recipe takes `{ pkgs = imagePkgs; }` (flake.nix, modules/images-overlay.nix; ADR-0080's amendment of 2026-11-23), or a release bump of the hosts moves it with them";
     }) cfg ++ [{
       assertion = sharedEnvNames == [ ];
-      message = "manamesh.ciImages: ${lib.concatStringsSep ", " sharedEnvNames} named by more than one image — the unit's Environment= keeps the first, and the estate GC's keep-set (modules/estate-gc/estate_gc.py) would never name the others (hosts/msa2/ci-images.nix)";
+      message = "manamesh.ciImages: ${lib.concatStringsSep ", " sharedEnvNames} named by more than one image — the unit's Environment= keeps the first, and the estate GC's keep-set (estate-lib's estate-gc.nix) would never name the others (hosts/msa2/ci-images.nix)";
     }];
+
+    # The estate GC reads a unit's <NAME>_IMAGE= lines only when the box names the unit (estate-lib's
+    # estate-gc.nix): without this line every image below would sit on the 90-day belt alone.
+    manamesh.estateGc.imageUnits = [ "manamesh-ci-images.service" ];
 
     systemd.services.manamesh-ci-images = {
       description = "manamesh CI tool images: docker load from the store (ADR-0075)";

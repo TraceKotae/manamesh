@@ -205,7 +205,7 @@
     { base = "172.16.0.0/12"; size = 24; }
   ];
 
-  # Weekly GC is fleet-wide now (modules/estate-gc.nix, ADR-0079 — same Mon 02:30
+  # Weekly GC is fleet-wide now (estate-lib's estate-gc.nix, ADR-0079 — same Mon 02:30
   # slot the old `nix.gc` held, widened 30d -> 90d with a keep-2 floor). This host
   # adds the docker phase: the estate's only docker host, measured 2026-08-16 at
   # 314 GB / 84% reclaimable with no GC ever ([[docker-retention-90d]]). Images are
