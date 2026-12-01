@@ -55,7 +55,8 @@
 # THE DEPLOY HEALTH CHECK asks the stub for a name unbound answers from its own configuration,
 # with resolved's cache bypassed: it proves resolved reaches unbound and unbound answers, and it
 # needs no internet, so a landing during a WAN outage is not rolled back for it. Its failure is
-# fired at build (checks.own-resolver-health-line) and on msa2 by hand with unbound stopped.
+# fired at build (checks.own-resolver-health-line) and by hand with unbound stopped, on msa2
+# (2026-11-30) and on nas (2026-12-01).
 # What it cannot see — unbound up but unable to reach the root — is the row `mesh_relays`.
 #
 # IN A LANE-1 CONTAINER the same module runs, imported into the container's own configuration

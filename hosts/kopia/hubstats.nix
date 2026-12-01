@@ -106,6 +106,14 @@ in
     output = "/run/hubstats/gear-doors.json";
   };
 
+  # What the row mesh_relays reads of this box — its lookup and its agent's relay
+  # (modules/mesh-relay-facts.nix, [[own-resolver-nas-kopia]]) — served beside filter.json on
+  # wt0:8731, where msa2 reads it.
+  manamesh.meshRelayFacts = {
+    enable = true;
+    output = "/run/hubstats/mesh-relays.json";
+  };
+
   systemd.timers.hubstats = {
     description = "Periodic tank pool usage snapshot (hub storage card)";
     wantedBy = [ "timers.target" ];

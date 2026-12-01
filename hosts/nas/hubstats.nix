@@ -90,6 +90,15 @@
   };
   systemd.services.gear-doors.unitConfig.ConditionPathIsMountPoint = "/tank";
 
+  # What the row mesh_relays reads of this box — its lookup and its agent's relay
+  # (modules/mesh-relay-facts.nix, [[own-resolver-nas-kopia]]) — written beside nas-filter.json on
+  # the tank msa2 reads it from, and only while the tank is there to write on.
+  manamesh.meshRelayFacts = {
+    enable = true;
+    output = "/tank/.hubstats/nas-mesh-relays.json";
+  };
+  systemd.services.mesh-relay-facts.unitConfig.ConditionPathIsMountPoint = "/tank";
+
   systemd.timers.tank-hubstats = {
     description = "Periodic tank pool usage snapshot (hub storage card)";
     wantedBy = [ "timers.target" ];

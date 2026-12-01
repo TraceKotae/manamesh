@@ -87,8 +87,8 @@ in
     description = "lan-accept-check's arguments as the reporter's unit runs them.";
   };
 
-  # The mesh addresses this file reads the boxes' facts servers at, for a second document that
-  # reads the same servers (lan-gear-doors.nix) — one home for each address.
+  # The mesh addresses this file reads the boxes' facts servers at, for the other documents that
+  # read the same servers (lan-gear-doors.nix, mesh-relay-reporter.nix) — one home for each address.
   options.manamesh.lanAcceptReporter.meshAddress = lib.mkOption {
     type = lib.types.attrsOf lib.types.str;
     readOnly = true;
@@ -98,7 +98,7 @@ in
 
   config = {
     manamesh.lanAcceptReporter.args = args;
-    manamesh.lanAcceptReporter.meshAddress = { inherit nixci forgebee wallbee; };
+    manamesh.lanAcceptReporter.meshAddress = { inherit kopia nixci forgebee wallbee; };
 
     systemd.services.lan-accept-reporter = {
       description = "Read every box's LAN-side firewall back and push the verdict to Gatus (ADR-0068 #9)";

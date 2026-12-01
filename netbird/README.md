@@ -293,7 +293,9 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   (Daniel, 2026-11-30) — by box, client and zone, read every five minutes
   (`hosts/msa2/mesh-relay-reporter.nix`). It reads msa2's own agent, its pods' sidecars and each
   lane-1 container that runs a resolver of its own — that container's lookup too, asked from
-  inside it; the other boxes join as each gets a resolver of its own ([[boxes-stay-on-mesh]]).
+  inside it — and nas and kopia, from what each asks of itself every five minutes and writes where
+  msa2 reads its facts (`modules/mesh-relay-facts.nix`); the boxes in repos of their own join as
+  each gets a resolver of its own ([[boxes-stay-on-mesh]]).
 
 ## What answers on a client's port ([[container-p2p-same-box]])
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """mesh-relay-check — the look behind the `mesh_relays` Gatus row ([[mesh-relay-row]]).
 
-Run by hosts/msa2/mesh-relay-reporter.nix every ~5 min. A NetBird client is handed the URL
+Run by hosts/msa2/mesh-relay-reporter.nix every ~5 min, and as `mesh-relay-check facts` by
+modules/mesh-relay-facts.nix on each other box the row reads. A NetBird client is handed the URL
 `rels://relay.netbird.io:443`, and which relay server that name gives it depends on the
 resolver the box asks: from the house's own address Route 53 answers Frankfurt, through a
 resolver that hides the house it now and then answers Madrid or Chicago, and the client keeps
@@ -33,6 +34,15 @@ things:
     own after it, so a command that ran and failed is told from one that never ran in the
     container (the sentinel; no such line is unread). The containers are read side by side,
     so a lookup that hangs in one does not stretch the look past its unit's time.
+  * THE OTHER BOXES — nas and kopia ([[own-resolver-nas-kopia]]). msa2 can neither ask their
+    lookups nor their agents, so each box asks both of itself every five minutes, as the look
+    asks msa2's (`facts`: the lookup and the host's agent; such a box runs no pods), and writes
+    what it read with its `collected_at` where msa2 already reads its facts — the roads of
+    `hosts_lan-accept`: `file:` nas's, on the tank msa2 mounts, read by a child killed after
+    2 s, so a frozen hard mount costs the look 2 s and never hangs it; `url:` kopia's, from its
+    server on wt0:8731. The look judges what they read exactly as it judges its own, under the
+    box's name. A document that cannot be read, is not that box's, or is older than STALE_S is
+    that box's `facts` unread.
 
 THREE ANSWERS, never two (a probe that could not look reports unread, never fine). Each thing
 read keeps its own unread clock: a read that could not be made — resolvectl did not run, the
@@ -49,12 +59,17 @@ Tokens, as Gatus shows them:
                                         e.g. es-mad1; the relay's own label when no zone reads);
                                         a lane-1 container's client goes by its container's name
   unread-<N>m-<box>-<subject>           that read has failed for N minutes: resolver, sidecars,
-                                        a client by name, or <container>-resolver
+                                        a client by name, or <container>-resolver; on another
+                                        box also `facts` — its document, by the why the
+                                        journal line gives (file-hung, file-missing,
+                                        fetch-failed, unparseable, other-box, stale-<N>m, …)
 
 WHAT THIS CANNOT SEE, named: a lane-1 container without a resolver of its own is not read; a
-pod that is not running is not read (its own row says so); and a client's relay is read as it
-is held, so a resolver that would draw far now shows only once some client draws again — the
-mesh canary does every five minutes.
+pod that is not running is not read (its own row says so); a box whose facts are not read
+(`--remote`) is not judged at all; and a client's relay is read as it is held, so a resolver
+that would draw far now shows only once some client draws again — the mesh canary does every
+five minutes on msa2; on the other boxes the agent draws at its start and when its relay
+connection drops.
 """
 
 import argparse
@@ -91,6 +106,14 @@ NOT_PROBES = ("netbird.io", "netbird.cloud", "manamesh.org")
 # The line a shell inside a container prints after the command it ran: the command's exit
 # status. No such line means the command never ran there.
 SENTINEL = "@mesh-relay-exit="
+# Another box's facts: what it writes, and how old they may be before they are not that box's
+# reads any more — each box writes every five minutes, so this is two writes missed, with the
+# bounds `hosts_lan-accept` holds the same roads to. A box clock this far ahead of msa2's is no
+# time to judge freshness by.
+FACTS_SCHEMA = "mesh-relay-facts/v1"
+STALE_S = 660
+AHEAD_S = 300
+MAX_BODY = 1 << 20
 
 
 def run(argv, timeout):
@@ -102,6 +125,21 @@ def run(argv, timeout):
     except (OSError, subprocess.SubprocessError):
         return None, ""
     return done.returncode, done.stdout.decode("utf-8", "replace")
+
+
+def fetch(url):
+    """The body a box's facts server answers; any way it fails raises."""
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return r.read(MAX_BODY).decode("utf-8")
+
+
+def stamp(when):
+    """`collected_at` as the facts carry it (UTC, second precision, `Z`) → epoch seconds, or
+    None when it is no such time."""
+    try:
+        return float(calendar.timegm(time.strptime(when, "%Y-%m-%dT%H:%M:%SZ")))
+    except (TypeError, ValueError):
+        return None
 
 
 def relay_host(status_json):
@@ -211,27 +249,37 @@ def started_at(text):
     return whole + float("0." + (m.group(2) or "0")[:6])
 
 
-def observe(names, host_client, containers=(), run=run, sleep=time.sleep):
+def observe(names, host_client, containers=(), remotes=(), run=run, fetch=fetch,
+            sleep=time.sleep):
     """Everything one look reads, as plain values — `verdict` below is a pure function of it.
     `clients` maps a client's name to its relay host ("" = none drawn, None = unread),
-    `started` a pod's client to when its container started, where docker could say, and
+    `started` a pod's client to when its container started, where docker could say,
     `containers` each lane-1 container named in `containers` — (name, its client's CLI) pairs —
-    to what read_container read of it."""
-    seen = {"lookup": None, "sidecars": None, "clients": {}, "started": {}, "containers": {}}
+    to what read_container read of it, and `remotes` each other box named in `remotes` — (name,
+    the road to its facts) pairs — to what read_facts read of it."""
+    seen = {"lookup": None, "sidecars": None, "clients": {}, "started": {}, "containers": {},
+            "remotes": {}}
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(containers))) as pool:
         pending = [(name, pool.submit(read_container, name, cli, names, run, sleep))
                    for name, cli in containers]
         observe_box(seen, names, host_client, run, sleep)
         for name, future in pending:
             seen["containers"][name] = future.result()
+    # Each bounded (a file read 2 s, a fetch 5 s), so they need no worker of their own.
+    for name, road in remotes:
+        seen["remotes"][name] = read_facts(name, road, run=run, fetch=fetch)
     return seen
 
 
-def observe_box(seen, names, host_client, run, sleep):
-    """The box's own reads, into `seen`: its lookup, its agent and its pods' sidecars."""
+def observe_box(seen, names, host_client, run, sleep, pods=True):
+    """The box's own reads, into `seen`: its lookup, its agent and its pods' sidecars. A box
+    that runs no pods lists none — an empty list, never an unread one."""
     seen["lookup"] = ask_lookup(names, run=run, sleep=sleep)
     rc, out = run([host_client, "status", "--json"], 30)
     seen["clients"]["host"] = relay_host(out) if rc == 0 else None
+    if not pods:
+        seen["sidecars"] = []
+        return seen
     rc, out = run(["docker", "ps", "--filter", "label=" + SIDECAR_LABEL,
                    "--format", "{{.Names}}"], 30)
     if rc == 0:
@@ -255,9 +303,155 @@ def observe_box(seen, names, host_client, run, sleep):
     return seen
 
 
+WORD = {True: "answered", False: "SILENT", None: "unread"}
+
+
+def facts(box, names, host_client, out_path, now=None, run=run, sleep=time.sleep):
+    """`mesh-relay-check facts`, on a box msa2's look cannot ask: what the look would read of
+    it — its lookup and its agent's relay, read as observe reads msa2's own — and when, written
+    for the look to read. Such a box runs no pods. The document is written whole or not at all:
+    a sibling file, renamed over it. Returns the line for the journal."""
+    seen = {"lookup": None, "sidecars": None, "clients": {}, "started": {}, "containers": {}}
+    observe_box(seen, names, host_client, run, sleep, pods=False)
+    now = time.time() if now is None else now
+    doc = {"schema": FACTS_SCHEMA, "box": box,
+           "collected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "seen": seen}
+    tmp = os.path.join(os.path.dirname(out_path), "." + os.path.basename(out_path) + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+        fh.write("\n")
+    os.replace(tmp, out_path)
+    host = seen["clients"]["host"]
+    return "mesh-relay facts: lookup %s; the agent's relay %s" % (
+        WORD[seen["lookup"]], "unread" if host is None else host or "not drawn yet")
+
+
+class Unread(Exception):
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+def well_formed(seen):
+    """True when a box's reads have the shape `verdict` judges, so no document another box
+    writes can crash the look."""
+    def answer(value):
+        return value is None or isinstance(value, bool)
+
+    def relay(value):
+        return value is None or isinstance(value, str)
+
+    if not isinstance(seen, dict) or not answer(seen.get("lookup")):
+        return False
+    sidecars, clients = seen.get("sidecars"), seen.get("clients")
+    started, containers = seen.get("started", {}), seen.get("containers", {})
+    return ((sidecars is None or (isinstance(sidecars, list)
+                                  and all(isinstance(s, str) for s in sidecars)))
+            and isinstance(clients, dict)
+            and all(isinstance(k, str) and relay(v) for k, v in clients.items())
+            and isinstance(started, dict)
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    for v in started.values())
+            and isinstance(containers, dict)
+            and all(isinstance(r, dict) and answer(r.get("lookup")) and relay(r.get("relay"))
+                    for r in containers.values()))
+
+
+def facts_of(text, box):
+    """(what the box read of itself, when) from its facts document, or Unread."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        raise Unread("unparseable") from None
+    if not isinstance(doc, dict) or doc.get("schema") != FACTS_SCHEMA:
+        raise Unread("unparseable")
+    if doc.get("box") != box:
+        raise Unread("other-box")
+    at = stamp(doc.get("collected_at"))
+    if at is None:
+        raise Unread("no-collected-at")
+    if not well_formed(doc.get("seen")):
+        raise Unread("unparseable")
+    return doc["seen"], at
+
+
+def read_facts(box, road, run=run, fetch=fetch):
+    """Another box's facts by its road: {"seen": what it read of itself, "at": when it read
+    it}, or {"unread": why}. A file is read by a child killed after 2 s (`run` kills one that
+    runs out of time, and an NFS wait is killable), so a frozen hard mount never hangs the look."""
+    kind, _, where = road.partition(":")
+    try:
+        if kind == "file":
+            rc, text = run(["cat", where], 2)
+            if rc is None:
+                raise Unread("file-hung")
+            if rc != 0:
+                raise Unread("file-missing")
+        elif kind == "url":
+            try:
+                text = fetch(where)
+            except Exception:  # noqa: BLE001 — any way a fetch fails is a fetch that failed
+                raise Unread("fetch-failed") from None
+        else:
+            raise ValueError("unknown road %r" % road)
+        seen, at = facts_of(text, box)
+    except Unread as exc:
+        return {"unread": exc.why}
+    return {"seen": seen, "at": at}
+
+
 def verdict(seen, box, near, state, now):
     """("ok" | "red" | "hold", text, summary) for one look; `state` is {subject: unread_since}
-    and is updated in place — a subject read well this time is dropped from it."""
+    and is updated in place — a subject read well this time is dropped from it. The look's own
+    box keeps its subjects bare, as before other boxes joined; another box's are
+    `<box>/<subject>`, so each box keeps its own clocks."""
+    red, unread, held = findings(seen, box, near, now)
+    subjects = [(box, s, s) for s in unread]  # (box, subject, its key in `state`)
+    containers = seen.get("containers", {})
+    summary = "lookup %s%s; %d near %s, %d not drawn yet, %d starting%s" % (
+        WORD[seen["lookup"]],
+        ", in %d of %d lane-1 containers" % (
+            sum(1 for read in containers.values() if read["lookup"] is True), len(containers))
+        if containers else "",
+        held["near"], near, held["undrawn"], held["starting"],
+        "; unread: " + ",".join(unread) if unread else "")
+
+    for name, got in sorted(seen.get("remotes", {}).items()):
+        why = got.get("unread")
+        if why is None and now - got["at"] < -AHEAD_S:
+            why = "clock-ahead-%dm" % ((got["at"] - now) // 60)
+        elif why is None and now - got["at"] > STALE_S:
+            why = "stale-%dm" % ((now - got["at"]) // 60)
+        if why is not None:
+            subjects.append((name, "facts", name + "/facts"))
+            summary += "; %s: facts unread (%s)" % (name, why)
+            continue
+        theirs, their_unread, their_held = findings(got["seen"], name, near, now)
+        red += theirs
+        subjects += [(name, s, "%s/%s" % (name, s)) for s in their_unread]
+        summary += "; %s: lookup %s, %d near, %d not drawn yet%s (read %dm ago)" % (
+            name, WORD[got["seen"]["lookup"]], their_held["near"], their_held["undrawn"],
+            ", unread: " + ",".join(their_unread) if their_unread else "",
+            max(0, now - got["at"]) // 60)
+
+    keys = {key for _, _, key in subjects}
+    for key in list(state):
+        if key not in keys:
+            del state[key]
+    for _, _, key in subjects:
+        state.setdefault(key, now)
+    late = ["unread-%dm-%s-%s" % (int(now - state[key]) // 60, b, s)
+            for b, s, key in subjects if now - state[key] > DEFER_S]
+    if red or late:
+        return "red", ",".join(red + late), summary
+    if subjects:
+        return "hold", ",".join(key for _, _, key in subjects), summary
+    return "ok", "", summary
+
+
+def findings(seen, box, near, now):
+    """What one box's reads say: ([red tokens], [unread subjects], {"near", "undrawn",
+    "starting"} counts) — the same judgement for msa2's reads and for another box's."""
     red, unread, held = [], [], {"near": 0, "undrawn": 0, "starting": 0}
 
     if seen["lookup"] is False:
@@ -298,27 +492,7 @@ def verdict(seen, box, near, state, now):
             unread.append(name)
         else:
             judge(name, read["relay"])
-
-    for subject in list(state):
-        if subject not in unread:
-            del state[subject]
-    for subject in unread:
-        state.setdefault(subject, now)
-    late = ["unread-%dm-%s-%s" % (int(now - state[s]) // 60, box, s)
-            for s in unread if now - state[s] > DEFER_S]
-
-    summary = "lookup %s%s; %d near %s, %d not drawn yet, %d starting%s" % (
-        {True: "answered", False: "SILENT", None: "unread"}[seen["lookup"]],
-        ", in %d of %d lane-1 containers" % (
-            sum(1 for read in containers.values() if read["lookup"] is True), len(containers))
-        if containers else "",
-        held["near"], near, held["undrawn"], held["starting"],
-        "; unread: " + ",".join(unread) if unread else "")
-    if red or late:
-        return "red", ",".join(red + late), summary
-    if unread:
-        return "hold", ",".join(unread), summary
-    return "ok", "", summary
+    return red, unread, held
 
 
 def load_state(path):
@@ -353,10 +527,11 @@ def post(push_url, token, ok, error):
         return False
 
 
-def look(box, near, names, host_client, state_path, push_url, token, containers=(), now=None,
-         run=run, post=post, sleep=time.sleep):
+def look(box, near, names, host_client, state_path, push_url, token, containers=(), remotes=(),
+         now=None, run=run, fetch=fetch, post=post, sleep=time.sleep):
     """One whole look: read, decide, remember, push. Returns the line for the journal."""
-    seen = observe(names, host_client, containers=containers, run=run, sleep=sleep)
+    seen = observe(names, host_client, containers=containers, remotes=remotes, run=run,
+                   fetch=fetch, sleep=sleep)
     now = time.time() if now is None else now
     state = load_state(state_path)
     kind, text, summary = verdict(seen, box, near, state, now)
@@ -369,7 +544,37 @@ def look(box, near, names, host_client, state_path, push_url, token, containers=
     return "mesh-relay: %s%s — %s" % (kind, " " + text if text else "", summary)
 
 
+NAME = re.compile(r"^[a-z][a-z0-9-]*$")
+ROAD = re.compile(r"^(file:/\S+|url:https?://\S+)$")
+
+
+def check_probes(ap, names):
+    for name in names:
+        bare = name.lower().rstrip(".")
+        if any(bare == d or bare.endswith("." + d) for d in NOT_PROBES):
+            ap.error("--probe-name %r would answer without the box's own resolver" % name)
+
+
+def main_facts(argv):
+    ap = argparse.ArgumentParser(prog="mesh-relay-check facts")
+    ap.add_argument("--box", required=True, help="this box's name, as the row's tokens carry it")
+    ap.add_argument("--probe-name", action="append", required=True,
+                    help="a name the lookup is asked for; one answer of all is enough")
+    ap.add_argument("--host-client", required=True, help="the host agent's CLI")
+    ap.add_argument("--out", required=True, help="where the facts are written, whole")
+    args = ap.parse_args(argv)
+    if not NAME.match(args.box):
+        ap.error("--box is a box's name, like nas, got %r" % args.box)
+    check_probes(ap, args.probe_name)
+    if not os.path.isabs(args.out):
+        ap.error("--out is an absolute path, got %r" % args.out)
+    print(facts(args.box, args.probe_name, args.host_client, args.out))
+    return 0
+
+
 def main(argv):
+    if argv[:1] == ["facts"]:
+        return main_facts(argv[1:])
     ap = argparse.ArgumentParser(prog="mesh-relay-check")
     ap.add_argument("--box", required=True, help="the box's name, as the row's tokens carry it")
     ap.add_argument("--near", required=True, help="the one city a relay may be in, e.g. de-fra")
@@ -379,20 +584,29 @@ def main(argv):
     ap.add_argument("--container", action="append", default=[], metavar="NAME=CLI",
                     help="a lane-1 container that runs a resolver of its own, and its client's "
                          "CLI as a path in the store")
+    ap.add_argument("--remote", action="append", default=[], metavar="NAME=ROAD",
+                    help="another box the row reads, and the road to its facts: file:PATH or "
+                         "url:URL")
     ap.add_argument("--state", required=True, help="where the unread clocks are kept")
     ap.add_argument("--push-url", required=True, help="the row's external-endpoint URL")
     ap.add_argument("--token-file", required=True)
     args = ap.parse_args(argv)
     if not ZONE.match(args.near + "0"):
         ap.error("--near is a city as a relay's name carries it, like de-fra, got %r" % args.near)
-    for name in args.probe_name:
-        bare = name.lower().rstrip(".")
-        if any(bare == d or bare.endswith("." + d) for d in NOT_PROBES):
-            ap.error("--probe-name %r would answer without the box's own resolver" % name)
+    check_probes(ap, args.probe_name)
+    remotes = []
+    for spec in args.remote:
+        name, _, road = spec.partition("=")
+        if not NAME.match(name) or not ROAD.match(road):
+            ap.error("--remote is a box's name and the road to its facts, like "
+                     "nas=file:/tank/.hubstats/nas-mesh-relays.json, got %r" % spec)
+        if name == args.box or name in (seen for seen, _ in remotes):
+            ap.error("--remote %r is named twice" % name)
+        remotes.append((name, road))
     containers = []
     for spec in args.container:
         name, _, cli = spec.partition("=")
-        if not re.match(r"^[a-z][a-z0-9-]*$", name) or not cli.startswith("/nix/store/"):
+        if not NAME.match(name) or not cli.startswith("/nix/store/"):
             ap.error("--container is a container's name and its client's CLI in the store, "
                      "like claudeusage=/nix/store/…/bin/netbird-claude-usage, got %r" % spec)
         if name in (seen for seen, _ in containers):
@@ -401,7 +615,7 @@ def main(argv):
     with open(args.token_file, encoding="utf-8") as fh:
         token = fh.read().strip()
     print(look(args.box, args.near, args.probe_name, args.host_client, args.state,
-               args.push_url, token, containers=containers))
+               args.push_url, token, containers=containers, remotes=remotes))
     return 0
 
 

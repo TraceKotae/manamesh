@@ -16,9 +16,14 @@
 #     [[own-resolver-lane1]]), taken from the containers' own configuration so a container that
 #     gets one is read from its landing on: each one's lookup and its client's relay, asked
 #     from inside it — `nsenter` into its leader's namespaces, a shell there saying the command's
-#     status — with no unit started in it, so the look writes no line in its journal.
+#     status — with no unit started in it, so the look writes no line in its journal;
+#   * nas and kopia ([[own-resolver-nas-kopia]]), which msa2 can neither ask nor enter: each asks
+#     its own lookup and its agent every five minutes and writes what it read where msa2 reads
+#     its facts (modules/mesh-relay-facts.nix) — nas's on the tank msa2 mounts, kopia's from its
+#     facts server on wt0:8731, the roads ./lan-accept-reporter.nix reads — and the look judges
+#     them as its own.
 # What each answer means, and the third one — a read that could not be made is neither — is
-# ./mesh-relay-check, with a suite that fires every one of them
+# ../../modules/mesh-relay-check, with a suite that fires every one of them
 # (checks.mesh-relay-check-tests); this file's own shell is ./mesh-relay-report.nix.
 #
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
@@ -29,20 +34,22 @@ let
   # address — Daniel, 2026-11-30: "only frankfurt." A draw anywhere else is the resolver path
   # failing, Madrid as much as Chicago.
   near = "de-fra";
-  # Two names from operators apart, so one zone's outage is not read as the box's lookup.
-  probeNames = [ "cache.nixos.org" "github.com" ];
+  shared = import ../../modules/mesh-relay-check { inherit pkgs lib; };
   # The lane-1 containers that run a resolver of their own, each with its one client's CLI —
   # a path in the store, which the container sees as the host does.
   lane1 = lib.filterAttrs (_: c: c.config.manamesh.ownResolver.enable or false) config.containers;
   clientsOf = c: lib.attrValues c.config.services.netbird.clients;
+  # The boxes msa2 cannot ask, and the road to the facts each writes (modules/mesh-relay-facts.nix,
+  # each box's `output` there): nas's on the tank, kopia's from its facts server, at the address
+  # ./lan-accept-reporter.nix keeps for it.
+  remotes = [
+    "nas=file:/tank/.hubstats/nas-mesh-relays.json"
+    "kopia=url:http://${config.manamesh.lanAcceptReporter.meshAddress.kopia}:8731/mesh-relays.json"
+  ];
   # nsenter (util-linux) enters a container, and the bash it starts there is found on this
   # PATH, in the store, inside the container too.
-  mesh-relay-check = pkgs.runCommand "mesh-relay-check"
-    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-      install -Dm755 ${./mesh-relay-check}/mesh_relay_check.py $out/bin/mesh-relay-check
-      wrapProgram $out/bin/mesh-relay-check \
-        --prefix PATH : ${lib.makeBinPath [ pkgs.python3 config.virtualisation.docker.package config.systemd.package pkgs.util-linux pkgs.bash ]}
-    '';
+  mesh-relay-check = shared.package
+    [ config.virtualisation.docker.package config.systemd.package pkgs.util-linux pkgs.bash ];
   pushUrl = "http://${pi}:8080/api/v1/endpoints/mesh_relays/external";
   tokenFile = config.sops.secrets.GATUS_PUSH_TOKEN.path;
   args = lib.concatStringsSep " " (
@@ -54,8 +61,9 @@ let
       "--push-url ${pushUrl}"
       "--token-file ${tokenFile}"
     ]
-    ++ map (name: "--probe-name ${name}") probeNames
+    ++ map (name: "--probe-name ${name}") shared.probeNames
     ++ lib.mapAttrsToList (name: c: "--container ${name}=${lib.getExe (lib.head (clientsOf c)).wrapper}") lane1
+    ++ map (road: "--remote ${road}") remotes
   );
 in
 {
@@ -74,8 +82,8 @@ in
       StateDirectory = "mesh-relay-check";
       # The lookup's three rounds and a docker that does not answer are each bounded in the
       # checker (about four minutes at the worst — the containers are read side by side, each
-      # inside the same bounds); the oneshot default would kill a slow look and call it a failed
-      # unit.
+      # inside the same bounds, and the other boxes' facts after them, 2 s and 5 s); the oneshot
+      # default would kill a slow look and call it a failed unit.
       TimeoutStartSec = "5min";
     };
     script = import ./mesh-relay-report.nix {

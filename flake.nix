@@ -125,6 +125,7 @@
           ./modules/safe-stop.nix
           ./modules/netbird-host.nix
           ./modules/own-resolver.nix
+          ./modules/mesh-relay-facts.nix
           ./modules/deploy-pull.nix
           ./modules/deploy-poke.nix
           ./modules/estate-off.nix
@@ -823,13 +824,15 @@
         # every answer of the look fired against a stand-in for msa2 — a lookup that answers
         # nothing, a client on Madrid or Chicago, a relay whose name says no city, a client not
         # drawn yet, a docker that runs out of time, and the bound on a read that cannot be
-        # made; and the probe names the look refuses, since they answer without the box's own
-        # resolver. A far draw cannot be summoned on the estate without changing a client.
+        # made; another box's facts read every way they can fail and judged as msa2's own reads,
+        # and the facts a box writes; and the probe names the look refuses, since they answer
+        # without the box's own resolver. A far draw cannot be summoned on the estate without
+        # changing a client.
         mesh-relay-check-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "mesh-relay-check-tests"
             { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
-            cd ${./hosts/msa2/mesh-relay-check}
+            cd ${./modules/mesh-relay-check}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';
@@ -846,8 +849,9 @@
         # here where no resolver answers and no container runs, must fail — a host's as
         # resolvectl's own refusal, a container's as systemd-run's, each named by the script's
         # trap, never as a command that could not be found. That they pass where unbound answers
-        # is read at each host's landing, and that they fail with unbound stopped is read on msa2
-        # by hand (Daniel, 2026-11-30: "a") — a container's on claudeusage ([[own-resolver-lane1]]).
+        # is read at each host's landing, and that they fail with unbound stopped is read by hand,
+        # on msa2 (Daniel, 2026-11-30: "a") and on nas ([[own-resolver-nas-kopia]]) — a container's
+        # on claudeusage ([[own-resolver-lane1]]).
         own-resolver-health-line =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
               lib = nixpkgs.lib;
