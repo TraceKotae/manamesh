@@ -388,7 +388,10 @@ Notes that are easy to get wrong, all of them silent when wrong:
   been silent about any stale sample. What the rule cannot see is a gate that turns them
   away while the wall IS looked at: that reads as rest, and shows instead as msa2's rings
   going grey — hoststats rides the same gate on the same feed, falls back to its two-minute
-  floor, and the page greys a payload older than 30 s.
+  floor, and the page greys a payload older than 30 s. One sign of the rest stays, accepted
+  (Daniel, 2026-12-01: *"lets accept the yellow"*): the stale file is dropped whether its
+  collector rests or not, so until ci-stats has run once the shelf's forge chip reads `no MR
+  data` in warn — up to about a minute at the first look ([[forge-chip-warns-after-dark]]).
 - `hub-demand` truncates a demand log in place past 64 kB, **restoring its mtime**: the
   clock and the file are the same object, and a naive truncate reads as a fresh request.
 
