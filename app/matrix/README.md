@@ -122,7 +122,11 @@ unchanged.
   from the history payloads stored in the bridge DB.
 - **Session health**: drops surface as `m.notice` in the bot DM
   (`bridge_status_notices: errors`); the phone must come online every ~14 days
-  or WhatsApp unlinks the bridge (re-link = re-scan). Gatus watches the
+  or WhatsApp unlinks the bridge (re-link = re-scan). Moving WhatsApp to a new
+  phone unlinks it at once — the bridge logs `Got 403: primary device was logged
+  out … sending LoggedOut event and deleting session` — and the re-link is
+  `login qr` scanned from the new phone (2026-12-01, [[pixel11pro-on-mesh]]:
+  unlinked 16:22:22Z, paired again 16:30:09Z). Gatus watches the
   *process* half at `/_matrix/mau/ready` (the `whatsapp-bridge` endpoint).
 - **State**: everything in the `mautrix_whatsapp` database in the pod's
   postgres (created by the `whatsapp-db-init` one-shot); media re-uploads into
