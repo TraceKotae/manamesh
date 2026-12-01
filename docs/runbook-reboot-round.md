@@ -291,6 +291,15 @@ beat that lets the wall say it goes dark, and `main` opened at the end
 job still running on nixci, or a tick or nightly snapshot on forgebee, can outlast them and
 hold it — look at the forge's jobs first.
 
+**A hand landing that must go live at a reboot** — a box's resolver of its own, which its NetBird
+agent takes only at its start (ADR-0105's amendment of 2026-12-01) — takes the same road: the
+marker goes into the squash message of the merge itself (`glab mr merge <n> --squash
+--squash-message "$(cat msg)"`, since the box reads the messages its tick brings), the box's tick
+is started by hand or waited for (`sudo systemctl start <box>-self-update`; it says `staged …`),
+the lane's `status` names the stage, and the word goes. nixci took its resolver that way on
+2026-12-01: staged in 20 s, the word at 16:55:08Z, dark 34 s, and the next tick wrote `applied`
+([[own-resolver-box-repos]]).
+
 **Walked whole once, on 2026-11-21**, after the press's part 2 had staged all six boxes
 ([[pi-consolidation]] #16): msa2's services stopped, then kopia, nas and msa2 by their safe
 stop, then nixci, wallbee and forgebee through the lane — 18 minutes from the first step to the
