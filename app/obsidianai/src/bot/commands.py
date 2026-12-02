@@ -265,11 +265,11 @@ async def handle_tts_model(
 
 
 async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:
-    """Close an ephemeral room: delete all conversations and their data,
-    kick the user, then delete the Matrix room via Synapse admin API.
+    """Close an ephemeral room: msa2 deletes its Matrix room, then its conversations and their
+    storage go (`_close_workspace`).
 
-    The caller should NOT send any further messages after this returns —
-    the room is gone.
+    The caller sends nothing further: the room is gone, or `_close_workspace` has said in it why
+    it stays.
     """
     await _close_workspace(db, bot, room_id, sender, "Closing workspace. Goodbye.")
 
@@ -290,41 +290,38 @@ async def handle_end_all(db: Database, bot, profile, arg: str, sender: str) -> s
     closed = 0
     for room_id in rooms:
         try:
-            await _close_workspace(db, bot, room_id, sender,
-                                   "Closing workspace: all of this vault's workspaces were ended from its main room.")
-            closed += 1
+            if await _close_workspace(db, bot, room_id, sender,
+                                      "Closing workspace: all of this vault's workspaces were ended from its main room."):
+                closed += 1
         except Exception:
             logger.exception("!endall: closing workspace %s failed", room_id)
     logger.info("!endall in %s: %d of %d workspaces closed", profile.id, closed, len(rooms))
     return (f"Closed **{closed}** of {len(rooms)} workspaces of {profile.display_name}."
-            + ("" if closed == len(rooms) else " The rest failed — the journal says why."))
+            + ("" if closed == len(rooms) else
+               " The rest stay open: their rooms could not be deleted — each says why in its room."))
 
 
-async def _close_workspace(db: Database, bot, room_id: str, member: str, farewell: str) -> None:
+async def _close_workspace(db: Database, bot, room_id: str, member: str, farewell: str) -> bool:
+    """A workspace ends when its room is gone: msa2 deletes the room inside Synapse's pod, which makes
+    every member leave (bot/room_delete.py), and only then its conversations and their storage in the
+    agent's box go. A room that stands keeps its workspace open — the conversation goes on, `!end` can be
+    sent again — and the room says why. Until 2026-12-02 the conversations went first and the delete
+    met nginx's 404 every time: each ended workspace left its room on the server, and one the 30-day
+    cleanup closed still had its member in it ([[obsidianai-room-delete-refused]]). True when it ended."""
     convs = await db.get_all_conversations_for_room(room_id)
+    await bot.send_message(farewell, room_id)
+    deleted = await bot.delete_ephemeral_room(room_id)
+    if not deleted.done:
+        await bot.send_message(
+            f"This workspace's room could not be deleted, so the workspace stays open: {deleted.why}. "
+            "Send `!end` again later.", room_id)
+        return False
     cleanup_sessions_for_conversations(convs, bot.vault_profiles)
     for conv in convs:
         await db.delete_conversation_cascade(conv.id)
     logger.info("Deleted %d conversations for room %s", len(convs), room_id)
-
     bot._ephemeral_rooms.pop(room_id, None)
-    sender = member
-    await bot.send_message(farewell, room_id)
-
-    # Kick the user before deleting so their client exits cleanly
-    import asyncio
-    try:
-        resp = await bot.client.room_kick(room_id, sender, reason="Workspace closed")
-        if hasattr(resp, "message"):
-            logger.warning("Kick %s from %s failed: %s", sender, room_id, resp.message)
-        else:
-            logger.info("Kicked %s from %s", sender, room_id)
-        # Brief delay so Element processes the kick event before room deletion
-        await asyncio.sleep(1)
-    except Exception:
-        logger.exception("Failed to kick %s from %s", sender, room_id)
-
-    await bot.delete_ephemeral_room(room_id)
+    return True
 
 
 async def handle_status(

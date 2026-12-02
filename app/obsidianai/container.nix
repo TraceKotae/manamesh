@@ -91,6 +91,9 @@ let
   # The agent's box (ADR-0095 §5, hosts/msa2/obsidianai-box.nix): its socket's folder, bound below, and
   # the group that may connect to it — the worker's alone. Nothing asks for a box before session 22.
   box = config.manamesh.obsidianaiBox;
+  # msa2's room-delete socket (hosts/msa2/matrix-room-delete.nix, ADR-0030 amended 2026-12-02): its folder, bound
+  # below, and the group that may connect to it — the api unit's alone, where the bot ends a workspace.
+  roomDelete = config.manamesh.matrixRoomDelete;
 
   # The api's two sockets (ADR-0030, amended 2026-10-25; src/main.py `bind_sockets`): the backend's,
   # every route, on the container's loopback alone — the worker's — and the probe's, /api/health
@@ -141,6 +144,9 @@ in
       # socket on msa2 and could make it again, and a bound file would keep pointing at the old one
       # (the hub's imagegen-control bind). A connection needs the box's client group, below.
       "${box.socketDir}" = { hostPath = box.socketDir; isReadOnly = true; };
+      # msa2's room-delete socket — its DIRECTORY, read-only, as the box's above. A connection needs the
+      # room-delete client group, below: the api unit's, where the bot deletes an ended workspace's room.
+      "${roomDelete.socketDir}" = { hostPath = roomDelete.socketDir; isReadOnly = true; };
     };
 
     # netbird enrollment/connect happens after start (the units don't wait on it), but first boot
@@ -204,6 +210,9 @@ in
       # The agent box's socket admits this group (hosts/msa2/obsidianai-box.nix), the worker unit's
       # alone: the api runs as the same user and never asks for a box.
       users.groups.${box.clientGroup}.gid = box.clientGid;
+      # msa2's room-delete socket admits this group (hosts/msa2/matrix-room-delete.nix), the api unit's alone:
+      # the bot ends workspaces, and the worker never deletes a room.
+      users.groups.${roomDelete.clientGroup}.gid = roomDelete.clientGid;
       users.users.claude = {
         isNormalUser = true;
         uid = 1000;
@@ -314,10 +323,14 @@ in
           API_PORT = toString apiPort;
           PROBE_HOST = "0.0.0.0"; # the container's firewall opens the port on wt0 alone (below)
           PROBE_PORT = toString probePort;
+          # where the bot asks msa2 to delete an ended workspace's room (src/bot/room_delete.py)
+          MATRIX_ROOM_DELETE_SOCKET = roomDelete.socket;
         };
         serviceConfig = {
           User = "claude";
           Group = "claude";
+          # may ask msa2 to delete a workspace's room (hosts/msa2/matrix-room-delete.nix); the worker unit is not in it
+          SupplementaryGroups = [ roomDelete.clientGroup ];
           Slice = "obsidianai.slice";
           WorkingDirectory = "${app.appRoot}";
           # The seven secrets, decrypted in-container. A plain path — the whole reason the

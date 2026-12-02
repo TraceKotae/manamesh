@@ -25,8 +25,10 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
    (`📝/✏️ [[note]]`, `🔗 url`).
 3. Voice → whisper (mesh, by-IP) → app-side anti-hallucination + Haiku
    display-cleanup → same flow.
-4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are kicked + purged;
-   `!end` ends one immediately.
+4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are deleted and purged
+   by msa2 (`hosts/msa2/matrix-room-delete.nix`); `!end` ends one immediately. A
+   workspace ends only once its room is gone (README, «A workspace ends when its
+   room is gone») — §A room that stands, under Ops.
 
 ## Model policy (ADR-0050/0051, 2026-07-22)
 
@@ -225,6 +227,21 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   (the whole container — the pod-era `down && up`), or inside it `systemctl -M obsidianai restart obsidianai-api`
   (the tie restarts the worker with it). A one-off command inside is `systemd-run -M obsidianai --collect -p User=claude <absolute path> …`
   — never a bare `systemctl -M … start` of an ad-hoc unit ([[health-publisher-transient-units]]).
+- **A room that stands (since 2026-12-02, [[obsidianai-room-delete-refused]]).** msa2 deletes an ended
+  workspace's room (`hosts/msa2/matrix-room-delete.nix`); one it could not delete keeps its workspace open,
+  the room or the main room says why, and msa2's row reds `N-failed-units` for the handler instance. Read
+  `ssh root@msa2 'TZ=UTC journalctl -u "matrix-room-delete@*" --since -1d'` (one line per room: `deleted`,
+  `gone`, `refused` or `failed: <why>`); once understood, `systemctl reset-failed 'matrix-room-delete@*'`.
+  The cleanup asks again the next day, and `!end` can be sent again.
+- **Rooms left behind by hand** — the rooms the bot made, in its Spaces, with no alias and no conversation
+  naming them: what every ended workspace left before 2026-12-02. Count them read-only (Synapse's tables
+  beside the worker's `assistant.db`), have Daniel confirm the number, then hand them to the same socket as
+  root, at most 50 a request — the handler refuses anything else:
+  ```
+  ssh root@msa2 'PY=$(systemctl cat matrix-room-delete@.service | grep -o "/nix/store/[^ ]*/bin/python3" | head -1)
+  "$PY" -I -c "import json,socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(\"/run/matrix-room-delete-socket/room-delete.sock\")
+  s.sendall((json.dumps({\"rooms\": sys.argv[1:]})+\"\n\").encode()); print(s.makefile().readline())" <room id> …'
+  ```
 - **Enqueue poke ([[recording-pipeline-pokes]]):** `ssh root@msa2 cat /var/lib/obsidianai/recording-scan/poke.json`
   — `connected: true` with a fresh `updated` is the fast path alive; `last_poke` is the last
   message heard. Fire one by hand: `curl -d poke https://ntfy.manamesh.org/obsidianai-scan`

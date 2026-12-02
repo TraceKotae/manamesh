@@ -531,3 +531,18 @@ kopia's toplevels evaluate to the same derivations with and without it. Its test
 the rule the firewall's start script writes on a fixture box and its container, both releases, and was
 watched failing with the module set to loose. The box repos take it with their pin of estate-lib.
 Task: [[release-2611-upgrade]].)*
+
+*(Amended 2026-12-02 #14 — **a third local path for obsidianai: msa2's room-delete socket.** The vault
+assistant's bot ends a workspace by having its Matrix room deleted, and Synapse's admin API answers on
+its pod's loopback alone (ADR-0029), so no NetBird policy can carry the call — the API is not on the
+mesh, and stays off it. **The room-delete socket:** a unix socket systemd owns,
+`/run/matrix-room-delete-socket/room-delete.sock`, its folder bound read-only into the obsidianai
+container and into nothing else, admitting root and the group `matrix-room-delete-client` (2102),
+which inside the container is the api unit's alone — the agent box's shape (#12). Each connection
+starts a root handler on msa2 with no capability, no address and no writable path but its own token's
+folder, which deletes the rooms it is handed inside Synapse's pod through `docker exec` as `@svc-admin`
+— only a room `@obsidianai` made that is neither a Space nor a room with an alias. The gate holds the
+path's two ends together: the socket msa2 listens on is the one the api unit is handed, its folder is
+bound read-only by obsidianai's container alone, and its group is the api unit's alone, by the same
+number on both sides (`checks.matrix-room-delete`). ADR-0030's amendment of the day; task:
+[[obsidianai-room-delete-refused]].)*

@@ -32,7 +32,8 @@ is not loopback before it binds anything, `tests/test_api_door.py` walks every r
 registers and finds each refused at the probe (and the real server on two real sockets), and
 `obsidianai-invariants` holds the two ports, the worker's URL and the firewall together.
 Everything else is outbound —
-the bot reaches out: to `scar_matrix:443` (client API + media + admin API),
+the bot reaches out: to `scar_matrix:443` (client API + media; an ended workspace's room it has msa2
+delete, below),
 `scar_whisper:8000`, `scar_gitlab:443` — and, since 2026-08-27, `scar_ntfy:443` via
 `srv_acc_ntfy`, for the recording scanner's subscription on the `obsidianai-scan` topic
 ([[recording-pipeline-pokes]]: a push to a content repo's `main` wakes the scan instead of
@@ -85,7 +86,7 @@ A standing **orchestrator room** per chat profile, which Daniel messages — **d
 
 ```
 orchestrator room msg ─▶ create_room job ─▶ Claude extracts {title,context}
-        │                      bot (admin API) creates a PRIVATE ephemeral
+        │                      bot creates a PRIVATE ephemeral
         │                      room in that profile's Space ─▶ ask_claude job
         ▼
 ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
@@ -141,6 +142,19 @@ queue, a paused gate and a long run are not failed looks (`src/worker/lane_loop.
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, delete the conversation's storage in the box — its CLI transcript with it, below) are
 kept verbatim. The worker commits and pushes — Claude is told not to.
+
+**A workspace ends when its room is gone** (since 2026-12-02, [[obsidianai-room-delete-refused]]).
+Synapse's admin API answers on its pod's loopback alone (ADR-0029), so the bot does not call it: it
+asks msa2 on a socket bound read-only into this container, which the api unit's group alone may open
+(`src/bot/room_delete.py`), and msa2 deletes the room inside Synapse's pod as `@svc-admin` — a room
+the bot made that is neither a Space nor a main room, and nothing else
+(`hosts/msa2/matrix-room-delete.nix`). Synapse's delete makes every member leave, so `!end` no longer
+kicks. Only once the room is gone do the conversation and its storage go; a room that stands keeps its
+workspace open and says why in it — `!end` can be sent again, and the 30-day cleanup asks again the
+next day and says so in the main room. Until then the bot sent its own DELETE through
+`matrix.manamesh.org`, whose nginx has never routed the admin API: every room an ended workspace left
+stayed on the server, and those the cleanup closed still had Daniel in them, looking open and
+answering nothing.
 
 **Every chat room runs in the agent's box** ([ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md);
 `box_paths` in each profile — the Research room since 2026-10-24, daily, dnd and infra since the
@@ -791,7 +805,9 @@ box from that run's rebased push until the next pull fetches it; nothing reads i
 1. **`@obsidianai` is a second Synapse admin** (ephemeral-room lifecycle —
    create / kick / purge via the admin API), amending ADR-0029: the only admins
    are now the service principals `@svc-admin` + `@obsidianai`; humans stay
-   unprivileged. `locked: true` is the kill switch.
+   unprivileged. `locked: true` is the kill switch. Since 2026-12-02 the purge
+   runs on msa2 as `@svc-admin` (above), and the bot calls no admin API the code
+   shows; whether anything still needs the right is [[obsidianai-bot-synapse-admin]].
 2. **Shared OAuth token** — the same `claude setup-token` the `app/claude` pod
    uses (`config.sops.placeholder."claude_code_oauth_token"`), amending
    ADR-0027 to "the token lives only in the estate's AI pods, never in a CI

@@ -1030,6 +1030,77 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # msa2's room-delete socket for obsidianai's ended workspaces (ADR-0030, amended 2026-12-02; ADR-0068 #14;
+        # hosts/msa2/matrix-room-delete.nix). The handler's and the driver's every way a request can go, against a
+        # stand-in Synapse and a stand-in docker: each room's outcome, the refusals of what is no workspace, every
+        # failure and its exit, the token kept and replaced, the helper's older devices dropped, a request of any
+        # other shape refused whole, the password never on a command line. Then, by evaluation of msa2's own
+        # configuration, the path itself: the socket msa2 listens on is the one the api unit is handed, its folder is
+        # bound read-only into obsidianai's container and no other, its group is the api unit's alone inside, by the
+        # same number on both sides, and it is made before the container that binds it starts.
+        matrix-room-delete =
+          let
+            pkgs = self.nixosConfigurations.msa2.pkgs;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            rd = host.manamesh.matrixRoomDelete;
+            sock = host.systemd.sockets.matrix-room-delete;
+            ctr = host.containers.obsidianai;
+            api = ctr.config.systemd.services.obsidianai-api;
+            worker = ctr.config.systemd.services.obsidianai-worker;
+            bind = ctr.bindMounts.${rd.socketDir} or null;
+            others = lib.attrNames (lib.filterAttrs
+              (name: c: name != "obsidianai" && lib.any (b: (b.hostPath or null) == rd.socketDir) (lib.attrValues c.bindMounts))
+              host.containers);
+            groups = u: u.serviceConfig.SupplementaryGroups or [ ];
+            problems =
+              lib.optional (sock.socketConfig.ListenStream != rd.socket)
+                "msa2's socket listens on ${sock.socketConfig.ListenStream}, not on ${rd.socket}"
+              ++ lib.optional (sock.socketConfig.SocketGroup != rd.clientGroup || sock.socketConfig.SocketMode != "0660")
+                "the socket admits more than root and ${rd.clientGroup}"
+              ++ lib.optional (bind == null || (bind.hostPath or null) != rd.socketDir || !(bind.isReadOnly or false))
+                "obsidianai's container does not bind ${rd.socketDir} read-only"
+              ++ lib.optional (others != [ ])
+                "${lib.concatStringsSep ", " others} bind the room-delete socket's folder too — obsidianai's alone"
+              ++ lib.optional ((api.environment.MATRIX_ROOM_DELETE_SOCKET or "") != rd.socket)
+                "the api unit is not handed ${rd.socket} (MATRIX_ROOM_DELETE_SOCKET)"
+              ++ lib.optional (!(builtins.elem rd.clientGroup (groups api)))
+                "the api unit, where the bot ends a workspace, is not in ${rd.clientGroup}"
+              ++ lib.optional (builtins.elem rd.clientGroup (groups worker))
+                "the worker unit is in ${rd.clientGroup} — the api unit's alone"
+              ++ lib.optional ((ctr.config.users.groups.${rd.clientGroup}.gid or null) != rd.clientGid
+                               || (host.users.groups.${rd.clientGroup}.gid or null) != rd.clientGid)
+                "${rd.clientGroup} is not ${toString rd.clientGid} on msa2 and in the container alike"
+              ++ lib.optional (!(builtins.elem "container@obsidianai.service" sock.before))
+                "the socket is not made before obsidianai's container, which refuses a bind whose source is missing";
+          in
+          pkgs.runCommand "matrix-room-delete-tests"
+            {
+              nativeBuildInputs = [ pkgs.coreutils ];
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.PROBLEMS = lib.concatStringsSep "\n  - " problems;
+            } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "the room-delete socket's path is not what msa2 declares:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            cd ${./hosts/msa2/matrix-room-delete}
+            ${pkgs.python3}/bin/python3 -W error::ResourceWarning -m unittest -v test_room_delete
+            # the configuration msa2 renders holds every key the handler reads, and the driver it names
+            ${pkgs.python3}/bin/python3 - ${rd.handlerConfig} <<'EOF'
+            import json, os, sys
+            with open(sys.argv[1]) as fh:
+                c = json.load(fh)
+            keys = {"docker", "container", "driver", "password_file", "token_file", "lock_file", "docker_config",
+                    "server", "creator", "max_rooms", "per_room_seconds", "start_seconds"}
+            assert set(c) == keys, sorted(set(c) ^ keys)
+            assert os.path.isfile(c["driver"]) and os.access(c["docker"], os.X_OK), c
+            assert c["creator"] == "@obsidianai:matrix.manamesh.org" and c["container"] == "matrix-synapse", c
+            EOF
+            touch $out
+          '';
+
         # The box's BPMN commands (ADR-0095 §8; app/obsidianai-box/README.md, "BPMN diagrams"): bpmn-layout
         # and bpmn-check as msa2's guest carries them, on bpmn.io's two tools at the tags the press moves —
         # every branch fired once, the layout tool's own failures through stand-ins — so a press that moves

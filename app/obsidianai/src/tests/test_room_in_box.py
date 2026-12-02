@@ -584,8 +584,9 @@ class _Bot:
         self.sent.append((room_id, text))
 
     async def delete_ephemeral_room(self, room_id):
+        from bot.room_delete import RoomDeleted
         self.gone.append(room_id)
-        return True
+        return RoomDeleted(room_id, "deleted")
 
 
 def test_endall_says_the_number_then_ends_each_room(tmp_path, monkeypatch):

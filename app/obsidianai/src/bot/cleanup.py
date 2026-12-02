@@ -2,6 +2,12 @@
 
 Rooms with no message activity for 30 days are auto-deleted.
 A warning is posted in the orchestrator room 7 days before deletion.
+
+A workspace closes when its room is gone, as `!end`'s does (bot/commands.py `_close_workspace`): msa2
+deletes the room inside Synapse's pod, which makes every member leave (bot/room_delete.py), and only then
+do its conversations and their storage go. A room that stands keeps its conversations, so the next day's
+run asks again, and the main room is told why. Until 2026-12-02 the conversations went first and the
+delete never reached Synapse, and the journal said "Auto-deleted" all the same.
 """
 import logging
 
@@ -43,22 +49,36 @@ async def run_cleanup(
             conv.matrix_room_id, title,
         )
 
+    asked: set[str] = set()
     for conv in to_delete:
-        if not conv.matrix_room_id:
-            continue
+        if not conv.matrix_room_id or conv.matrix_room_id in asked:
+            continue                     # a room of several stale conversations is closed once
         profile = get_profile_by_id(profiles, conv.vault_id)
         if not profile:
             continue
+        asked.add(conv.matrix_room_id)
         title = conv.room_title or "Untitled"
 
-        # Delete all conversations for this room
+        deleted = await bot.delete_ephemeral_room(conv.matrix_room_id)
+        if not deleted.done:
+            await bot.send_message(
+                f"Workspace **{title}** could not be closed: its room could not be deleted "
+                f"({deleted.why}). The cleanup tries again tomorrow.",
+                profile.matrix_room_id,
+            )
+            logger.error(
+                "Room %s (%s) not deleted after %d days, its workspace kept: %s",
+                conv.matrix_room_id, title, stale_days, deleted.why,
+            )
+            continue
+
+        # The room is gone: all conversations for it go, and their storage
         all_convs = await db.get_all_conversations_for_room(conv.matrix_room_id)
         cleanup_sessions_for_conversations(all_convs, profiles)
         for c in all_convs:
             await db.delete_conversation_cascade(c.id)
 
         bot._ephemeral_rooms.pop(conv.matrix_room_id, None)
-        await bot.delete_ephemeral_room(conv.matrix_room_id)
         await bot.send_message(
             f"Workspace **{title}** was automatically closed after "
             f"{stale_days} days of inactivity.",

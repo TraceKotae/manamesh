@@ -7,7 +7,6 @@ import struct
 import uuid as uuid_mod
 import wave
 
-import aiohttp
 import nio
 
 from bot.bootstrap import ensure_orchestrator_rooms
@@ -27,6 +26,7 @@ from bot.commands import (
     parse_tts_model_command,
 )
 from bot.help import render_help
+from bot.room_delete import RoomDeleted, delete_rooms
 from db.database import Database
 from db.models import Job
 from vault_profiles import (
@@ -519,35 +519,16 @@ class MatrixBot:
 
         return room_id
 
-    async def delete_ephemeral_room(self, room_id: str) -> bool:
-        """Delete a Matrix room via the Synapse admin API.
-        Requires the bot to be a Synapse server admin."""
-        url = (
-            f"{self.settings.matrix_homeserver}"
-            f"/_synapse/admin/v2/rooms/{room_id}"
-        )
-        headers = {
-            "Authorization": f"Bearer {self.settings.matrix_access_token}",
-            "Content-Type": "application/json",
-        }
-        body = {"purge": True, "force_purge": True}
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.delete(
-                    url, headers=headers, json=body
-                ) as resp:
-                    if resp.status == 200:
-                        logger.info("Deleted room %s", room_id)
-                        return True
-                    text = await resp.text()
-                    logger.error(
-                        "Failed to delete room %s: %d %s",
-                        room_id, resp.status, text,
-                    )
-                    return False
-        except Exception:
-            logger.exception("Error deleting room %s", room_id)
-            return False
+    async def delete_ephemeral_room(self, room_id: str) -> RoomDeleted:
+        """Have msa2 delete a workspace's room inside Synapse's pod (bot/room_delete.py): Synapse's
+        admin API answers on its pod's loopback alone (ADR-0029), which the bot cannot reach."""
+        result = (await delete_rooms([room_id]))[room_id]
+        if result.done:
+            logger.info("Room %s %s", room_id,
+                        "deleted" if result.outcome == "deleted" else "was gone already")
+        else:
+            logger.error("Room %s not deleted (%s): %s", room_id, result.outcome, result.why)
+        return result
 
     async def close(self) -> None:
         await self.client.close()

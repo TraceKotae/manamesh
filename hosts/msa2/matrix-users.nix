@@ -37,9 +37,10 @@ let
       enabled = true;
     };
     # obsidianai — the vault-assistant BOT (ADR-0030). The ONE exception to the
-    # "humans only, never admin" rule above: a synapse ADMIN, required to create
-    # and purge the ephemeral per-topic rooms (cleanup kicks/purges via the admin
-    # API). It logs in with a MINTED access token (sops: obsidianai_matrix_access_token,
+    # "humans only, never admin" rule above: a synapse ADMIN, for the ephemeral
+    # per-topic rooms' lifecycle. Since 2026-12-02 their purge runs as @svc-admin
+    # in ./matrix-room-delete.nix, at the bot's ask; whether the bot still needs the
+    # flag is [[obsidianai-bot-synapse-admin]]. It logs in with a MINTED access token (sops: obsidianai_matrix_access_token,
     # wired into the pod), never password login — so its account password stays the
     # standard throwaway and the token is (re)minted out-of-band via the admin API,
     # not from this entry. Email is a unique placeholder (threepid assert only; the
