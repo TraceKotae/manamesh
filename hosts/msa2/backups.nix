@@ -18,6 +18,12 @@
 # UNITS exist regardless of the toggle so the initial population / restore drills run by
 # hand; the toggle only ARMS the schedule.
 #
+# Every snapshot goes through `kopia-snapshot` (modules/kopia-snapshot.sh), which writes how far
+# kopia is while it works, and the job writes each step it takes — asking the backup box, stopping,
+# snapshotting, waiting on another box's own snapshot, starting — beside it, in /run/kopia-progress:
+# what the wall's backup row reads through hoststats ([[kopia-backup-progress]], ADR-0011's
+# amendment of 2026-12-02). None of it can fail a job; the helper's header says why.
+#
 # The press's part 3 starts these units too, after its stop has switched every service off
 # (hosts/msa2/press.nix, press/live.py; [[press-takes-its-snapshots]]): each then finds its
 # service down, snapshots it cold and starts nothing — the restore-prior-state rule below is
@@ -94,11 +100,27 @@ let
       && !(lib.hasAttr svc config.manamesh.pods))
     jobs);
 
+  # How far each backup is, for the wall ([[kopia-backup-progress]], ADR-0011's amendment of
+  # 2026-12-02): every step a job takes is written here, and each msa2 snapshot's own progress
+  # beside it, by `kopia-snapshot` (modules/kopia-snapshot.sh); hoststats reads them, and nas's —
+  # written on the tank it exports (hosts/nas/backups.nix) — while a job's step is nas's.
+  progressDir = "/run/kopia-progress";
+  snap = "${config.manamesh.kopiaClient.snapshot}/bin/kopia-snapshot";
+  step = svc: args: "${snap} --job ${svc} --dir ${progressDir} --step ${args}";
+
   mkService = svc: job:
     let
       units = lib.concatStringsSep " " (serviceUnitsFor svc);
-      msa2Paths = lib.concatStringsSep " " job.msa2Paths;
+      # Every source of the job, wherever it is taken, counts toward "which of how many": msa2's
+      # first, then nas's — whose unit numbers its own from the same table — then the boxes'.
+      parts = toString (lib.length job.msa2Paths + lib.length job.nasPaths
+        + lib.length (job.forgebeePaths or [ ]) + lib.length (job.wallbeePaths or [ ]));
+      msa2Snapshots = lib.concatImapStringsSep "\n" (i: p: ''
+        echo "==> snapshot root@msa2:${p}"
+        ${snap} --job ${svc} --dir ${progressDir} --part ${toString i}/${parts} ${lib.escapeShellArg p} || rc=1
+      '') job.msa2Paths;
       nasTrigger = lib.optionalString (job.nasPaths != [ ]) ''
+        ${step svc "away --box nas"}
         echo "==> triggering nas-resident snapshot for ${svc}"
         # systemctl --wait holds the channel IDLE for the whole nas snapshot (the first full
         # /tank/nextcloud is HOURS), so keepalive it (~4h tolerance) or a stateful hop drops it.
@@ -112,6 +134,7 @@ let
       # waits. For a service resident elsewhere this unit's pod loop no-ops by the existing
       # absent-unit tolerance.
       residentTrigger = box: ip: keyPath: paths: lib.optionalString (paths != [ ]) ''
+        ${step svc "away --box ${box}"}
         echo "==> triggering ${box}-resident snapshot for ${svc}"
         ssh -i ${keyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
           -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
@@ -146,6 +169,7 @@ let
         # briefly answers "no route to host". Wait (bounded) for the repo to be reachable so a blip
         # doesn't spuriously fail the snapshot — this implements ADR-0011's "orchestrator waits for
         # kopia to be reachable, resumable" clause. A real (>~4 min) outage still exits nonzero.
+        ${step svc "ask"}
         echo "==> pre-flight: waiting for the kopia repo to be reachable"
         kopia_ok=0; i=0
         while [ "$i" -lt 24 ]; do
@@ -170,6 +194,7 @@ let
 
         restart_pods() {
           if [ -n "$was_active" ]; then
+            ${step svc "start"}
             echo "==> restarting previously-ACTIVE service unit(s):$was_active"
             systemctl start $was_active || echo "WARNING: failed to restart$was_active — investigate NOW" >&2
           else
@@ -179,6 +204,7 @@ let
         trap restart_pods EXIT
 
         rc=0
+        if [ -n "$was_active" ]; then ${step svc "stop"}; fi
         for p in $units; do
           if systemctl cat "$p" >/dev/null 2>&1; then
             echo "==> stopping service unit: $p"
@@ -190,10 +216,7 @@ let
           fi
         done
 
-        for p in ${msa2Paths}; do
-          echo "==> snapshot root@msa2:$p"
-          kopia-mesh snapshot create "$p" || rc=1
-        done
+        ${msa2Snapshots}
         ${nasTrigger}
         ${forgebeeTrigger}${wallbeeTrigger}
         if [ "$rc" -ne 0 ]; then echo "ERROR: one or more ${svc} snapshots FAILED" >&2; fi
@@ -286,4 +309,8 @@ in
 
   systemd.services = lib.mapAttrs' mkService jobs;
   systemd.timers = lib.mkIf cfg.enable (lib.mapAttrs' mkTimer jobs);
+
+  # Where the jobs say their steps and msa2's snapshots their progress (progressDir above): RAM, so
+  # no word from a run outlives the boot it ran in. kopia-snapshot makes it too, if it is missing.
+  systemd.tmpfiles.rules = [ "d ${progressDir} 0755 root root -" ];
 }

@@ -2,7 +2,9 @@
 # modules/kopia-client.nix — the Kopia repository CLIENT (ADR-0011 Phase 9).
 #
 # Connects this host to the repo server on the kopia box over the mesh and provides a
-# `kopia-mesh` wrapper that ALL snapshot units (and hand-runs) use. Two hosts enable it:
+# `kopia-mesh` wrapper that ALL snapshot units (and hand-runs) use, and `kopia-snapshot`
+# (./kopia-snapshot.sh), through which every snapshot unit takes its snapshots and says how far
+# they are ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02). Two hosts enable it:
 #   * msa2  — the orchestrator + most sources (DBs/app state on NVMe);
 #   * nas   — the nas-resident client for the big bulk (Nextcloud/GitLab/Matrix on /tank),
 #             snapshotted DIRECTLY nas -> kopia, never hopping through msa2 (the data is
@@ -44,6 +46,20 @@ let
     fi
     exec ${kopia} "$@"
   '';
+
+  # One snapshot that says how far it is while it runs, and the steps around it
+  # ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02): every backup unit on both
+  # hosts snapshots through it, and hoststats reads what it writes. The text is a file so the
+  # gate's kopia-progress check runs exactly what the boxes run, against a repository of its own,
+  # by setting the two variables below itself (the gitlab-preflight shape).
+  kopiaSnapshot = pkgs.writeShellApplication {
+    name = "kopia-snapshot";
+    runtimeInputs = [ pkgs.coreutils pkgs.jq ];
+    text = ''
+      : "''${KOPIA_SNAPSHOT_HOST:=${config.networking.hostName}}"
+      : "''${KOPIA_SNAPSHOT_KOPIA:=${kopiaMesh}/bin/kopia-mesh}"
+    '' + builtins.readFile ./kopia-snapshot.sh;
+  };
 in {
   options.manamesh.kopiaClient = {
     enable = lib.mkEnableOption "the Kopia repository client (connects to the kopia server over the mesh)";
@@ -65,6 +81,13 @@ in {
       readOnly = true;
       default = kopiaMesh;
       description = "The `kopia-mesh` wrapper (connect-if-needed + persistent config). Consumed by the msa2/nas snapshot units.";
+    };
+
+    snapshot = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = kopiaSnapshot;
+      description = "`kopia-snapshot`: one snapshot through `kopia-mesh` that writes how far it is, and the backup's steps around it (modules/kopia-snapshot.sh). Consumed by the msa2/nas snapshot units.";
     };
   };
 

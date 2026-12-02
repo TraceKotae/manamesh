@@ -646,6 +646,26 @@
             touch $out
           '';
 
+        # How far a backup is ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02): the
+        # hosts' own kopia through the helper every backup unit snapshots with, read by hoststats'
+        # own reader and measured against kopia's own summaries — so a press that moves kopia to a
+        # progress line in other words reds here. What it holds, and its teeth, are its file's header.
+        kopia-progress =
+          let
+            lib = nixpkgs.lib;
+            unitScripts = host: prefix: lib.mapAttrsToList
+              (name: unit: { name = "${host}-${name}"; script = unit.script or ""; })
+              (lib.filterAttrs (name: _: lib.hasPrefix prefix name)
+                self.nixosConfigurations.${host}.config.systemd.services);
+          in
+          import ./modules/kopia-snapshot-check.nix {
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            inherit (self.nixosConfigurations.msa2.pkgs) kopia;
+            inherit (self.nixosConfigurations.msa2.config.manamesh.kopiaClient) snapshot;
+            hoststats = ./hosts/msa2/hoststats/hoststats.py;
+            unitScripts = unitScripts "msa2" "kopia-backup-" ++ unitScripts "nas" "kopia-backup-nas-";
+          };
+
         # The page rule's refusals (modules/nginx-page-revalidate.nix, [[stale-page-shell]]).
         # The happy paths are the real estate: msa2's nginx seats and nginx containers evaluate
         # clean in `msa2` above, gitlab-runner's TCP-only forwarder among them. What is forced

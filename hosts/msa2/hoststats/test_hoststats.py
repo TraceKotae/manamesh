@@ -772,7 +772,7 @@ class TestKestraJobs(unittest.TestCase):
         self.assertIn(self.LIVE, snap["jobs"])
         self.assertIn(self.ENDED, snap["jobs"])
         self.assertNotIn("kestra_jobs", snap)
-        self.assertEqual(snap["schema"], "hoststats/v10")
+        self.assertEqual(snap["schema"], "hoststats/v11")
         # The old press's record left the feed with v10: the rebuilt press's entry is `press`.
         self.assertNotIn("update_press", snap)
         self.assertIn("press", snap)
@@ -3885,3 +3885,233 @@ class TestGpuHolderAddress(unittest.TestCase):
         import inspect
         default = inspect.signature(hs.gpu_holders).parameters["bdf"].default
         self.assertIsNone(default, "the address must not be bound as a default argument")
+
+
+class TestBackupProgress(unittest.TestCase):
+    """How far a backup is ([[kopia-backup-progress]]): what each job writes through
+    kopia-snapshot (modules/kopia-snapshot.sh), read the way the wall gets it. Lines are kopia
+    0.23.1's own, taken from a sandbox repository on 2026-12-02; the gate's kopia-progress check
+    holds KOPIA_LINE to the line the hosts' kopia really prints, and these pin what is read of it."""
+
+    T = 1796240000          # the unit's `since`, systemd's record of this run's start
+
+    # -- kopia's line
+    def test_the_last_whole_line_is_read_whatever_its_spinner_or_tail(self):
+        cases = {
+            " | 1 hashing, 0 hashed (2 B), 0 cached (0 B), uploaded 0 B, estimating...": 0,
+            " * 0 hashing, 41 hashed (90 KB), 2971 cached (5.9 MB), uploaded 202 B, estimating...   ": 3012,
+            " \\ 12 hashing, 961 hashed (1.9 MB), 0 cached (0 B), uploaded 202 B, estimating...": 961,
+            " / 8 hashing, 120 hashed (1.2 GB), 214091 cached (912.3 GB), uploaded 15.3 MB, "
+            "estimated 1.8 TB (51.2%) 1m53s left": 214211,
+            " - 0 hashing, 5 hashed (1 KB), 10 cached (2 KB), uploaded 3 KB (2 fatal errors) "
+            "(1 errors ignored), estimating...": 15,
+        }
+        for line, done in cases.items():
+            self.assertEqual(hs.kopia_done("\r" + line), done, line)
+
+    def test_a_log_line_glued_to_the_end_changes_nothing(self):
+        # kopia's console log shares stderr with no regard for the line, so a warning can follow it
+        # on the same terminal line.
+        tail = " / 3 hashing, 10 hashed (1 KB), 20 cached (2 KB), uploaded 5 B, estimating...WARN x"
+        self.assertEqual(hs.kopia_done(tail), 30)
+
+    def test_the_newest_line_wins_and_a_cut_first_piece_is_no_line(self):
+        tail = ("ing, 9 hashed (1 KB), 9 cached (1 KB), uploaded 1 B, estimating..."
+                "\r | 0 hashing, 1 hashed (1 KB), 2 cached (1 KB), uploaded 1 B, estimating..."
+                "\r / 0 hashing, 4 hashed (1 KB), 5 cached (1 KB), uploaded 1 B, estimating..."
+                "\nCreated snapshot with root k1 and ID 2 in 1s\n")
+        self.assertEqual(hs.kopia_done(tail), 9)
+        self.assertIsNone(hs.kopia_done("ing, 9 hashed (1 KB), 9 cached (1 KB), uploaded 1 B"))
+        self.assertIsNone(hs.kopia_done("Snapshotting root@nas:/tank/nextcloud ...\n"))
+        # a line kopia might print one day in other words is no line — the gate reds first
+        self.assertIsNone(hs.kopia_done(" | 1 hashing, 2 hashed, 3 cached, uploaded 4 B"))
+
+    # -- a job's words
+    def _dirs(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", d]))
+        local, nas = os.path.join(d, "run"), os.path.join(d, "tank")
+        os.makedirs(local)
+        os.makedirs(nas)
+        for name, value in (("KOPIA_PROGRESS", local), ("NAS_KOPIA_PROGRESS", nas)):
+            patcher = mock.patch.object(hs, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return local, nas
+
+    def _state(self, where, job, at, step, **extra):
+        state = {"schema": "kopia-progress/v1", "job": job, "host": "msa2", "at": at, "step": step}
+        state.update(extra)
+        with open(os.path.join(where, f"{job}.json"), "w") as fh:
+            json.dump(state, fh)
+
+    def _log(self, where, job, *lines):
+        with open(os.path.join(where, f"{job}.log"), "w") as fh:
+            fh.write("Snapshotting root@x:/y ...\n" + "".join("\r" + ln for ln in lines))
+
+    LINE = " / 2 hashing, {h} hashed (1 MB), {c} cached (1 GB), uploaded 1 MB, estimating..."
+
+    def test_nothing_said_yet_or_said_by_an_earlier_run_is_nothing(self):
+        local, _ = self._dirs()
+        degraded = []
+        self.assertEqual(hs.backup_reading("gitlab", self.T, degraded, now=self.T + 3), {})
+        self._state(local, "gitlab", self.T - 3600, "start")     # last night's last word
+        self.assertEqual(hs.backup_reading("gitlab", self.T, degraded, now=self.T + 3), {})
+        self.assertEqual(hs.backup_reading("gitlab", None, degraded, now=self.T + 3), {})
+        self.assertEqual(degraded, [])
+
+    def test_each_step_says_itself(self):
+        local, _ = self._dirs()
+        for step in ("ask", "stop", "start"):
+            self._state(local, "gitlab", self.T + 1, step)
+            self.assertEqual(hs.backup_reading("gitlab", self.T, [], now=self.T + 2), {"step": step})
+        self._state(local, "forge", self.T + 1, "away", box="forgebee")
+        self.assertEqual(hs.backup_reading("forge", self.T, [], now=self.T + 2),
+                         {"step": "away", "host": "forgebee"})
+
+    def test_a_snapshot_says_where_it_is_and_how_far(self):
+        local, _ = self._dirs()
+        self._state(local, "nextcloud", self.T + 4, "snapshot", path="/var/lib/nextcloud",
+                    part=1, parts=2, before=30919)
+        self._log(local, "nextcloud", self.LINE.format(h=10, c=100), self.LINE.format(h=19, c=15441))
+        degraded = []
+        got = hs.backup_reading("nextcloud", self.T, degraded, now=self.T + 6)
+        self.assertEqual(got, {"step": "snapshot", "host": "msa2", "path": "/var/lib/nextcloud",
+                               "part": 1, "parts": 2, "before": 30919, "done": 15460,
+                               "p": round(15460 / 30919, 4)})
+        self.assertEqual(degraded, [])
+
+    def test_a_tree_that_grew_fills_to_one_and_no_further(self):
+        local, _ = self._dirs()
+        self._state(local, "craig", self.T + 1, "snapshot", path="/var/lib/craig", part=1,
+                    parts=1, before=100)
+        self._log(local, "craig", self.LINE.format(h=7, c=100))
+        self.assertEqual(hs.backup_reading("craig", self.T, [], now=self.T + 9)["p"], 1.0)
+
+    def test_no_snapshot_before_is_counted_and_measured_against_nothing(self):
+        local, _ = self._dirs()
+        self._state(local, "craig", self.T + 1, "snapshot", path="/var/lib/craig", part=1,
+                    parts=1, before=None)
+        self._log(local, "craig", self.LINE.format(h=7, c=0))
+        degraded = []
+        got = hs.backup_reading("craig", self.T, degraded, now=self.T + 9)
+        self.assertEqual(got["done"], 7)
+        self.assertNotIn("p", got)
+        self.assertNotIn("unread", got)
+        self.assertEqual(degraded, [])
+
+    def test_a_count_before_that_could_not_be_had_is_unread_and_named(self):
+        local, _ = self._dirs()
+        self._state(local, "craig", self.T + 1, "snapshot", path="/var/lib/craig", part=1,
+                    parts=1, before=None, unread="the snapshot before could not be listed")
+        self._log(local, "craig", self.LINE.format(h=7, c=0))
+        degraded = []
+        got = hs.backup_reading("craig", self.T, degraded, now=self.T + 9)
+        self.assertEqual(got["unread"], "the snapshot before could not be listed")
+        self.assertNotIn("p", got)
+        self.assertEqual(degraded, ["backup craig: the snapshot before could not be listed"])
+
+    def test_a_snapshot_with_no_line_yet_waits_then_is_unread(self):
+        local, _ = self._dirs()
+        self._state(local, "gitlab", self.T + 1, "snapshot", path="/var/lib/gitlab", part=1,
+                    parts=2, before=10)
+        self._log(local, "gitlab")                      # "Snapshotting …" and nothing yet
+        degraded = []
+        young = hs.backup_reading("gitlab", self.T, degraded, now=self.T + 20)
+        self.assertNotIn("unread", young)
+        self.assertNotIn("done", young)
+        self.assertEqual(degraded, [])
+        old = hs.backup_reading("gitlab", self.T, degraded, now=self.T + 1 + hs.KOPIA_SILENT_S + 1)
+        self.assertEqual(old["unread"], "kopia's progress line not understood")
+        self.assertEqual(degraded, [f"backup gitlab: kopia's progress line not understood in "
+                                    f"{hs.KOPIA_SILENT_S} s"])
+        os.remove(os.path.join(local, "gitlab.log"))
+        degraded = []
+        gone = hs.backup_reading("gitlab", self.T, degraded, now=self.T + 1 + hs.KOPIA_SILENT_S + 1)
+        self.assertEqual(gone["unread"], "no progress written")
+
+    def test_a_state_that_is_not_one_is_unread_and_named(self):
+        local, _ = self._dirs()
+        with open(os.path.join(local, "gitlab.json"), "w") as fh:
+            fh.write('{"schema": "kopia-progress/v0", "job": "gitlab", "at": 1, "step": "stop"}')
+        degraded = []
+        self.assertEqual(hs.backup_reading("gitlab", self.T, degraded, now=self.T),
+                         {"unread": "step not a state this collector reads"})
+        self.assertEqual(degraded, ["backup gitlab: its step is not a state this collector reads"])
+        with open(os.path.join(local, "gitlab.json"), "w") as fh:
+            fh.write("{half")
+        self.assertEqual(hs.backup_reading("gitlab", self.T, [], now=self.T),
+                         {"unread": "step not JSON"})
+
+    def test_away_on_nas_reads_through_to_nas_snapshot(self):
+        local, nas = self._dirs()
+        self._state(local, "nextcloud", self.T + 5, "away", box="nas")
+        degraded = []
+        # nas has not begun: last night's word is older than msa2's hand-over
+        self._state(nas, "nextcloud", self.T - 86000, "snapshot", host="nas", path="/tank/nextcloud",
+                    part=2, parts=2, before=326730)
+        self.assertEqual(hs.backup_reading("nextcloud", self.T, degraded, now=self.T + 6),
+                         {"step": "away", "host": "nas"})
+        # nas's own snapshot, begun after the hand-over, read off the mount
+        self._state(nas, "nextcloud", self.T + 6, "snapshot", host="nas", path="/tank/nextcloud",
+                    part=2, parts=2, before=326730)
+        self._log(nas, "nextcloud", self.LINE.format(h=3, c=140209))
+        got = hs.backup_reading("nextcloud", self.T, degraded, now=self.T + 60)
+        self.assertEqual(got, {"step": "snapshot", "host": "nas", "path": "/tank/nextcloud",
+                               "part": 2, "parts": 2, "before": 326730, "done": 140212,
+                               "p": round(140212 / 326730, 4)})
+        self.assertEqual(degraded, [])
+
+    def test_away_on_nas_with_nothing_there_yet_is_away(self):
+        local, _ = self._dirs()
+        self._state(local, "tts", self.T + 2, "away", box="nas")
+        self.assertEqual(hs.backup_reading("tts", self.T, [], now=self.T + 3),
+                         {"step": "away", "host": "nas"})
+
+    def test_a_frozen_tank_is_unread_never_a_number(self):
+        local, _ = self._dirs()
+        self._state(local, "nextcloud", self.T + 5, "away", box="nas")
+
+        def frozen(cmd, timeout):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        degraded = []
+        with mock.patch.object(hs, "_run_bytes", side_effect=frozen):
+            got = hs.backup_reading("nextcloud", self.T, degraded, now=self.T + 9)
+        self.assertEqual(got, {"step": "away", "host": "nas",
+                               "unread": "nas's step unreadable (tank frozen?)"})
+        self.assertEqual(degraded, ["backup nextcloud: nas's step is unreadable (tank frozen?)"])
+
+    def test_a_nas_log_that_cannot_be_read_is_unread(self):
+        local, nas = self._dirs()
+        self._state(local, "gitlab", self.T + 5, "away", box="nas")
+        self._state(nas, "gitlab", self.T + 6, "snapshot", host="nas", path="/tank/gitlab",
+                    part=2, parts=2, before=11124)
+        real = hs._run_bytes
+
+        def log_frozen(cmd, timeout):
+            if cmd[0] == "tail":
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return real(cmd, timeout)
+        degraded = []
+        with mock.patch.object(hs, "_run_bytes", side_effect=log_frozen):
+            got = hs.backup_reading("gitlab", self.T, degraded, now=self.T + 9)
+        self.assertEqual(got["unread"], "progress unreadable (tank frozen?)")
+        self.assertNotIn("p", got)
+        self.assertEqual(degraded, ["backup gitlab: kopia's progress unreadable (tank frozen?)"])
+
+    def test_only_a_running_backup_row_is_handed_its_words(self):
+        local, _ = self._dirs()
+        self._state(local, "gitlab", self.T + 1, "stop")
+        self._state(local, "matrix", self.T + 1, "stop")
+        timers = [
+            {"unit": "kopia-backup-gitlab.timer", "activates": "kopia-backup-gitlab.service",
+             "running": True, "since": self.T},
+            {"unit": "kopia-backup-matrix.timer", "activates": "kopia-backup-matrix.service",
+             "running": False},
+            {"unit": "fstrim.timer", "activates": "fstrim.service", "running": True,
+             "since": self.T},
+        ]
+        hs.backup_progress(timers, [], now=self.T + 2)
+        self.assertEqual(timers[0]["backup"], {"step": "stop"})
+        self.assertNotIn("backup", timers[1])
+        self.assertNotIn("backup", timers[2])

@@ -7,6 +7,7 @@
 - Amended: 2026-07-03 — ADR-0045: the wrapper restores **prior state** (never resurrects a deliberately-stopped manual-start pod; tolerates absent units). See the note under *Method*.
 - Amended: 2026-07-22 — the (regenerable) Nextcloud **preview cache is excluded** from the nightly source (`--add-ignore '/appdata_*/preview'`, `hosts/kopia/kopia.nix`), shrinking the tree-walk that dominates the nightly. See the note under *Gate evidence*.
 - Amended: 2026-09-18 — the Nextcloud **trash bin is excluded** from the same source (`--add-ignore '/*/files_trashbin'`): a delete moves a file there for 180 days, so tidying a backup-exempt external storage was copying it into a backed-up path. Same note.
+- Amended: 2026-12-02 — every snapshot **says how far it is while it runs**, read from kopia's own progress line — the one way kopia's CLI tells it — against the source's snapshot before, for the wall (Daniel's calls in [[hub-wall-redesign]] #3). See the Amendment (2026-12-02) section.
 
 ## Context
 
@@ -128,6 +129,43 @@ unit lit BOTH `backups_nightly` (the reporter) and `hosts_msa2` (the failed-unit
 real downtime. Fix: the pre-flight wait (rides out the blip with the service still up) **plus**
 moving vaultwarden **04:00→03:42 UTC** (a clear mid-window gap). A genuine (>~4 min) outage still
 exits nonzero → observability alerts (ADR-0033).
+
+## Amendment (2026-12-02): a snapshot says how far it is while it runs
+
+Deciders: Daniel, in session #3 of [[hub-wall-redesign]] ([[kopia-backup-progress]]), on the agent's
+plan: *"1. ok 2. ok"*. Read before the call, in kopia 0.23.1 (the hosts' version): its CLI reports
+progress as one human line on stderr, rewritten in place, and only with `--progress`, which is on by
+default only at a terminal; no other progress leaves the CLI — the machine-readable one is kopia
+server's task API. Measured before it: nextcloud's snapshot on nas runs 2m45s–4m9s a night, with the
+service stopped, and the wall said only that it ran.
+
+- **Every snapshot goes through `kopia-snapshot`** (`modules/kopia-snapshot.sh`, built by
+  `modules/kopia-client.nix`), on msa2 and on nas, and every job writes the step it is on — asking the
+  backup box, stopping, snapshotting, waiting on another box's own snapshot, starting. msa2's go to
+  `/run/kopia-progress`, nas's to `/tank/.hubstats/kopia-progress`, which msa2's hoststats reads over
+  the mount it already has; it hands each running backup's row on the hub's feed what its job says
+  (`hosts/msa2/hoststats/hoststats.py`, `backup_reading`).
+- **kopia's human line is read** (Daniel: *"1. ok"*) — a departure from reading a tool only through an
+  interface it keeps stable, named before it was built: human output changes when its makers like, and
+  the press moves kopia. The departure is held at both ends. The gate's `kopia-progress` check runs
+  the hosts' own kopia through the helper and the collector's own reader and holds what the line says
+  to kopia's own summary of the snapshot it made, so a kopia that words the line differently reds the
+  gate before any box runs it; on the box, a snapshot that has left no line the reader knows is
+  `unread`, said in the feed's `degraded`, never a number.
+- **How far counts files** (Daniel: *"2. ok"*): the files and links kopia has gone through — hashed
+  plus found cached, both in its line — of the files and links in the source's snapshot before, kopia's
+  own record (`snapshot list`, about a second inside the window). Not kopia's own percent: with
+  `--progress`, kopia's default estimate walks the whole tree a second time while the service is
+  stopped, and its `rough` estimate, from the filesystem's counts, read 1.78 TB where kopia counts
+  1.56 TB on `/tank/nextcloud` (its ignored previews and trash, compression); the helper asks for
+  `rough` so that nothing is walked twice, and uses none of it. Files and not bytes: kopia prints
+  bytes to one decimal of their unit, and on `/tank/nextcloud` the files follow the walk's time where
+  bytes do not (`daniel/files/Backups`: 51 % of the files, 60 % of the time, 15 % of the bytes).
+- **The snapshot never depends on it.** kopia writes its stderr to a file and never through a pipe — a
+  Go program ends when its stderr pipe breaks unless it handles SIGPIPE, and kopia does not, so a
+  reader that died would have killed the backup; a file that cannot be written leaves the snapshot to
+  run as before, unmeasured; the count before is bounded to 30 s; the job's exit is kopia's. kopia's
+  own lines still reach the journal, its progress line once, at the end, as a sentence.
 
 ## Alternatives considered
 

@@ -214,7 +214,7 @@ advance.
   non-blocking lock.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v10` — two lanes since v4: vitals every tick,
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v11` — two lanes since v4: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback, and `pis` — each Pi's own
@@ -1395,6 +1395,12 @@ a tenth of a second for msa2's 54 — and each `timers` row carries what that re
   clean, and systemd's own word for how (`success`, `exit-code`, `timeout`, …);
 - `took_s`, how long that run took, for as long as the record lasts. It is what the bar for
   load reads (*expected load shows load*, above).
+- `backup`, on a backup's row while its unit runs: what the job says about this run
+  ([[kopia-backup-progress]]) — the step it is on (`ask`, `stop`, `snapshot`, `away`, `start`), and
+  for a snapshot where it is (`host`, `path`, `part` of `parts`) and how far: `done`, the files and
+  links kopia has gone through, of `before`, the source's snapshot before, and `p`, the one over the
+  other. A read that could not look is `unread` and named in `degraded`; it is never a number. How
+  each box writes it is `docs/runbook-backups.md`, «How far a running backup is».
 
 The page's builder (`jobRows`) holds the row three minutes with `lapOf`, the lap every
 finished lane shares: `✓ done · 14:02`, or red, `failed (exit-code) · 14:02`. What that

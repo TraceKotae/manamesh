@@ -47,10 +47,11 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
   (`hosts/msa2/backups.nix`) per service: **pre-flight wait** until `kopia-mesh repository status`
   succeeds (rides out a transient mesh/WAN blip with the service still UP; bounded ~4 min, else skip
   the window) → `trap restart EXIT` → stop the service's unit(s) →
-  `kopia-mesh snapshot create` the msa2 source(s) → if the service has nas sources, SSH to
+  snapshot the msa2 source(s) through `kopia-snapshot` → if the service has nas sources, SSH to
   the NAS forced-command trigger and **wait** (`--wait`, blocks) → the trap restarts them.
   **The service ALWAYS comes back, even if a snapshot fails** (the unit then exits nonzero
-  so observability alerts).
+  so observability alerts). Each step, and how far each snapshot is, is written as it goes
+  (*How far a running backup is*, below).
 - **Which unit gets stopped — BOTH dialects** (ADR-0080 rule 4, `serviceUnitsFor`): a lane-2
   service is its `manamesh-pod-<svc>`, a lane-1 service is its `container@<svc>`, and
   foundryvtt maps over its *enabled* instances. This matters because the wrapper deliberately
@@ -115,6 +116,41 @@ for h in msa2 nas kopia.manamesh.org; do ssh root@$h systemctl stop manamesh-dep
 # … run the backup, verify the pod is back healthy …
 for h in msa2 nas kopia.manamesh.org; do ssh root@$h systemctl start manamesh-deploy-pull.timer; done
 ```
+
+## How far a running backup is
+
+Every job writes the step it is on, and every snapshot — on msa2 and on nas — kopia's own progress
+beside it, through `kopia-snapshot` (`modules/kopia-snapshot.sh`; [[kopia-backup-progress]],
+ADR-0011's amendment of 2026-12-02). The wall's backup row reads it through hoststats. By hand, on
+msa2:
+
+```sh
+cat /run/kopia-progress/<svc>.json                             # the step; for a snapshot, where and the count before
+tr '\r' '\n' < /run/kopia-progress/<svc>.log | tail -n 1       # kopia's last progress line
+cat /tank/.hubstats/kopia-progress/<svc>.json                  # nas's snapshot, as nas writes it on its tank
+tr '\r' '\n' < /tank/.hubstats/kopia-progress/<svc>.log | tail -n 1
+jq '.timers[] | select(.unit == "kopia-backup-<svc>.timer") | .backup' /var/lib/hoststats/latest.json
+```
+
+- **The step** is `ask` (the pre-flight wait for the backup box), `stop`, `snapshot`, `away` (the box
+  in `box` takes its own snapshot now — nas, forgebee, wallbee) or `start`. A step older than the run's
+  start is an earlier run's, and hoststats leaves it unsaid.
+- **How far** is the files and links kopia has gone through — `hashed` plus `cached` in its line —
+  over `before`, the files and links of the source's snapshot before (`snapshot list`; a symlink counts
+  among the files in kopia's line and apart in a summary, so `before` sums the two). A tree that grew
+  overnight fills to the whole before its snapshot ends. `before` is null for a source's first
+  snapshot: nothing to measure against.
+- **The journal** keeps kopia's own lines, and at each snapshot's end one sentence for its progress
+  line: `==> 326730 files and links gone through (52 hashed, 326678 cached), 1.1 GB uploaded — the
+  snapshot before held 326730`.
+- **`unread`** on the feed, named in the attention pane's feeds row, is a read that could not look: the
+  count before could not be listed or read, the progress file could not be written, the tank did not
+  answer within 2 s, or a snapshot a minute old has left no line hoststats knows — the last means kopia
+  words its line differently now, which the gate's `kopia-progress` check exists to catch first.
+- **None of it can fail a backup**: kopia writes to a file, never a pipe (a Go program dies on a broken
+  stderr pipe); a file it cannot write leaves the snapshot to run without `--progress`; the exit is
+  kopia's. `--progress-estimation-type=rough` keeps kopia's own estimate from walking the tree a second
+  time inside the window — its percent is not used.
 
 ## Inspect
 

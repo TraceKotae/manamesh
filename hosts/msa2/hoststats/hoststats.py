@@ -2,9 +2,14 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v10`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v11`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+v11 (2026-12-02) gives a running backup's `timers` row `backup`: what its job says about the run
+— the step it is on, and for a snapshot where it is and how far, kopia's own files gone through
+against the snapshot before ([[kopia-backup-progress]], backup_reading). A page from before it draws
+the row as it did; a v10 capture on today's page draws a running backup with nothing measured.
 
 v10 (2026-11-15) drops `update_press`, the OLD press's last record. Its units went that day
 ([[pi-consolidation]] #35) and nothing wrote the record any more; the wall's chip and band
@@ -100,6 +105,7 @@ import fcntl
 import glob
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -107,7 +113,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v10"
+SCHEMA = "hoststats/v11"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -630,6 +636,192 @@ def timer_records(degraded: list[str]) -> tuple[list[dict], dict[str, dict] | No
 
 def list_timers(degraded: list[str]) -> list[dict]:
     return timer_records(degraded)[0]
+
+
+# ---------------------------------------------------------------- how far a backup is
+
+# ⭐ HOW FAR A BACKUP IS ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02). Every
+# backup job writes the step it is on, and every snapshot kopia's own progress beside it, through
+# `kopia-snapshot` (modules/kopia-snapshot.sh, whose header has the file shapes): msa2's here, in
+# RAM; nas's on the tank's root dataset, read over the mount the pool's numbers travel on
+# (read_nas_pool). While a job's unit runs, its timer row carries what they say as `backup`.
+KOPIA_PROGRESS = "/run/kopia-progress"
+NAS_KOPIA_PROGRESS = "/tank/.hubstats/kopia-progress"
+KOPIA_PROGRESS_SCHEMA = "kopia-progress/v1"
+KOPIA_STEPS = ("ask", "stop", "snapshot", "away", "start")
+# A word written before its run began is an earlier run's. Two boxes' clocks meet in one
+# comparison — nas's snapshot against msa2's step — both kept by NTP; the slack covers them.
+KOPIA_SKEW_S = 5
+# kopia rewrites its line once a second while it works (kopia-snapshot's
+# --progress-update-interval). A snapshot this old that has left no line this collector reads is
+# unread: the gate's kopia-progress check holds KOPIA_LINE to the line the hosts' own kopia prints,
+# and this is the half of that guard that runs on the box.
+KOPIA_SILENT_S = 60
+# Enough of the log's end to hold its last whole line, at ~120 bytes a line.
+KOPIA_TAIL_B = 4096
+# kopia's progress line (kopia 0.23.1, cli/cli_progress.go), from its start: the files it is
+# hashing, has hashed and found cached — a symlink counts among them — then the bytes uploaded. A
+# log line kopia writes to the same stderr can arrive glued to the line's end, which a match from
+# the start leaves alone. kopia-snapshot's replay holds the same line, whole, as `line_re`.
+KOPIA_LINE = re.compile(
+    r"^ \S (\d+) hashing, (\d+) hashed \([^()]*\), (\d+) cached \([^()]*\), uploaded \S+ [^\s,(]+")
+
+
+def kopia_done(tail: str) -> int | None:
+    """The files and links kopia's last whole progress line in `tail` says it has gone through —
+    hashed plus found cached — or None where `tail` holds no such line. `tail` may begin in the
+    middle of a line; that piece matches nothing."""
+    for seg in reversed(re.split(r"[\r\n]", tail)):
+        m = KOPIA_LINE.match(seg)
+        if m:
+            return int(m.group(2)) + int(m.group(3))
+    return None
+
+
+def _run_bytes(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """_run for a file whose text is not ours: kopia's lines carry the paths it read, and a tail
+    can begin inside a character, so the bytes are decoded by the reader, never by subprocess."""
+    return subprocess.run(cmd, capture_output=True, timeout=timeout)
+
+
+def _read_local(path: str, tail: int | None = None) -> tuple[str | None, str | None]:
+    """A file on this box -> (text, None); (None, None) for a file that is not there; (None, why)
+    for one that could not be read — a probe that could not look says so."""
+    try:
+        with open(path, "rb") as fh:
+            if tail:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - tail))
+            return fh.read().decode("utf-8", "replace"), None
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        return None, f"unreadable ({exc.strerror or exc})"
+
+
+def _read_nas(path: str, tail: int | None = None) -> tuple[str | None, str | None]:
+    """The same, off the NFS mount, under read_nas_pool's discipline: a killed-after-2s child,
+    never open() in-process, where a hard-NFS hang would D-state the collector."""
+    cmd = ["tail", "-c", str(tail), path] if tail else ["cat", path]
+    try:
+        out = _run_bytes(cmd, timeout=2.0)
+    except (subprocess.TimeoutExpired, OSError):
+        return None, "unreadable (tank frozen?)"
+    if out.returncode != 0:
+        if b"No such file or directory" in (out.stderr or b""):
+            return None, None
+        return None, "unreadable"
+    return out.stdout.decode("utf-8", "replace"), None
+
+
+def _kopia_state(text: str, job: str) -> tuple[dict | None, str | None]:
+    """A job's state as kopia-snapshot writes it -> (state, None), or (None, why it is not one)."""
+    try:
+        state = json.loads(text)
+    except ValueError:
+        return None, "not JSON"
+    if (not isinstance(state, dict) or state.get("schema") != KOPIA_PROGRESS_SCHEMA
+            or state.get("job") != job or state.get("step") not in KOPIA_STEPS
+            or not isinstance(state.get("at"), int) or isinstance(state.get("at"), bool)):
+        return None, "not a state this collector reads"
+    return state, None
+
+
+def _snapshot_reading(job: str, state: dict, read, directory: str, degraded: list[str],
+                      now: float) -> dict:
+    """A snapshot's own words -> where it is, and how far once kopia's line is read: `done`, the
+    files and links gone through, and `p`, that over `before` — the files and links of the
+    source's snapshot before (Daniel, 2026-12-02: "2. ok")."""
+    def num(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+    out = {"step": "snapshot",
+           "host": state.get("host") if isinstance(state.get("host"), str) else None,
+           "path": state.get("path") if isinstance(state.get("path"), str) else None,
+           "part": num(state.get("part")), "parts": num(state.get("parts")),
+           "before": num(state.get("before"))}
+    if isinstance(state.get("unread"), str):
+        # The count before could not be had, or kopia's progress could not be written: the
+        # snapshot runs as it would have, and the wall has nothing to measure.
+        degraded.append(f"backup {job}: {state['unread']}")
+        out["unread"] = state["unread"]
+        return out
+    text, why = read(f"{directory}/{job}.log", tail=KOPIA_TAIL_B)
+    if why:
+        degraded.append(f"backup {job}: kopia's progress {why}")
+        out["unread"] = f"progress {why}"
+        return out
+    done = kopia_done(text) if text is not None else None
+    if done is None:
+        if now - state["at"] > KOPIA_SILENT_S:
+            what = ("no progress written" if text is None
+                    else "kopia's progress line not understood")
+            degraded.append(f"backup {job}: {what} in {KOPIA_SILENT_S} s")
+            out["unread"] = what
+        return out
+    out["done"] = done
+    if out["before"]:
+        out["p"] = round(min(1.0, done / out["before"]), 4)
+    return out
+
+
+def backup_reading(job: str, since: int | None, degraded: list[str],
+                   now: float | None = None) -> dict:
+    """What a running backup job's own words say about this run: {} while it has said nothing
+    (its first moment, or a word older than the run); otherwise `step`, and for a snapshot where it
+    is and how far (_snapshot_reading); for `away`, the box whose own unit takes its snapshot now —
+    read through to that snapshot where the box is nas. `unread`, with a `degraded` note, where a
+    read could not look or what it found is not understood."""
+    now = time.time() if now is None else now
+    if not isinstance(since, int):
+        return {}
+    text, why = _read_local(f"{KOPIA_PROGRESS}/{job}.json")
+    if why:
+        degraded.append(f"backup {job}: its step is {why}")
+        return {"unread": f"step {why}"}
+    if text is None:
+        return {}
+    state, why = _kopia_state(text, job)
+    if why:
+        degraded.append(f"backup {job}: its step is {why}")
+        return {"unread": f"step {why}"}
+    if state["at"] < since - KOPIA_SKEW_S:
+        return {}
+    if state["step"] == "snapshot":
+        return _snapshot_reading(job, state, _read_local, KOPIA_PROGRESS, degraded, now)
+    if state["step"] != "away":
+        return {"step": state["step"]}
+    box = state.get("box") if isinstance(state.get("box"), str) else None
+    out = {"step": "away", "host": box}
+    if box != "nas":
+        return out
+    text, why = _read_nas(f"{NAS_KOPIA_PROGRESS}/{job}.json")
+    if why:
+        degraded.append(f"backup {job}: nas's step is {why}")
+        out["unread"] = f"nas's step {why}"
+        return out
+    if text is None:
+        return out
+    nas, why = _kopia_state(text, job)
+    if why:
+        degraded.append(f"backup {job}: nas's step is {why}")
+        out["unread"] = f"nas's step {why}"
+        return out
+    if nas["step"] != "snapshot" or nas["at"] < state["at"] - KOPIA_SKEW_S:
+        return out
+    return _snapshot_reading(job, nas, _read_nas, NAS_KOPIA_PROGRESS, degraded, now)
+
+
+def backup_progress(timers: list[dict], degraded: list[str], now: float | None = None) -> None:
+    """Hand each running backup's timer row what its job says about this run, as `backup`
+    (backup_reading). Only a row whose unit runs: a job that has ended has said its last."""
+    for row in timers:
+        unit = row.get("activates")
+        if (row.get("running") is True and isinstance(unit, str)
+                and unit.startswith("kopia-backup-") and unit.endswith(".service")):
+            reading = backup_reading(unit[len("kopia-backup-"):-len(".service")],
+                                     row.get("since"), degraded, now)
+            if reading:
+                row["backup"] = reading
 
 
 # ⭐ IDLE IS NOT DEAD ([[hoststats-idle-collectors-read-dead]]). These collectors carry the
@@ -2690,6 +2882,8 @@ def snapshot(output: str | None = None) -> dict:
     # The timer units' records, read ahead of the relays: a collector whose file is stale
     # because its demand gate is resting it is not named dead (collector_resting).
     timers, runs = timer_records(degraded)
+    # A running backup's row says how far its job is ([[kopia-backup-progress]]).
+    backup_progress(timers, degraded)
 
     def resting(name: str) -> bool:
         return collector_resting(COLLECTOR_UNITS[name], timers, runs)

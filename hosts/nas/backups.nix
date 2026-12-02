@@ -32,8 +32,26 @@ let
     exec sudo ${systemctl} start --wait "kopia-backup-nas-$svc.service"
   '';
 
+  # How far each nas snapshot is, for the wall ([[kopia-backup-progress]], ADR-0011's amendment of
+  # 2026-12-02): `kopia-snapshot` (modules/kopia-snapshot.sh) writes it onto the tank's root
+  # dataset, beside the pool's own numbers (hosts/nas/hubstats.nix) — outside every source a job
+  # takes, and read by msa2's hoststats over the mount it already has: no new port, no policy, no
+  # secret. Measured 2026-12-02: msa2 saw each rewrite within the writer's own second.
+  progressDir = "/tank/.hubstats/kopia-progress";
+  snap = "${config.manamesh.kopiaClient.snapshot}/bin/kopia-snapshot";
+
   mkNasService = svc: job:
-    let nasPaths = lib.concatStringsSep " " job.nasPaths; in
+    let
+      # "Which of how many" counts the whole job, msa2's sources first (hosts/msa2/backups.nix
+      # numbers them 1..m from the same table), so the wall reads one count across both boxes.
+      offset = lib.length job.msa2Paths;
+      parts = toString (offset + lib.length job.nasPaths
+        + lib.length (job.forgebeePaths or [ ]) + lib.length (job.wallbeePaths or [ ]));
+      nasSnapshots = lib.concatImapStringsSep "\n" (i: p: ''
+        echo "==> snapshot root@nas:${p}"
+        ${snap} --job ${svc} --dir ${progressDir} --part ${toString (offset + i)}/${parts} ${lib.escapeShellArg p} || rc=1
+      '') job.nasPaths;
+    in
     lib.nameValuePair "kopia-backup-nas-${svc}" {
       description = "Kopia backup (nas-resident): ${svc} (ADR-0011)";
       requires = [ "kopia-connect.service" ];
@@ -46,10 +64,7 @@ let
       script = ''
         set -uo pipefail
         rc=0
-        for p in ${nasPaths}; do
-          echo "==> snapshot root@nas:$p"
-          kopia-mesh snapshot create "$p" || rc=1
-        done
+        ${nasSnapshots}
         [ "$rc" -eq 0 ] || echo "ERROR: one or more ${svc} nas snapshots FAILED" >&2
         exit $rc
       '';
