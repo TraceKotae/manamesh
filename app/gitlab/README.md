@@ -43,6 +43,18 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   commit that references something (`!N`, `#N`), message included — 14 of 14, measured 2026-11-01. Any
   container's output can still quote, so anything that searches the journal's text names who is
   speaking ([[force-kill-check-reads-quotes]], ADR-0033).
+- **Its tuning holds only where GitLab reads it** — `compose.yaml`'s omnibus block, checked line by
+  line on 2026-12-02 ([[investigate-msa2-gitlab-tuning]]). GitLab passes over a setting it does not
+  know in silence, so a line is read back inside the container, never trusted from the file:
+  Sidekiq's threads in `/opt/gitlab/sv/sidekiq/run` (`-c`) and its process title (`of N busy`);
+  Puma's workers and threads in `/var/opt/gitlab/gitlab-rails/etc/puma.rb`; the worker's memory
+  ceiling in `/opt/gitlab/etc/gitlab-rails/env/PUMA_WORKER_MAX_MEMORY`; `MALLOC_CONF` in that folder
+  and in `/opt/gitlab/etc/gitaly/env/`; nginx's workers in `/var/opt/gitlab/nginx/conf/nginx.conf`;
+  Postgres's buffers by `SHOW shared_buffers`. A GitLab hop can rename a setting, and the names a
+  release reads are in its cookbooks, `/opt/gitlab/embedded/cookbooks/`: most in the `attributes/`
+  files, nginx's only where its libraries and templates read them. A worker the
+  memory watchdog recycles leaves one `rss memory limit exceeded` line, with its RSS and the
+  ceiling, in `gitlab-rails/application_json.log` under `/var/lib/gitlab/logs` on msa2.
 
 ## CI runner + instance settings (Phase 5.2b)
 

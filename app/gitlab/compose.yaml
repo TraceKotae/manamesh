@@ -93,13 +93,35 @@ services:
         gitlab_rails['packages_storage_path'] = "/mnt/gitlab-nfs/packages"
         gitlab_rails['uploads_directory'] = "/mnt/gitlab-nfs/uploads"
 
-        # ~8 users: keep it small. puma MUST be pinned — omnibus else auto-scales workers
-        # toward the 32-core count. 1 worker is plenty for this audience (Daniel's call).
+        # ~8 users: keep it small. Every line here is a claim about the running GitLab, and a
+        # line GitLab does not read does nothing without a word: `sidekiq['max_concurrency']`
+        # stood here from the pod's first day to 2026-12-02 while Sidekiq ran its default 20
+        # threads. README.md says where each line shows on msa2 ([[investigate-msa2-gitlab-tuning]]).
+        #
+        # puma MUST be pinned — omnibus else auto-scales workers toward the 32-core count.
+        # 1 worker is plenty for this audience (Daniel's call). One worker under a master, never
+        # 0: GitLab calls single mode experimental, and it has no memory watchdog.
         puma['worker_processes'] = 1
+        # The memory watchdog's ceiling for that worker. Its default, 1500 MiB, is the master's
+        # own size (1490 MiB RSS, read 2026-12-02), and a worker's RSS counts the pages it shares
+        # with the master, so every worker started over it and was recycled about every seven
+        # minutes, 172–220 times a day. 2048 is the forge's, on the same GitLab, where no worker
+        # was recycled in 23 days of logs.
+        puma['per_worker_max_memory_mb'] = 2048
         puma['min_threads'] = 4
         puma['max_threads'] = 4
-        sidekiq['max_concurrency'] = 10
+        # GitLab's value for a small instance (its default is 20): in a week of 331k jobs,
+        # ten or more ran at once for 439 s in all, the longest such burst 1.5 s.
+        sidekiq['concurrency'] = 10
         postgresql['shared_buffers'] = "2GB"    # default = 25% RAM (~22 GiB on 91); cap it
+        # nginx's default is one worker per CPU thread, 32 here, for 6 open connections
+        # (read 2026-12-02); 2, as on the forge.
+        nginx['worker_processes'] = 2
+        # jemalloc hands freed pages back after a second instead of keeping them: GitLab's value
+        # for a small instance, on the two services it names. Omnibus adds each to that
+        # service's own environment and keeps the rest (read on the forge, which runs the pair).
+        gitlab_rails['env'] = { 'MALLOC_CONF' => 'dirty_decay_ms:1000,muzzy_decay_ms:1000' }
+        gitaly['env'] = { 'MALLOC_CONF' => 'dirty_decay_ms:1000,muzzy_decay_ms:1000' }
 
         # Kill the bundled monitoring stack — redundant with the Pi's observability
         # (ADR-0015) and the single biggest RAM/CPU saver here.
