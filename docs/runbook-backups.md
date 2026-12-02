@@ -147,6 +147,18 @@ jq '.timers[] | select(.unit == "kopia-backup-<svc>.timer") | .backup' /var/lib/
   count before could not be listed or read, the progress file could not be written, the tank did not
   answer within 2 s, or a snapshot a minute old has left no line hoststats knows — the last means kopia
   words its line differently now, which the gate's `kopia-progress` check exists to catch first.
+- **A job's first run can miss nas's half for up to a minute** — as built, by Daniel's call
+  (2026-12-02: *"keep it as documented"*). nas's two files for a job are made by its first run with
+  `kopia-snapshot`, and later runs only rewrite them. While msa2 waits on nas, hoststats looks for
+  the job's file; if it looks before nas has made it, msa2's NFS client remembers that the name does
+  not exist and answers so without asking nas until it checks the folder again — measured
+  2026-12-02: 45–61 s after nas made the file. Meanwhile the row reads `on nas` and orbits, never a
+  number. A file that exists is read fresh at every open, its rewrites seen within the writer's own
+  second (measured), so it comes back only for a new job with nas sources, or files deleted from
+  `/tank/.hubstats/kopia-progress`. nas reboots and msa2 reboots do not bring it back: the files are
+  on the tank's disks. Not fixed on purpose: placeholder files made at nas's boot, or a `/tank` mount
+  that remembers no missing name (every service's reads on msa2), would each cost more than a
+  first run's minute.
 - **None of it can fail a backup**: kopia writes to a file, never a pipe (a Go program dies on a broken
   stderr pipe); a file it cannot write leaves the snapshot to run without `--progress`; the exit is
   kopia's. `--progress-estimation-type=rough` keeps kopia's own estimate from walking the tree a second

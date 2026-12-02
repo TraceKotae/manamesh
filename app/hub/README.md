@@ -1399,8 +1399,10 @@ a tenth of a second for msa2's 54 — and each `timers` row carries what that re
   ([[kopia-backup-progress]]) — the step it is on (`ask`, `stop`, `snapshot`, `away`, `start`), and
   for a snapshot where it is (`host`, `path`, `part` of `parts`) and how far: `done`, the files and
   links kopia has gone through, of `before`, the source's snapshot before, and `p`, the one over the
-  other. A read that could not look is `unread` and named in `degraded`; it is never a number. How
-  each box writes it is `docs/runbook-backups.md`, «How far a running backup is».
+  other. A read that could not look is `unread` and named in `degraded`; it is never a number. A
+  job's first run can read nas's half as `away` for up to a minute (msa2's NFS client remembering
+  the file missing; documented, not fixed). How each box writes it, and that first run, is
+  `docs/runbook-backups.md`, «How far a running backup is».
 
 The page's builder (`jobRows`) holds the row three minutes with `lapOf`, the lap every
 finished lane shares: `✓ done · 14:02`, or red, `failed (exit-code) · 14:02`. What that

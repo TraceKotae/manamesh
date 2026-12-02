@@ -799,6 +799,10 @@ def backup_reading(job: str, since: int | None, degraded: list[str],
         degraded.append(f"backup {job}: nas's step is {why}")
         out["unread"] = f"nas's step {why}"
         return out
+    # Not there: nas has not begun — or, on a job's FIRST run, nas has made the file since an earlier
+    # tick found it missing, and msa2's NFS client answers from its memory of that miss until it
+    # checks the folder again (45–61 s, measured 2026-12-02). Later runs rewrite a file that exists,
+    # read fresh at every open. Documented and kept, at Daniel's call (docs/runbook-backups.md).
     if text is None:
         return out
     nas, why = _kopia_state(text, job)
