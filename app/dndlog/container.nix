@@ -39,6 +39,8 @@
 let
   # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
   pageRule = config.manamesh.nginxPageRevalidate;
+  # Its refusal of a path read two ways (modules/nginx-ambiguous-paths.nix): each vhost's first line.
+  pathRule = config.manamesh.nginxAmbiguousPaths;
 in
 {
   containers.dndlog = {
@@ -102,6 +104,7 @@ in
           sslCertificateKey = "/etc/tls/key.pem";
           root = "/var/lib/sites/dndlog";
           extraConfig = ''
+            include ${pathRule}/refuse-ambiguous-paths.conf;
             add_header X-Manamesh-Pod "dndlog" always;
             index index.html;
           '';
@@ -117,7 +120,10 @@ in
           serverName = "_";
           default = true;
           listen = [ { addr = "0.0.0.0"; port = 80; } ];
-          extraConfig = ''add_header X-Manamesh-Pod "dndlog" always;'';
+          extraConfig = ''
+            include ${pathRule}/refuse-ambiguous-paths.conf;
+            add_header X-Manamesh-Pod "dndlog" always;
+          '';
           locations."= /healthz".extraConfig = ''
             add_header Content-Type text/plain;
             return 200 "ok\n";

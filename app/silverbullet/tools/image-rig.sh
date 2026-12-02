@@ -130,6 +130,10 @@ rig_server_stop() {
 
 rig_front() { # nginx.conf -> nginx ending TLS on 127.0.0.1:$FRONT_PORT with the pod's config
   cp "$1" "$RIG/pod.conf"
+  # The estate's ambiguous-path rule (modules/nginx-ambiguous-paths.nix) opens each server and is read
+  # beside the main config; it has a proof of its own, so here it is an empty file: what is fired is
+  # this door's own rules, alone, as before the rule.
+  : > "$RIG/refuse-ambiguous-paths.conf"
   swap() { # exact-line pattern (after leading blanks), replacement ('' deletes the line)
     local n
     n=$(grep -c -E "^[[:space:]]*$1\$" "$RIG/pod.conf" || true)

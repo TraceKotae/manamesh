@@ -30,6 +30,8 @@ services:
       - ./config/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./config/forward.conf:/etc/nginx/forward.conf:ro
       - ./config/todoist.conf:/etc/nginx/todoist.conf:ro
+      # a path nginx and the API would read two ways is refused (modules/nginx-ambiguous-paths.nix)
+      - ${NGINX_REFUSE_AMBIGUOUS_PATHS:?the ambiguous-path rule (modules/nginx-ambiguous-paths.nix -> service-pod.nix)}:/etc/nginx/refuse-ambiguous-paths.conf:ro
       # the token's one line and the Todoist token's, copies in memory made by the pod's unit
       # (2000:2000, 0400) — never a bind of a path sops manages, which would go stale at a rotation
       - /run/obsidianai-gateway/secret:/secret:ro

@@ -104,6 +104,8 @@ let
 
   # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
   pageRule = config.manamesh.nginxPageRevalidate;
+  # Its refusal of a path read two ways (modules/nginx-ambiguous-paths.nix): each vhost's first line.
+  pathRule = config.manamesh.nginxAmbiguousPaths;
 
   # The dashboard: index.html + app.css + app.js + favicon.svg + the five Plex subsets — a store
   # path (ADR-0058: no build step, no upstream, no update lane).
@@ -225,6 +227,7 @@ in
             sslCertificateKey = "/etc/tls/key.pem";
             root = "${site}";
             extraConfig = ''
+              include ${pathRule}/refuse-ambiguous-paths.conf;
               ${headers}
               # The CSP can be strict because the page is ours and written to match: same-origin
               # everything, separate .css/.js files, no inline handlers, no external assets.
@@ -299,6 +302,7 @@ in
             sslCertificateKey = "/etc/tls/key.pem";
             root = "/srv/mc-map";
             extraConfig = ''
+              include ${pathRule}/refuse-ambiguous-paths.conf;
               ${headers}
               # BlueMap writes hires tiles PRE-GZIPPED (.prbm.gz) — serve them as-is (the official
               # external-webserver guidance; `always` = even to no-gzip clients, which don't exist
@@ -325,6 +329,7 @@ in
               { addr = "0.0.0.0"; port = 80; }
               { addr = "[::]"; port = 80; }
             ];
+            extraConfig = "include ${pathRule}/refuse-ambiguous-paths.conf;";
             locations."/".extraConfig = ''
               return 301 https://$host$request_uri;
             '';

@@ -26,6 +26,9 @@
 #     NetBird client the estate runs — see `logsWarn` below.
 #   * the PAGE RULE: every nginx seat that serves pages mounts the estate's page rule
 #     (modules/nginx-page-revalidate.nix) — see `nginxSeats` below.
+#   * the AMBIGUOUS-PATH RULE: every nginx server a pod binds into /etc/nginx opens with the
+#     estate's refusal of a path read two ways (modules/nginx-ambiguous-paths.nix) — see
+#     `ambiguousPathServers` below.
 #   * the SOPS TRACE: a new value in any sops file a pod reads, its own folder's or
 #     another's, restarts it, and what the trace cannot read is refused; a lane-1
 #     container binds no sops path at all — see `outsideSopsFiles` below.
@@ -292,7 +295,15 @@ let
       pageEnv = lib.optionalAttrs (pageRuleMounts pod > 0) {
         NGINX_PAGE_REVALIDATE = "${config.manamesh.nginxPageRevalidatePods}";
       };
-      podEnv = imageEnv // pageEnv;
+      # The ambiguous-path rule's store path, only for a pod whose compose mounts it; a pod excused
+      # from its encoded-slash line gets the variant without it (modules/nginx-ambiguous-paths.nix).
+      pathEnv = lib.optionalAttrs (ambiguousRuleMounts pod > 0) {
+        NGINX_REFUSE_AMBIGUOUS_PATHS = "${config.manamesh.nginxAmbiguousPathsPods}/${
+          if config.manamesh.nginxAmbiguousPathsExcused ? ${name}
+          then "refuse-ambiguous-paths-but-encoded-slash.conf"
+          else "refuse-ambiguous-paths.conf"}";
+      };
+      podEnv = imageEnv // pageEnv // pathEnv;
       # The render nodes this pod maps in under their kernel name (`renderNodeResolver` above).
       renderNodes = podRenderNodes pod;
       # ⚠ loadImages SKIPS WHAT DOCKER ALREADY HAS. It used to load unconditionally, on the
@@ -542,6 +553,57 @@ let
       (map builtins.head (builtins.filter builtins.isList (builtins.split
         "-[[:space:]]+\\./([^:[:space:]]+):/etc/nginx/nginx\\.conf" (composeText pod))));
 
+  # ── the ambiguous-path rule's lane-2 seat (modules/nginx-ambiguous-paths.nix, [[nginx-ambiguous-paths-refused]]) ──
+  # Every server block in a config a pod binds into /etc/nginx opens with
+  # `include refuse-ambiguous-paths.conf;`, which nginx reads from the folder of its main config,
+  # /etc/nginx, where compose mounts the rule from NGINX_REFUSE_AMBIGUOUS_PATHS: a store path in the
+  # unit's Environment, as the page rule's, and only for a pod that mounts it. It cannot be loaded at
+  # http level as the page rule is: nginx takes no `if` or `return` there.
+  # READ, not counted: every file bound into /etc/nginx is read from pod.dir (a bound folder, every
+  # file in it, so a config inside one is read too), whatever image the seat runs — the gateway's
+  # nginx is its own image, which the page rule's count of NGINX_IMAGE seats never sees. Each line
+  # that opens a server must stand alone, `server {`, and the first line after it that is not blank
+  # or a comment must be the include; a server opened any other way (`server` and its `{` apart, or
+  # more on the line) is refused, so a spelling this cannot read fails closed. A file with a stream
+  # block and no http block is a TCP forwarder and has no paths (gitlab-runner's ci-forward).
+  nginxBoundFiles = pod:
+    lib.concatMap
+      (rel:
+        let p = pod.dir + "/${rel}";
+        in if builtins.readFileType p == "directory"
+        then map (f: { name = "${rel}/${lib.removePrefix "${toString p}/" (toString f)}"; path = f; })
+          (lib.filesystem.listFilesRecursive p)
+        else [{ name = rel; path = p; }])
+      (map builtins.head (builtins.filter builtins.isList (builtins.split
+        "-[[:space:]]+\\./([^:[:space:]]+):/etc/nginx[/:]" (composeText pod))));
+  declaresStream = text:
+    lib.any (l: builtins.match "[[:space:]]*stream[[:space:]]*\\{.*" l != null)
+      (lib.splitString "\n" text);
+  # Each server a pod's http configs open, as "file:line", with whether it opens with the rule.
+  ambiguousPathServers = pod:
+    lib.concatMap
+      (file:
+        let
+          text = builtins.readFile file.path;
+          lines = lib.splitString "\n" text;
+          opens = l: builtins.match "[[:space:]]*server[[:space:]]*(\\{.*|#.*)?" l != null;
+          alone = l: builtins.match "[[:space:]]*server[[:space:]]*\\{[[:space:]]*(#.*)?" l != null;
+          ruled = l: builtins.match "[[:space:]]*include[[:space:]]+refuse-ambiguous-paths\\.conf;[[:space:]]*(#.*)?" l != null;
+          said = l: builtins.match "[[:space:]]*(#.*)?" l == null;
+          firstAfter = i: lib.findFirst said "" (lib.drop (i + 1) lines);
+        in
+        if declaresStream text && !(declaresHttp text) then [ ]
+        else lib.concatLists (lib.imap0
+          (i: l: lib.optional (opens l) {
+            at = "${file.name}:${toString (i + 1)}";
+            ok = alone l && ruled (firstAfter i);
+          })
+          lines))
+      (nginxBoundFiles pod);
+  ambiguousRuleMounts = pod:
+    countMatches ("-[[:space:]]+\\$\\{NGINX_REFUSE_AMBIGUOUS_PATHS(:\\?[^}]*)?}"
+      + ":/etc/nginx/refuse-ambiguous-paths\\.conf:ro") (composeText pod);
+
   # ── the sidecar's stop (2026-11-24, [[sidecar-stop-in-netbird-outage]]) ──
   #
   # WHAT WAS WRONG. The netbird image's entrypoint, PID 1 of every sidecar seat, runs `netbird up`
@@ -679,7 +741,7 @@ let
       c.bindMounts)
     config.containers);
 in {
-  imports = [ ./gpu.nix ./nginx-page-revalidate.nix ];
+  imports = [ ./gpu.nix ./nginx-page-revalidate.nix ./nginx-ambiguous-paths.nix ];
 
   options.manamesh.pods = lib.mkOption {
     description = "Per-service container pods (ADR-0003/0016). One enable line per service.";
@@ -1038,6 +1100,30 @@ in {
                 - ''${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
 
             A seat that replaces /etc/nginx/nginx.conf passes only when that file has no http block.
+          '';
+        })
+      enabledPods
+    # The ambiguous-path rule (modules/nginx-ambiguous-paths.nix): every server opens with it.
+    ++ lib.mapAttrsToList
+      (name: pod:
+        let
+          servers = ambiguousPathServers pod;
+          unruled = map (s: s.at) (lib.filter (s: !s.ok) servers);
+          mounts = ambiguousRuleMounts pod;
+        in {
+          assertion = unruled == [ ] && (servers == [ ] || mounts > 0);
+          message = ''
+            manamesh.pods.${name}: ${toString (lib.length servers)} nginx server(s) in the configs it
+            binds into /etc/nginx${lib.optionalString (unruled != [ ]) (", and these do not open with the estate's ambiguous-path rule: " + lib.concatStringsSep ", " unruled)}${lib.optionalString (servers != [ ] && mounts == 0) ", and its compose does not mount the rule"}.
+            Every server opens, alone on its line, with the rule as its first directive
+            (modules/nginx-ambiguous-paths.nix):
+
+                server {
+                    include refuse-ambiguous-paths.conf;
+
+            and the seat mounts it in its volumes, exactly:
+
+                - ''${NGINX_REFUSE_AMBIGUOUS_PATHS:?the ambiguous-path rule (modules/nginx-ambiguous-paths.nix -> service-pod.nix)}:/etc/nginx/refuse-ambiguous-paths.conf:ro
           '';
         })
       enabledPods

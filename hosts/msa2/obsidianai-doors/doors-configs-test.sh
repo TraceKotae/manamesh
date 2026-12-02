@@ -141,6 +141,10 @@ kill "$SQUID_PID"; wait "$SQUID_PID" 2>/dev/null || true; SQUID_PID=
 # ───────────────────────────── the gateway ─────────────────────────────
 G=$W/gateway
 mkdir -p "$G/log" "$G/tmp" "$G/secret" "$G/standins" "$G/ca" "$G/other"
+# The estate's ambiguous-path rule (modules/nginx-ambiguous-paths.nix) opens each server and is read
+# beside the main config; it has a proof of its own, so here it is an empty file: what is fired is
+# this door's own rules, alone, as before the rule.
+: > "$G/refuse-ambiguous-paths.conf"
 O=$OPENSSL_PKG/bin/openssl
 "$O" req -x509 -newkey rsa:2048 -nodes -keyout "$G/ca/ca.key" -out "$G/ca/ca.crt" -days 2 -subj /CN=gate-ca 2>/dev/null
 "$O" req -x509 -newkey rsa:2048 -nodes -keyout "$G/other/ca.key" -out "$G/other/ca.crt" -days 2 -subj /CN=other-ca 2>/dev/null

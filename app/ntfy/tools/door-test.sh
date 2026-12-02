@@ -110,6 +110,10 @@ up() { # <name> [cap-out|buffering-out] -> ntfy and nginx running, the variant's
   for _ in $(seq 1 50); do curl -s -o /dev/null -m 1 "$FRONT/" || break; sleep 0.1; done
   ! curl -s -o /dev/null -m 1 "$FRONT/" || fail "something still answers $FRONT before $name starts — a front left over would answer its probes"
   mkdir -p "$r/state" "$r/tmp" "$r/conf.d"
+  # The estate's ambiguous-path rule (modules/nginx-ambiguous-paths.nix) opens each server and is read
+  # beside the main config; it has a proof of its own, so here it is an empty file: what is fired is
+  # this door's own rules, alone, as before the rule.
+  : > "$r/refuse-ambiguous-paths.conf"
   sed -E "s|^(cache-file\|auth-file): *\"?/var/lib/ntfy/([a-z.]+)\"?\$|\\1: \"$r/state/\\2\"|" "$yml" > "$r/server.yml"
   [ "$(grep -c "$r/state/" "$r/server.yml")" = 2 ] || fail "ntfy's two state files were not both moved"
   # The nginx image's main config, its paths moved: what includes the pod's conf.d in the pod.

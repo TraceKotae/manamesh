@@ -188,6 +188,8 @@ services:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
       - ${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      # a path nginx and the app would read two ways is refused (modules/nginx-ambiguous-paths.nix)
+      - ${NGINX_REFUSE_AMBIGUOUS_PATHS:?the ambiguous-path rule (modules/nginx-ambiguous-paths.nix -> service-pod.nix)}:/etc/nginx/refuse-ambiguous-paths.conf:ro
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
     restart: unless-stopped
     # NO `ports:` — reachability is mesh-only on wt0:443 and wt0:8443 (shared netns).

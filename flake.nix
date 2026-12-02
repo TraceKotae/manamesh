@@ -713,6 +713,74 @@
             touch $out
           '';
 
+        # The ambiguous-path rule's refusals (modules/nginx-ambiguous-paths.nix,
+        # [[nginx-ambiguous-paths-refused]]). The happy path is the real estate: every pod and
+        # container msa2 runs evaluates clean in `msa2` above — the gateway's own image and
+        # gitlab-runner's TCP-only forwarder among them. What is forced here is each way a server
+        # could answer without the rule: a lane-2 server that does not open with it, a seat that does
+        # not mount it, the rule after a server's own `return` or on a one-line server, an unruled
+        # server in a folder a pod binds, and a lane-1 virtual host without it. Each must fail the
+        # evaluation, and for its own reason: the refusal must name the server it found.
+        nginx-ambiguous-paths-refusals =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            base = self.nixosConfigurations.msa2;
+            forced = base.extendModules {
+              modules = [{
+                manamesh.pods.unruled-server = {
+                  enable = true;
+                  dir = ./modules/nginx-ambiguous-paths/unruled-server;
+                };
+                manamesh.pods.unmounted-rule = {
+                  enable = true;
+                  dir = ./modules/nginx-ambiguous-paths/unmounted-rule;
+                };
+                manamesh.pods.include-late = {
+                  enable = true;
+                  dir = ./modules/nginx-ambiguous-paths/include-late;
+                };
+                manamesh.pods.folder-server = {
+                  enable = true;
+                  dir = ./modules/nginx-ambiguous-paths/folder-server;
+                };
+                containers.unruled-vhost.config = {
+                  nixpkgs.pkgs = base.pkgs; # the host's set, as every estate container does
+                  system.stateVersion = "25.11";
+                  services.nginx.enable = true;
+                  services.nginx.appendHttpConfig = "include ${base.config.manamesh.nginxPageRevalidate};";
+                  services.nginx.virtualHosts."unruled.example".extraConfig = "add_header X-Fixture yes;";
+                };
+              }];
+            };
+            refused = prefix: reason: lib.any
+              (a: !a.assertion && lib.hasPrefix prefix a.message && lib.hasInfix reason a.message)
+              forced.config.assertions;
+            verdict = prefix: reason: if refused prefix reason then "refused" else "PASSED";
+          in
+          pkgs.runCommand "nginx-ambiguous-paths-refusals"
+            {
+              env.SERVER = verdict "manamesh.pods.unruled-server: 2 nginx server(s)"
+                "do not open with the estate's ambiguous-path rule: config/nginx.conf:6.";
+              env.MOUNT = verdict "manamesh.pods.unmounted-rule: 1 nginx server(s)"
+                ", and its compose does not mount the rule.";
+              env.LATE = verdict "manamesh.pods.include-late: 2 nginx server(s)"
+                "do not open with the estate's ambiguous-path rule: config/nginx.conf:2, config/nginx.conf:7.";
+              env.FOLDER = verdict "manamesh.pods.folder-server: 2 nginx server(s)"
+                "do not open with the estate's ambiguous-path rule: config/sites/extra.conf:2.";
+              env.VHOST = verdict "containers.unruled-vhost: its nginx virtual host \"unruled.example\""
+                "does not open with the estate's";
+            } ''
+            echo "lane-2 server without the rule: $SERVER; seat that does not mount it: $MOUNT; rule after a return or on a one-line server: $LATE; unruled server in a bound folder: $FOLDER; lane-1 vhost without it: $VHOST"
+            for v in "$SERVER" "$MOUNT" "$LATE" "$FOLDER" "$VHOST"; do
+              [ "$v" = refused ] || {
+                echo "an estate nginx could answer a path read two ways without the rule and the build would pass" >&2
+                exit 1
+              }
+            done
+            touch $out
+          '';
+
         # The images' package set's refusals ([[images-own-pin]], ADR-0080's amendment of 2026-11-23;
         # modules/images-overlay.nix). The happy path is the real estate: every image msa2 loads is
         # marked, or `msa2` above would not evaluate. What is forced here is an image built from the

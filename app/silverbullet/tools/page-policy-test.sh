@@ -80,6 +80,10 @@ swap() { # <file> exact-line pattern (after leading blanks), replacement ('' del
   [ "$n" = 1 ] || { echo "page-policy-test: expected exactly one line '$2' in $conf, found $n"; exit 1; }
   if [ -n "$3" ]; then sed -i -E "s|^([[:space:]]*)$2\$|\\1$3|" "$1"; else sed -i -E "\\|^[[:space:]]*$2\$|d" "$1"; fi
 }
+# The estate's ambiguous-path rule (modules/nginx-ambiguous-paths.nix) opens each server and is read
+# beside the main config; it has a proof of its own, so here it is an empty file: what is fired is
+# this door's own rules, alone, as before the rule.
+: > "$d/refuse-ambiguous-paths.conf"
 front() { # <name> -> $d/<name>.conf around a copy of the pod's config listening on $d/<name>.sock
   cp "$conf" "$d/$1.pod.conf"; chmod u+w "$d/$1.pod.conf"
   swap "$d/$1.pod.conf" 'upstream silverbullet_app \{ server 127\.0\.0\.1:3000; \}' "upstream silverbullet_app { server unix:$d/app.sock; }"

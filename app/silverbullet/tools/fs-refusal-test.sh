@@ -47,6 +47,10 @@ EOF
 
 # --- the pod's config, its build-hostile lines swapped ------------------------------------------
 cp "$conf" "$d/pod.conf"
+# The estate's ambiguous-path rule (modules/nginx-ambiguous-paths.nix) opens each server and is read
+# beside the main config; it has a proof of its own, so here it is an empty file: what is fired is
+# this door's own rules, alone, as before the rule.
+: > "$d/refuse-ambiguous-paths.conf"
 swap() { # exact-line pattern (after leading blanks), replacement ('' deletes the line)
   local n
   n=$(grep -c -E "^[[:space:]]*$1\$" "$d/pod.conf" || true)

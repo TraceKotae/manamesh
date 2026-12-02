@@ -87,6 +87,8 @@
 let
   # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
   pageRule = config.manamesh.nginxPageRevalidate;
+  # Its refusal of a path read two ways (modules/nginx-ambiguous-paths.nix): each vhost's first line.
+  pathRule = config.manamesh.nginxAmbiguousPaths;
 
   # The home screen: index.html + app.css + app.js + the framed pages + the Plex subsets —
   # a store path (ADR-0058: no build step, no upstream, no update lane). tools/ lives
@@ -276,6 +278,7 @@ in
           sslCertificateKey = "/etc/tls/key.pem";
           root = "${site}";
           extraConfig = ''
+            include ${pathRule}/refuse-ambiguous-paths.conf;
             ${headers}
             # Strict same-origin CSP: the page is ours and written to match — separate
             # .css/.js, no inline handlers, no externals. frame-src admits exactly the two
@@ -474,6 +477,7 @@ in
             { addr = "0.0.0.0"; port = 80; }
             { addr = "[::]"; port = 80; }
           ];
+          extraConfig = "include ${pathRule}/refuse-ambiguous-paths.conf;";
           locations."/".extraConfig = ''
             return 301 https://$host$request_uri;
           '';

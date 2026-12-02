@@ -1,0 +1,10 @@
+# A pod whose servers carry the rule, but not first: one after a `return` of its own, one opened
+# with more on the line. Never enabled on a host: flake.nix's `nginx-ambiguous-paths-refusals`
+# must see both refused.
+services:
+  nginx:
+    image: ${NGINX_IMAGE:?fixture}
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${NGINX_PAGE_REVALIDATE:?fixture}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      - ${NGINX_REFUSE_AMBIGUOUS_PATHS:?fixture}:/etc/nginx/refuse-ambiguous-paths.conf:ro

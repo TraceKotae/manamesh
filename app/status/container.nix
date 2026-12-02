@@ -58,6 +58,8 @@
 let
   # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
   pageRule = config.manamesh.nginxPageRevalidate;
+  # Its refusal of a path read two ways (modules/nginx-ambiguous-paths.nix): each vhost's first line.
+  pathRule = config.manamesh.nginxAmbiguousPaths;
 in
 {
   containers.status = {
@@ -132,6 +134,7 @@ in
           sslCertificate = "/etc/tls/fullchain.pem";
           sslCertificateKey = "/etc/tls/key.pem";
           extraConfig = ''
+            include ${pathRule}/refuse-ambiguous-paths.conf;
             add_header Strict-Transport-Security "max-age=15768000; includeSubDomains" always;
             add_header X-Content-Type-Options "nosniff"    always;
             add_header X-Frame-Options        "SAMEORIGIN" always;
@@ -164,6 +167,7 @@ in
           serverName = "_";
           default = true;
           listen = [ { addr = "0.0.0.0"; port = 80; } ];
+          extraConfig = "include ${pathRule}/refuse-ambiguous-paths.conf;";
           locations."/".extraConfig = ''
             return 301 https://status.manamesh.org$request_uri;
           '';

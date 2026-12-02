@@ -1,0 +1,11 @@
+# A pod that binds a FOLDER into /etc/nginx, with an unruled server in a file inside it. Never
+# enabled on a host: flake.nix's `nginx-ambiguous-paths-refusals` must see the file inside the
+# folder read and its server refused.
+services:
+  nginx:
+    image: ${NGINX_IMAGE:?fixture}
+    volumes:
+      - ./config/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./config/sites:/etc/nginx/sites:ro
+      - ${NGINX_PAGE_REVALIDATE:?fixture}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      - ${NGINX_REFUSE_AMBIGUOUS_PATHS:?fixture}:/etc/nginx/refuse-ambiguous-paths.conf:ro
