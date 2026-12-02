@@ -45,11 +45,14 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   speaking ([[force-kill-check-reads-quotes]], ADR-0033).
 - **Its tuning holds only where GitLab reads it** — `compose.yaml`'s omnibus block, checked line by
   line on 2026-12-02 ([[investigate-msa2-gitlab-tuning]]). GitLab passes over a setting it does not
-  know in silence, so a line is read back inside the container, never trusted from the file:
-  Sidekiq's threads in `/opt/gitlab/sv/sidekiq/run` (`-c`) and its process title (`of N busy`);
-  Puma's workers and threads in `/var/opt/gitlab/gitlab-rails/etc/puma.rb`; the worker's memory
-  ceiling in `/opt/gitlab/etc/gitlab-rails/env/PUMA_WORKER_MAX_MEMORY`; `MALLOC_CONF` in that folder
-  and in `/opt/gitlab/etc/gitaly/env/`; nginx's workers in `/var/opt/gitlab/nginx/conf/nginx.conf`;
+  know in silence, so a line is read back where GitLab rendered it, never trusted from
+  `compose.yaml`: Sidekiq's threads in `/opt/gitlab/sv/sidekiq/run` (`-c`) and its process title
+  (`of N busy`); Puma's workers and threads in `/var/opt/gitlab/gitlab-rails/etc/puma.rb`; the
+  worker's memory ceiling in `/opt/gitlab/etc/gitlab-rails/env/PUMA_WORKER_MAX_MEMORY`; `MALLOC_CONF`
+  in that folder and in `/opt/gitlab/etc/gitaly/env/`, and live in Gitaly's and `sidekiq-cluster`'s
+  `/proc/<pid>/environ`, read from the host. Puma's and Sidekiq's own read empty — not even
+  `RAILS_ENV` — because Ruby writes their process titles over that memory, so empty there is unread,
+  never unset (2026-12-02); nginx's workers in `/var/opt/gitlab/nginx/conf/nginx.conf`;
   Postgres's buffers by `SHOW shared_buffers`. A GitLab hop can rename a setting, and the names a
   release reads are in its cookbooks, `/opt/gitlab/embedded/cookbooks/`: most in the `attributes/`
   files, nginx's only where its libraries and templates read them. A worker the
