@@ -65,7 +65,18 @@ in
     # nothing on msa2; inside the obsidianai container it is the api unit's.
     users.groups.${clientGroup}.gid = clientGid;
 
-    systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
+    # The socket's folder is made at sysinit, before any container starts, so obsidianai's container — which binds
+    # it, and nspawn refuses a bind whose source is missing — never waits on this socket unit or fails with it.
+    systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" "d ${socketDir} 0755 root root -" ];
+
+    # ...and the container's own start pulls the socket in, ordered first. The socket's Before= alone held only
+    # inside one transaction: the landing of 1a73c905 (2026-12-02) started container@obsidianai in a transaction of
+    # its own, before the new socket existed — "Failed to clone /run/matrix-room-delete-socket: No such file or
+    # directory" — and msa2 rolled the landing back.
+    systemd.services."container@obsidianai" = {
+      wants = [ "matrix-room-delete.socket" ];
+      after = [ "matrix-room-delete.socket" ];
+    };
 
     systemd.sockets.matrix-room-delete = {
       description = "Delete an obsidianai workspace's Matrix room, for the bot (ADR-0030)";

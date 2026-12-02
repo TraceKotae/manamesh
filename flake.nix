@@ -1037,7 +1037,8 @@
         # other shape refused whole, the password never on a command line. Then, by evaluation of msa2's own
         # configuration, the path itself: the socket msa2 listens on is the one the api unit is handed, its folder is
         # bound read-only into obsidianai's container and no other, its group is the api unit's alone inside, by the
-        # same number on both sides, and it is made before the container that binds it starts.
+        # same number on both sides, and its folder exists before the container that binds it starts — made at
+        # sysinit, and the socket pulled into the container's own start (1a73c905's landing rolled back without).
         matrix-room-delete =
           let
             pkgs = self.nixosConfigurations.msa2.pkgs;
@@ -1046,6 +1047,7 @@
             rd = host.manamesh.matrixRoomDelete;
             sock = host.systemd.sockets.matrix-room-delete;
             ctr = host.containers.obsidianai;
+            ctrUnit = host.systemd.services."container@obsidianai";
             api = ctr.config.systemd.services.obsidianai-api;
             worker = ctr.config.systemd.services.obsidianai-worker;
             bind = ctr.bindMounts.${rd.socketDir} or null;
@@ -1071,8 +1073,11 @@
               ++ lib.optional ((ctr.config.users.groups.${rd.clientGroup}.gid or null) != rd.clientGid
                                || (host.users.groups.${rd.clientGroup}.gid or null) != rd.clientGid)
                 "${rd.clientGroup} is not ${toString rd.clientGid} on msa2 and in the container alike"
-              ++ lib.optional (!(builtins.elem "container@obsidianai.service" sock.before))
-                "the socket is not made before obsidianai's container, which refuses a bind whose source is missing";
+              ++ lib.optional (!(builtins.elem "matrix-room-delete.socket" ctrUnit.wants
+                                 && builtins.elem "matrix-room-delete.socket" ctrUnit.after))
+                "obsidianai's container does not pull the socket into its own start (Wants= and After=): a switch starts it in a transaction of its own, and nspawn refuses a bind whose source is missing — 1a73c905 rolled back so on 2026-12-02"
+              ++ lib.optional (!(lib.any (r: lib.hasPrefix "d ${rd.socketDir} " r) host.systemd.tmpfiles.rules))
+                "${rd.socketDir} is not made at sysinit (tmpfiles), so obsidianai's container would wait on the socket unit to start at all";
           in
           pkgs.runCommand "matrix-room-delete-tests"
             {
