@@ -58,6 +58,21 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   files, nginx's only where its libraries and templates read them. A worker the
   memory watchdog recycles leaves one `rss memory limit exceeded` line, with its RSS and the
   ceiling, in `gitlab-rails/application_json.log` under `/var/lib/gitlab/logs` on msa2.
+- **It sends GitLab Inc. nothing** ([[gitlab-sends-no-usage-data]]). A Free GitLab reports by
+  default, and until then this one did: Service Ping, a weekly report to `version.gitlab.com`, every
+  Saturday at about 22:55Z; the version check, a daily call there asking for the newest release; and
+  an event to `events.gitlab.net` for every push, pipeline and build, 645 on 2026-12-01.
+  `compose.yaml`'s `usage_ping_enabled = false` stops the report and locks its toggle. The rest are
+  settings in GitLab's database with no `gitlab.rb` line in 19.6, which `hosts/msa2/gitlab-users.nix`
+  asserts: `version_check_enabled`, `gitlab_product_usage_data_enabled`, and
+  `usage_ping_generation_enabled`, the report's weekly build, which runs even when nothing sends it.
+  GitLab's docs give a `gitlab.rb` line for that build, `gitlab_rails['usage_ping_generation_enabled']`,
+  which 19.6 does not read. A licence, Duo, or `GITLAB_PRODUCT_USAGE_DATA_ENABLED` in the rails
+  environment would open what these settings do not close; none is here. Read it back in GitLab's
+  own records under `/var/lib/gitlab/logs/gitlab-rails/`: `product_usage_data.log` gets a
+  `sending event` line just before each event goes out, and `application_json.log` a
+  `Version check` line for each call; the `raw_usage_data` table gets a row for each report built,
+  with `sent_at` once sent. The forge sends nothing either, by the same settings (forgebee's README).
 
 ## CI runner + instance settings (Phase 5.2b)
 

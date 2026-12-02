@@ -138,6 +138,15 @@ services:
         gitlab_kas['enable'] = false
         gitlab_pages['enable'] = false
 
+        # GitLab Inc. hears nothing from this GitLab: the estate admits no third party that no ADR
+        # named ([[gitlab-sends-no-usage-data]]). This line stops Service Ping, the weekly report it
+        # sent to version.gitlab.com every Saturday from 2026-06-13 to 2026-11-28, and locks its
+        # admin toggle — GitLab's documented switch, the forge's same line. The version check, the
+        # usage events to events.gitlab.net and the report's weekly build have no gitlab.rb line in
+        # 19.6: hosts/msa2/gitlab-users.nix asserts them in GitLab's database. README.md says how to
+        # read all four back.
+        gitlab_rails['usage_ping_enabled'] = false
+
         # Outbound email via Mailgun SMTP (EU region), submission port 587 + STARTTLS.
         # The password is GITLAB_SMTP_PASSWORD from the sops EnvironmentFile — never in
         # this file or the Nix store. From/reply-to is the Mailgun sending identity.

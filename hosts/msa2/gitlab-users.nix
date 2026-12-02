@@ -11,7 +11,8 @@
 #     human act, like deletion). Membership revocation = drop the level here AND remove by hand,
 #     or block the whole account (below).
 #   * one-time INSTANCE asserts (signups off, private default visibility, no personal projects,
-#     Auto DevOps off) — the surface where imperative GitLab quietly rots between rebuilds.
+#     Auto DevOps off, nothing sent to GitLab Inc.) — the surface where imperative GitLab quietly
+#     rots between rebuilds.
 #   * INSTANCE-WIDE OAUTH APPS (public/PKCE clients, e.g. the glab CLI) — asserted with a STABLE
 #     uid so a from-scratch rebuild reproduces the same client_id (glab's local config stays valid).
 #
@@ -414,7 +415,24 @@ in
         # recorded per token in app/gitlab/README.md's DB-side table. Asserted so a
         # from-scratch rebuild cannot quietly re-cap the mints. Flipped live via the
         # admin API the same day; this line makes it survive.
-        require_personal_access_token_expiry: false
+        require_personal_access_token_expiry: false,
+        # GitLab Inc. hears nothing from this GitLab: the estate admits no third party that no
+        # ADR named ([[gitlab-sends-no-usage-data]]). app/gitlab/compose.yaml's
+        # `usage_ping_enabled = false` stops Service Ping's weekly report from being SENT; these
+        # three are what it leaves on, each a setting in GitLab's database with no gitlab.rb line
+        # in 19.6 (the docs' `gitlab_rails['usage_ping_generation_enabled']` is read by nothing):
+        #   version_check_enabled — a daily call to version.gitlab.com asking for the newest
+        #     release (32 in the 31 days of logs to 2026-12-02); the press moves GitLab, never
+        #     that answer.
+        #   usage_ping_generation_enabled — the report's weekly BUILD, which runs even when
+        #     nothing sends it.
+        #   gitlab_product_usage_data_enabled — an event to events.gitlab.net for every push,
+        #     pipeline and build, 645 on 2026-12-01. A GITLAB_PRODUCT_USAGE_DATA_ENABLED in the
+        #     rails env would override it; none is set.
+        # How to read it back: app/gitlab/README.md.
+        version_check_enabled: false,
+        usage_ping_generation_enabled: false,
+        gitlab_product_usage_data_enabled: false
       }
       drift = want.reject { |k, v| s.public_send(k) == v }
       if drift.empty?
@@ -422,7 +440,11 @@ in
       else
         drift.each { |k, v| s.public_send("#{k}=", v) }
         s.save!
-        puts "instance settings asserted: #{drift.keys.join(", ")}"
+        # save! alone leaves GitLab's settings cache stale, and Sidekiq serving the old values:
+        # the forge measured it on 2026-08-09 (forgebee's modules/forge-users.nix). Expired
+        # here too, so a setting this writes takes hold without a restart.
+        Gitlab::CurrentSettings.expire_current_application_settings
+        puts "instance settings asserted: #{drift.keys.join(", ")} (settings cache expired)"
       end
 
       # --- edgewalk archive webhook (ADR-0047): pipeline events -> the Kestra doorbell flow ---
