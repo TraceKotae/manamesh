@@ -128,7 +128,7 @@ Both acts that clear one run on msa2, and the id is the part of the session afte
 | `<what>` | What happened | Where to look |
 |---|---|---|
 | `transcribe-failed` | The transcription failed after GitLab's two retries, and the session branch never merged. | The `transcribe` job's log in the session's pipeline; it names the error. |
-| `land-enqueue-failed` | The transcript could not be landed on main, or it landed and the job-file that asks for notes was never written. | The `land-enqueue` job's log. |
+| `land-enqueue-failed` | The transcript could not be landed on main, or it landed and the job-file that asks for notes was never written: GitLab refused its push, could not be reached, or main moved under it four times in a row (a main that moved once is the job's own to retry). | The `land-enqueue` job's log. |
 | `pipeline-failed` | The pipeline failed and none of its jobs says why. | The pipeline. |
 | `canceled` | Somebody cancelled the pipeline and nothing ran after it. | — |
 | `no-pipeline` | The branch was pushed and no pipeline ran for it within fifteen minutes. | The runner lane: `gitlab-runner-verify` on msa2, the `hosts_msa2` row. |

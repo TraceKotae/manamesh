@@ -30,6 +30,7 @@ Conventions this module owns:
 
 import logging
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -39,9 +40,33 @@ logger = logging.getLogger(__name__)
 
 TOKEN_ENV = "CAMPAIGNS_BOT_TOKEN"
 
+# The credential in a write URL (`https://oauth2:<token>@host/…`, module docstring). A push
+# names that URL among its first arguments, which GitError's message quotes: without this,
+# only the CI variable's masking kept the token out of a failed push's job log.
+_URL_CREDENTIAL = re.compile(r"(?<=://)[^/@\s]+@")
+
 
 class GitError(Exception):
     """A git invocation failed; message carries the command and stderr."""
+
+
+class PushRaceLost(GitError):
+    """git's own `! [rejected]`: the branch moved on the remote after this clone was made
+    (`fetch first`, `non-fast-forward`), so the same change made again on a fresh copy of
+    it answers it. GitLab's own no is `! [remote rejected]` — a hook, a protected branch —
+    which no second try changes: that stays a plain GitError."""
+
+
+def lost_race(said: str) -> bool:
+    """True when git's words say the push lost the race for its branch. `[remote rejected]`
+    does not contain `[rejected]`, so GitLab's refusal never reads as a race — the split
+    obsidianai's worker makes for its own pushes to these repos (app/obsidianai/src/worker/
+    vault/git_ops.py `_lost_race`, ADR-0030's 2026-10-03 amendment)."""
+    return "[rejected]" in said
+
+
+def _redacted(text: str) -> str:
+    return _URL_CREDENTIAL.sub("***@", text)
 
 
 def run_git(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
@@ -51,8 +76,8 @@ def run_git(args: list[str], cwd: Path, check: bool = True) -> subprocess.Comple
     )
     if check and proc.returncode != 0:
         raise GitError(
-            f"git {' '.join(args[:4])}... exit {proc.returncode}: "
-            f"{(proc.stderr or proc.stdout).strip()[:2000]}"
+            f"git {_redacted(' '.join(args[:4]))}... exit {proc.returncode}: "
+            f"{_redacted((proc.stderr or proc.stdout).strip()[:2000])}"
         )
     return proc
 
@@ -184,12 +209,20 @@ def is_tracked(repo: Path, path: str) -> bool:
 
 
 def push(repo: Path, project_path: str, branch: str, ci_skip: bool = True) -> None:
-    """Push HEAD to the branch as the bot (token-in-URL beats the insteadOf)."""
+    """Push HEAD to the branch as the bot (token-in-URL beats the insteadOf).
+
+    A push the branch's move turned away raises PushRaceLost; every other failure —
+    GitLab refusing it, a push that never reached GitLab — raises GitError."""
     args = ["push"]
     if ci_skip:
         args += ["-o", "ci.skip"]
     args += [authed_url(project_path), f"HEAD:refs/heads/{branch}"]
-    run_git(args, cwd=repo)
+    try:
+        run_git(args, cwd=repo)
+    except GitError as e:
+        if lost_race(str(e)):
+            raise PushRaceLost(str(e)) from None
+        raise
     logger.info(f"Pushed {branch} -> {project_path}{' (ci.skip)' if ci_skip else ''}")
 
 

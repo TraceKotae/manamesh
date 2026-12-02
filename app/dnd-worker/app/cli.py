@@ -48,11 +48,17 @@ logger = logging.getLogger("pipeline")
 TRANSCRIPT_NAME = "transcript.txt"
 
 # A track no larger than this holds no audio: it is an empty container. Craig's cook
-# leaves one — `1.flac`, 65 bytes of FLAC header — for a recording nobody spoke in
-# (measured on meeting-minutes: 2026-08-11_WaGlFhbp5xpQ, 2026-08-27_fKJPJFBbAmWp); the
+# leaves one — `1.flac`, 65 bytes, which are the flac encoder's own usage line (`Type "flac"
+# for a usage summary…`), no audio at all — for a recording nobody spoke in (measured on
+# meeting-minutes: 2026-08-11_WaGlFhbp5xpQ, 2026-08-27_fKJPJFBbAmWp; read 2026-12-02); the
 # smallest spoken track on record there is 325 KB for sixteen seconds. Bytes, not a
 # header field, so the rule is the same for every extension find_audio_tracks takes.
 EMPTY_TRACK_MAX_BYTES = 4096
+
+# How many times one job-file's push may find that main moved under it and be made again on a
+# fresh clone; one more such push fails the stage. The bound obsidianai's worker keeps for its
+# own pushes to these same repos (app/obsidianai/src/worker/vault/git_ops.py MAX_PUSH_REBASES).
+MAX_PUSH_RACES = 3
 
 
 class StageError(Exception):
@@ -286,26 +292,53 @@ def _enqueue_job_file(
     so no empty pipeline; the path is outside vault/ so it never trips publish),
     and assert it landed. Idempotent: an unchanged job-file no-ops (commit→False).
 
+    A push that main's move turned away — obsidianai's notes, a chat edit or a push by
+    hand landed between this clone and its push; the pipeline lane runs one job at a
+    time, so never another landing — is made again on a fresh clone of the new main,
+    MAX_PUSH_RACES times at most. The fresh clone also finds a main that already holds
+    this very job-file, and pushes nothing. GitLab's own refusal, and a push that never
+    reached GitLab, are never retried: the stage fails by name and the recording lane's
+    rule L names the session ([[land-enqueue-loses-push-race]]). Each job-file retries
+    only its own push, so a lost push into the DM vault never asks for the notes again.
+
     force=True + the post-condition exist because the queue is the ONLY handoff to
     the portal — a content repo whose ignore-all .gitignore forgot the
     `!recording-jobs/**` whitelist would otherwise silently (or cryptically) drop
     the job and strand the session."""
-    with tempfile.TemporaryDirectory(prefix="enqueue.") as tmp:
-        repo = gitrepo.clone_shallow(project, Path(tmp) / "repo")
-        target = repo / job_file
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        if gitrepo.commit(repo, f"enqueue({session}): {kind} job", [job_file], force=True):
-            gitrepo.push(repo, project, "main", ci_skip=True)
-            logger.info(f"{session}: enqueued {kind} job -> {project}")
-        else:
-            logger.info(f"{session}: {kind} job-file already in {project} — nothing to enqueue")
-        if not gitrepo.is_tracked(repo, job_file):
-            raise StageError(
-                f"{session}: {job_file} did not land in {project} — is recording-jobs/ "
-                f"whitelisted in its .gitignore? The git-as-queue needs `!recording-jobs/` "
-                f"+ `!recording-jobs/**`."
-            )
+    races = 0
+    while True:
+        with tempfile.TemporaryDirectory(prefix="enqueue.") as tmp:
+            repo = gitrepo.clone_shallow(project, Path(tmp) / "repo")
+            target = repo / job_file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            if gitrepo.commit(repo, f"enqueue({session}): {kind} job", [job_file], force=True):
+                try:
+                    gitrepo.push(repo, project, "main", ci_skip=True)
+                except gitrepo.PushRaceLost as e:
+                    races += 1
+                    if races > MAX_PUSH_RACES:
+                        raise StageError(
+                            f"{session}: main of {project} moved under {races} pushes of the "
+                            f"{kind} job-file in a row, and the job-file is not there — retry "
+                            f"the job once main is quiet"
+                        ) from e
+                    logger.warning(
+                        f"{session}: main of {project} moved under the {kind} job-file's push "
+                        f"— cloning it again ({races} of {MAX_PUSH_RACES})"
+                    )
+                    continue
+                after = f", after main moved under {races} push(es)" if races else ""
+                logger.info(f"{session}: enqueued {kind} job -> {project}{after}")
+            else:
+                logger.info(f"{session}: {kind} job-file already in {project} — nothing to enqueue")
+            if not gitrepo.is_tracked(repo, job_file):
+                raise StageError(
+                    f"{session}: {job_file} did not land in {project} — is recording-jobs/ "
+                    f"whitelisted in its .gitignore? The git-as-queue needs `!recording-jobs/` "
+                    f"+ `!recording-jobs/**`."
+                )
+            return
 
 
 def _land_enqueue_meeting(

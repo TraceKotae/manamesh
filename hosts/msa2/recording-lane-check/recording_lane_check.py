@@ -37,8 +37,9 @@ its own that stays true however old it is:
      pipeline ever ran for the push.
   L  a session whose newest real pipeline failed in `land-enqueue` although its branch is
      merged or gone, and that has no job-file anywhere in its queue: the transcript
-     landed and the notes were never asked for. land-enqueue hands the job-file over with
-     one plain push; a main that moved under it fails the job.
+     landed and the notes were never asked for. land-enqueue makes a push that a moved
+     main turned away again on a fresh clone, three times at most, so what fails the job
+     is GitLab refusing the push, a GitLab it could not reach, or a main that kept moving.
   N  a job-file in the queue repo's `recording-jobs/failed/`: obsidianai gave up on the
      notes after its attempts and moved the file there (recording_scan._escalate).
   C  a recording Craig's exporter owes: not archived onto the share two hours after it

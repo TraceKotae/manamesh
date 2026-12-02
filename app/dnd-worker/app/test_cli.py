@@ -514,6 +514,110 @@ def test_land_enqueue_fails_loud_if_job_file_untracked(campaign, content_repo, m
         cli.cmd_land_enqueue()
 
 
+# ---------------------------------------------------------------------------
+# The job-file's push meets a main that moved ([[land-enqueue-loses-push-race]]):
+# somebody else's commit lands on the queue repo's main between the stage's clone and
+# its push — obsidianai's notes, a chat edit, a push by hand. Real git and real bares,
+# so `! [rejected]` is git's own verdict and `! [remote rejected]` the server's.
+# ---------------------------------------------------------------------------
+
+def _main_moves_after_clones(monkeypatch, tmp: Path, bares: dict, moves: int) -> list[str]:
+    """Wrap clone_shallow: after each of the first `moves` clones of a project in `bares`,
+    a commit from elsewhere lands on that bare's main before the stage pushes. Returns the
+    projects cloned, in order."""
+    cloned = []
+    real = gitrepo.clone_shallow
+
+    def clone(project, dest, branch="main"):
+        repo = real(project, dest, branch)
+        cloned.append(project)
+        n = cloned.count(project)
+        if project in bares and n <= moves:
+            _commit_on_branch(tmp, bares[project], "main", f"elsewhere: change {n} on {project}",
+                              writer=lambda side: (side / f"elsewhere-{n}.md").write_text(f"{n}\n"))
+        return repo
+
+    monkeypatch.setattr(gitrepo, "clone_shallow", clone)
+    return cloned
+
+
+def _meeting_stage(campaign, monkeypatch) -> None:
+    """The single-repo case (meetings), the queue repo being campaign.bare itself."""
+    _git(["checkout", "-q", BRANCH], campaign.work)   # info.txt, the channel, is in the checkout
+    monkeypatch.setenv("CAMPAIGN", "meetings")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "merged (!9)")
+
+
+def test_land_enqueue_lands_its_job_file_when_main_moved_under_the_push(campaign, monkeypatch, caplog):
+    _meeting_stage(campaign, monkeypatch)
+    cloned = _main_moves_after_clones(monkeypatch, campaign.tmp, {PROJECT: campaign.bare}, moves=1)
+    with caplog.at_level("INFO", logger="pipeline"):
+        cli.cmd_land_enqueue()
+    assert cloned == [PROJECT, PROJECT]        # the lost push was made again on a fresh clone
+    # the job-file on top of the change that landed between the first clone and its push
+    assert _bare_log_subjects(campaign.bare, "main")[:2] == [
+        f"enqueue({SESSION}): recording_meeting job", f"elsewhere: change 1 on {PROJECT}"]
+    assert f"main of {PROJECT} moved under the recording_meeting job-file's push" in caplog.text
+    assert "after main moved under 1 push(es)" in caplog.text
+
+
+def test_land_enqueue_retries_only_the_push_that_lost(campaign, content_repo, dm_vault, monkeypatch):
+    # The DM vault's main moves under the analysis job-file's push: the notes, already on the
+    # content repo's main, are not asked for again.
+    monkeypatch.setenv("CAMPAIGN", "avernus")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "merged (!4)")
+    dm = config.DM_VAULT_PROJECT
+    cloned = _main_moves_after_clones(monkeypatch, campaign.tmp, {dm: dm_vault}, moves=1)
+    cli.cmd_land_enqueue()
+    assert cloned == ["campaigns/descent-into-avernus", dm, dm]
+    assert [s for s in _bare_log_subjects(content_repo, "main") if s.startswith("enqueue(")] == [
+        f"enqueue({SESSION}): recording_notes job"]
+    assert _bare_log_subjects(dm_vault, "main")[:2] == [
+        f"enqueue({SESSION}): recording_analysis job", f"elsewhere: change 1 on {dm}"]
+
+
+def test_land_enqueue_fails_by_name_when_main_keeps_moving(campaign, monkeypatch, caplog):
+    _meeting_stage(campaign, monkeypatch)
+    cloned = _main_moves_after_clones(monkeypatch, campaign.tmp, {PROJECT: campaign.bare}, moves=99)
+    with caplog.at_level("INFO", logger="pipeline"):
+        assert cli.main(["land-enqueue"]) == 1
+    assert len(cloned) == cli.MAX_PUSH_RACES + 1
+    assert (f"land-enqueue: {SESSION}: main of {PROJECT} moved under {cli.MAX_PUSH_RACES + 1} "
+            f"pushes of the recording_meeting job-file in a row") in caplog.text
+    assert not any(s.startswith("enqueue(") for s in _bare_log_subjects(campaign.bare, "main"))
+
+
+def test_land_enqueue_never_retries_gitlabs_own_refusal(campaign, monkeypatch, caplog):
+    # GitLab's own no is `! [remote rejected]` — here a pre-receive hook, the way GitLab turns
+    # away a push to a branch it protects. No second try changes it: one clone, one push, and
+    # the job fails with GitLab's words.
+    hook = campaign.bare / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\n"
+                    "echo 'GitLab: You are not allowed to push code to protected branches on this project.' >&2\n"
+                    "exit 1\n")
+    hook.chmod(0o755)
+    _meeting_stage(campaign, monkeypatch)
+    cloned = _main_moves_after_clones(monkeypatch, campaign.tmp, {}, moves=0)
+    with caplog.at_level("INFO", logger="pipeline"):
+        assert cli.main(["land-enqueue"]) == 1
+    assert cloned == [PROJECT]
+    assert "[remote rejected]" in caplog.text
+    assert "not allowed to push code to protected branches" in caplog.text
+    assert "cloning it again" not in caplog.text
+
+
+def test_a_failed_push_never_names_the_token_it_carried(campaign, monkeypatch):
+    # GitError quotes a command's first arguments, and a push's carry its write URL with the
+    # token in it: until the message was redacted, only the CI variable's masking kept the
+    # token out of a failed push's job log.
+    monkeypatch.setenv("CAMPAIGNS_BOT_TOKEN", "sekret-token")
+    monkeypatch.setattr(gitrepo, "remote_url", lambda p: f"https://127.0.0.1:9/{p}.git")  # nothing listens
+    with pytest.raises(gitrepo.GitError) as failed:
+        gitrepo.push(campaign.work, PROJECT, "main")
+    assert "sekret-token" not in str(failed.value)
+    assert f"https://***@127.0.0.1:9/{PROJECT}.git" in str(failed.value)
+
+
 class FakeResponse:
     def __init__(self, status_code, body=None):
         self.status_code = status_code
