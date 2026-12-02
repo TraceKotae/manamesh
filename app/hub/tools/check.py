@@ -574,6 +574,8 @@ function nodes() {
       // Each station's name and resolved mark: a lap is a statement about WHICH stations
       // passed and which failed ([[hub-finished-lap]]), so the row carries both.
       names: cells.map((c) => (c.querySelector(".ciname")?.textContent ?? "").trim()),
+      // Parallel work claims no rail (ADR-0081's `par`): the backups' stations are drawn so.
+      par: cells.map((c) => c.classList.contains("par")),
       st: cells.map((c) => c.querySelector(".node")?.dataset.st ?? null),
       indet: cells.map((c) => c.querySelector(".node").hasAttribute("data-indet")),
       arcs: cells.map((c) => Math.round(
@@ -2323,9 +2325,15 @@ def assert_load(m, r):
     backup = rows["backup: forge, gitlab"]
     r.check("load: the backup row names the backup that failed",
             backup["note"].startswith("gitlab failed · "), repr(backup["note"]))
-    r.check("load: every one of these rows is msa2's, and none draws a track",
-            all(rows[j]["host"] == "msa2" and rows[j]["names"] == [] for j in drawn),
+    r.check("load: every one of these rows is msa2's, and none but the backups' draws a track",
+            all(rows[j]["host"] == "msa2"
+                and (rows[j]["names"] == []) == (j != "backup: forge, gitlab") for j in drawn),
             str({j: (rows[j]["host"], rows[j]["names"]) for j in drawn}))
+    # The backups' lap is their stations, ended ([[kopia-backup-progress]]): forge ticked, gitlab
+    # crossed, in the order they began.
+    r.check("load: the backups' lap ticks the backup that passed and crosses the one that failed",
+            backup["names"] == ["forge", "gitlab"] and backup["st"] == ["ok", "bad"],
+            f'{backup["names"]} {backup["st"]}')
     r.check("load: the header counts running and done apart",
             n.get("count") == "2 running · 5 done", repr(n.get("count")))
 
@@ -2333,18 +2341,91 @@ def assert_load(m, r):
 def assert_loadrun(m, r):
     """One row per key ([[timers-kestra-finished-work]]): while a backup runs the row is
     that run. gitlab failed forty seconds before the fixture was built and forge is still
-    snapshotting — the row must not be a lap, and must not be two rows."""
+    snapshotting — the row must not be a lap, and must not be two rows. Its stations are both
+    ([[kopia-backup-progress]]): forge walking, with nothing on its row to measure it, and
+    gitlab crossed beside it, in the order they began."""
     n = m.get("nodes") or {}
     rows = [row for row in n.get("rows") or []]
     backups = [row for row in rows if row["job"].startswith("backup:")]
-    r.check("loadrun: a running backup is one live row, naming what runs",
-            [row["job"] for row in backups] == ["backup: forge"]
+    r.check("loadrun: a running backup is one live row, naming its backups",
+            [row["job"] for row in backups] == ["backup: forge, gitlab"]
             and not {"done", "bad"} & set(backups[0]["cls"].split()),
             repr([(row["job"], row["cls"]) for row in backups]))
+    if len(backups) == 1:
+        b = backups[0]
+        r.check("loadrun: the running backup walks, unmeasured, and the failed one is crossed",
+                b["names"] == ["forge", "gitlab"] and b["st"] == ["run", "bad"]
+                and b["indet"][0] is True, f'{b["names"]} {b["st"]} {b["indet"]}')
+        r.check("loadrun: a backup that has said nothing of its run reads as any act does",
+                b["note"].startswith("forge · "), repr(b["note"]))
     r.check("loadrun: nothing is announced — no schedule is inside the hour",
             (m.get("panes") or {}).get("next") == [], repr((m.get("panes") or {}).get("next")))
     r.check("loadrun: the header counts one running and nothing done",
             n.get("count") == "1 running", repr(n.get("count")))
+
+
+def _backup_row(m, r, name, job):
+    """The one backups' row a backup scenario draws, or None — said once if it is not one."""
+    rows = [row for row in (m.get("nodes") or {}).get("rows") or [] if row["job"].startswith("backup:")]
+    r.check(f"{name}: the backups are one row", [row["job"] for row in rows] == [job],
+            repr([row["job"] for row in rows]))
+    return rows[0] if len(rows) == 1 else None
+
+
+def assert_backupfill(m, r):
+    """How far a backup is, on its one row ([[kopia-backup-progress]]; Daniel, 2026-12-02: "3. a").
+    hoststats' own reading of each job's word (preview.scenario_backupfill): gitlab ended, nextcloud
+    43 % into nas's snapshot, forge's snapshot forgebee's own. Settled DOM, reduced motion, so a
+    fill is an exact offset (the `jobs` rule)."""
+    b = _backup_row(m, r, "backupfill", "backup: gitlab, nextcloud, forge")
+    if b is None:
+        return
+    r.check("backupfill: the row is live while a backup runs, a lap after none does",
+            not {"done", "bad"} & set(b["cls"].split()), b["cls"])
+    r.check("backupfill: one station a backup, in the order they began",
+            b["names"] == ["gitlab", "nextcloud", "forge"], str(b["names"]))
+    r.check("backupfill: the backups are parallel work and claim no rail",
+            b["par"] == [True, True, True], str(b["par"]))
+    r.check("backupfill: the ended one is ticked, the running ones walk",
+            b["st"] == ["ok", "run", "run"], str(b["st"]))
+    # 140,212 of 326,730 is 42.91 %, so the offset is 57.
+    r.check("backupfill: a snapshot fills by the files kopia has gone through of the snapshot before",
+            b["indet"][1] is False and b["arcs"][1] == 57, f'{b["indet"]} {b["arcs"]}')
+    r.check("backupfill: a backup with nothing to measure orbits",
+            b["indet"][2] is True, str(b["indet"]))
+    r.check("backupfill: the note says where the first running backup's snapshot is",
+            b["note"] == "nas · /tank/nextcloud · 2 of 2", repr(b["note"]))
+    r.check("backupfill: every station is the backups' own, on msa2", b["host"] == "msa2", b["host"])
+    n = m.get("nodes") or {}
+    r.check("backupfill: the header counts one row running", n.get("count") == "1 running",
+            repr(n.get("count")))
+
+
+def assert_backupstep(m, r):
+    """A backup between snapshots says its step (preview.scenario_backupstep)."""
+    b = _backup_row(m, r, "backupstep", "backup: matrix")
+    if b is None:
+        return
+    r.check("backupstep: the note says the step", b["note"] == "stopping matrix", repr(b["note"]))
+    r.check("backupstep: a step is not measured", b["st"] == ["run"] and b["indet"] == [True],
+            f'{b["st"]} {b["indet"]}')
+
+
+def assert_backupunread(m, r):
+    """A snapshot whose progress cannot be read says so and is never measured
+    (preview.scenario_backupunread)."""
+    b = _backup_row(m, r, "backupunread", "backup: craig")
+    if b is None:
+        return
+    r.check("backupunread: the note says where, and that its progress is unread",
+            b["note"] == "msa2 · /var/lib/craig · progress unread", repr(b["note"]))
+    r.check("backupunread: nothing is measured", b["st"] == ["run"] and b["indet"] == [True],
+            f'{b["st"]} {b["indet"]}')
+    # A feeds note is cut at 34 characters on the wall (attention's own rule), so what it can say
+    # is whose and what — the backup and kopia's progress; the whole reason is on the feed.
+    att = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
+    r.check("backupunread: the attention pane's feeds row names the backup and kopia's progress",
+            any(t.startswith("feedsbackup craig: kopia's progress") for t in att), str(att))
 
 
 def assert_kestra(m, r):
@@ -3817,6 +3898,9 @@ PLAN = {
     "ends": (assert_ends, False),
     "load": (assert_load, False),
     "loadrun": (assert_loadrun, False),
+    "backupfill": (assert_backupfill, False),
+    "backupstep": (assert_backupstep, False),
+    "backupunread": (assert_backupunread, False),
     "kestra": (assert_kestra, False),
     "whisperlast": (lambda m, r: assert_whisperlast(m, r, True), False),
     "whisperlastunread": (lambda m, r: assert_whisperlast(m, r, False), False),

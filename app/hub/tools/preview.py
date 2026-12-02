@@ -2134,8 +2134,9 @@ def scenario_load(fx):
                             Result=success for it. Due in 10 min: nothing, nowhere
     The backups, one row:
       backup: forge, gitlab forge ended clean 100 s ago, gitlab FAILED 40 s ago, nothing
-                            running: one red lap naming gitlab. nextcloud ended 250 s
-                            ago — on the wire, outside the three minutes, not named.
+                            running: one red lap naming gitlab, forge's station ticked and
+                            gitlab's crossed. nextcloud ended 250 s ago — on the wire,
+                            outside the three minutes, not named.
                             The nightly window opens in 40 min: one line in the queue
     Kestra's flows are not here: they are contract lanes with a scenario of their own
     (`kestra`), and their schedule is on the feed no more.
@@ -2182,9 +2183,10 @@ def scenario_load(fx):
 
 
 def scenario_loadrun(fx):
-    """`load`'s other half: while a backup RUNS, the row is that run and nothing else —
-    gitlab failed 40 s ago, but forge is still snapshotting, so one row per key says
-    `backup: forge`, live, and holds no lap."""
+    """`load`'s other half: while a backup RUNS, the row is that run — gitlab failed 40 s ago,
+    but forge is still snapshotting, so one row per key, live, holds no lap: forge's station
+    walking and gitlab's crossed beside it ([[kopia-backup-progress]]), `backup: forge, gitlab`
+    in the order they began."""
     fx = scenario_load(fx)
     hs = _hoststats_collector()
     host = fx["host"]
@@ -2196,6 +2198,113 @@ def scenario_loadrun(fx):
          {"state": "failed", "sub": "failed", "result": "exit-code",
           "began": now - 87, "ended": now - 40}),
     ])
+    return fx
+
+
+def _backup_words(hs, host, now, msa2, nas=None, logs=None):
+    """What each backup job says about its run ([[kopia-backup-progress]]), read by hoststats' own
+    `backup_progress` onto the timer rows `_load_timers` built. The files are kopia-snapshot's
+    (modules/kopia-snapshot.sh), in the shape its header gives and the gate's `kopia-progress`
+    check holds to hoststats' reader: `msa2` and `nas` map a job to its state, `logs` a
+    (box, job) to the progress lines in its log. hoststats' own `degraded` joins the feed's."""
+    with tempfile.TemporaryDirectory() as d:
+        dirs = {"msa2": os.path.join(d, "run"), "nas": os.path.join(d, "tank")}
+        for box, states in (("msa2", msa2), ("nas", nas or {})):
+            os.makedirs(dirs[box])
+            for job, state in states.items():
+                with open(os.path.join(dirs[box], f"{job}.json"), "w") as fh:
+                    json.dump({"schema": "kopia-progress/v1", "job": job, "host": box, **state}, fh)
+        for (box, job), lines in (logs or {}).items():
+            with open(os.path.join(dirs[box], f"{job}.log"), "w") as fh:
+                fh.write("Snapshotting root@x:/y ...\n" + "".join("\r" + ln for ln in lines))
+        hs.KOPIA_PROGRESS, hs.NAS_KOPIA_PROGRESS = dirs["msa2"], dirs["nas"]
+        degraded = []
+        hs.backup_progress(host["timers"], degraded, now=now)
+    host["degraded"] = [*(host.get("degraded") or []), *degraded]
+    return {t["unit"]: t for t in host["timers"]}
+
+
+def _kopia_line(hashed, cached):
+    """kopia 0.23.1's progress line, as its CLI prints it (cli/cli_progress.go)."""
+    return (f" / 2 hashing, {hashed} hashed (1.2 GB), {cached} cached (912.3 GB), "
+            f"uploaded 15.3 MB, estimated 1.8 TB (51.2%) 1m53s left")
+
+
+def scenario_backupfill(fx):
+    """How far a backup is, on its one row ([[kopia-backup-progress]]; Daniel, 2026-12-02: "3. a"):
+    the timer rows are hoststats' own, and so is each job's word on them (`_backup_words`).
+
+      gitlab      ended clean 60 s ago after 80 s: a ticked station, first — it began first
+      nextcloud   running 130 s; msa2 has handed over to nas, and nas's snapshot of
+                  /tank/nextcloud, the job's 2nd source of 2, has gone through 140,212 of the
+                  326,730 files and links its snapshot before held: its station fills to 43 %,
+                  and as the first running backup it writes the note
+      forge       running 20 s, its snapshot forgebee's own: nothing to measure, so it orbits
+
+    One live row, the three stations in the order they began, parallel."""
+    fx = scenario_load(fx)
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    host["timers"] = _load_timers(hs, now, [
+        ("kopia-backup-gitlab", "kopia-backup-gitlab.service", None,
+         {"began": now - 140, "ended": now - 60}),
+        ("kopia-backup-nextcloud", "kopia-backup-nextcloud.service", None,
+         {"state": "activating", "sub": "start", "began": now - 130, "ended": now - 86400}),
+        ("kopia-backup-forge", "kopia-backup-forge.service", None,
+         {"state": "activating", "sub": "start", "began": now - 20, "ended": now - 86400}),
+    ])
+    rows = _backup_words(
+        hs, host, now,
+        msa2={"nextcloud": {"at": now - 126, "step": "away", "box": "nas"},
+              "forge": {"at": now - 19, "step": "away", "box": "forgebee"},
+              "gitlab": {"at": now - 61, "step": "start"}},
+        nas={"nextcloud": {"at": now - 125, "step": "snapshot", "path": "/tank/nextcloud",
+                           "part": 2, "parts": 2, "before": 326730}},
+        logs={("nas", "nextcloud"): [_kopia_line(0, 52011), _kopia_line(3, 140209)]})
+    # ⭐ The scenario's own premises, checked where it is built (the `load` rule).
+    assert rows["kopia-backup-nextcloud.timer"]["backup"]["p"] == round(140212 / 326730, 4), rows
+    assert rows["kopia-backup-forge.timer"]["backup"] == {"step": "away", "host": "forgebee"}, rows
+    assert "backup" not in rows["kopia-backup-gitlab.timer"], rows["kopia-backup-gitlab.timer"]
+    return fx
+
+
+def scenario_backupstep(fx):
+    """A backup between snapshots says its step: matrix's job is stopping its service — its
+    station orbits, nothing to measure, and the note says what it does."""
+    fx = scenario_load(fx)
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    host["timers"] = _load_timers(hs, now, [
+        ("kopia-backup-matrix", "kopia-backup-matrix.service", None,
+         {"state": "activating", "sub": "start", "began": now - 5, "ended": now - 86400}),
+    ])
+    rows = _backup_words(hs, host, now, msa2={"matrix": {"at": now - 3, "step": "stop"}})
+    assert rows["kopia-backup-matrix.timer"]["backup"] == {"step": "stop"}, rows
+    return fx
+
+
+def scenario_backupunread(fx):
+    """A snapshot whose progress cannot be read is said to be so, never measured: craig's has run
+    90 s and left no line hoststats knows — kopia in other words, which the gate's
+    `kopia-progress` check exists to catch first. Its station orbits, the note says `progress
+    unread`, and the attention pane's feeds row names it."""
+    fx = scenario_load(fx)
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    host["timers"] = _load_timers(hs, now, [
+        ("kopia-backup-craig", "kopia-backup-craig.service", None,
+         {"state": "activating", "sub": "start", "began": now - 95, "ended": now - 86400}),
+    ])
+    rows = _backup_words(
+        hs, host, now,
+        msa2={"craig": {"at": now - 90, "step": "snapshot", "path": "/var/lib/craig",
+                        "part": 1, "parts": 1, "before": 120}},
+        logs={("msa2", "craig"): [" | 1 hashing, 2 hashed, 3 cached, uploaded 4 B"]})
+    assert rows["kopia-backup-craig.timer"]["backup"]["unread"] == \
+        "kopia's progress line not understood", rows
     return fx
 
 
@@ -3636,6 +3745,8 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "bots": scenario_bots, "done": scenario_done, "laps": scenario_laps,
              "lapshot": scenario_lapshot, "ends": scenario_ends,
              "load": scenario_load, "loadrun": scenario_loadrun,
+             "backupfill": scenario_backupfill, "backupstep": scenario_backupstep,
+             "backupunread": scenario_backupunread,
              "kestra": scenario_kestra,
              "jobs": scenario_jobs,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,

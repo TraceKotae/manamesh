@@ -1436,6 +1436,24 @@ failed earlier in a long night is not in that lap; the shelf's backups chip and 
 `backups_nightly` are where it stays said. `kopia_active` left the feed with this — every
 kopia unit that runs is a backup timer's.
 
+**The row says how far each backup is** (Daniel, 2026-12-02: *"3. a"*, [[kopia-backup-progress]]).
+Its stations are the backups: one for every backup that runs or ended inside those three
+minutes, in the order they began, each parallel work that claims no rail (ADR-0081's `par`),
+and the label names them all. A running one fills by how far into its snapshot kopia is — the
+files and links kopia has gone through of the source's snapshot before, the job's own word on
+its row (`backup`, above) — and orbits wherever there is nothing to measure: stopping or starting
+its service, waiting on another box's own snapshot, a source with no snapshot before, a read
+that could not look. A job with several sources fills by the one being snapshotted, and says
+which. The note is the first running backup's word: where its snapshot is (`nas · /tank/nextcloud
+· 2 of 2`), or its step (`stopping gitlab`, `starting gitlab`, `gitlab · waiting for kopia`, `on
+forgebee`), with ` · progress unread` where its read could not look; a job that has said nothing
+of this run reads as any act does (`forge · 3s`). An ended one is ticked, or crossed where it
+failed, so a backup that ends while another runs keeps its station, and the hold after the last
+is the same stations, all ended. The row is live while any backup runs, a crossed station in it
+included; the hold's verdict is the one above. `check.py --scenario backupfill`, `backupstep`
+and `backupunread` draw each from hoststats' own reading of the jobs' words (`load` and
+`loadrun` the hold and a failed station beside a running one), each fired red once on purpose.
+
 ⚠ Red is proven in the build only (`check.py --scenario load`, and hoststats' unit tests
 over records in systemd's own format): on the day it landed every unit on msa2 had last
 exited clean.
@@ -1552,7 +1570,10 @@ The producer is wrong and the wall says so.
 
 `jobRows` survives for msa2's timers, which have no numerator to report and draw as
 trackless lanes; each one leaves that loop as its producer joins the contract, as kestra's
-flows did on 2026-10-06 (*a kestra flow ends*, above).
+flows did on 2026-10-06 (*a kestra flow ends*, above). The backups' row is the one that stays
+with a numerator (ADR-0081's amendment of 2026-12-02): it is the page's aggregate of many
+units, one row by Daniel's call, and it draws the stations its units' own words measure
+(*the row says how far each backup is*, above).
 The timer rows hold their lap there meanwhile, built by the page from the row's own `ended`.
 The press is a contract producer whose renderer stays specialised — its band is one part's
 walk under three teeth, not a lane — and each part publishes its stations, with the second

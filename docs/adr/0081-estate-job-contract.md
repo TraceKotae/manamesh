@@ -279,3 +279,31 @@ Proof: `check.py --scenario rewrite` draws the yellow tick live and in a green l
 hoststats' own producers make of obsidianai's own migrations and record writer, and holds the
 disc's fill to the stylesheet's `--warn`; hoststats' suite holds the field through the render's
 fill, which ticks every station before `speak`.
+
+## Amendment (2026-12-02): the backups' row keeps its home in `jobRows`, and is measured
+
+Decider: Daniel, in [[hub-wall-redesign]] #3 ([[kopia-backup-progress]]), on the agent's plan: the
+one backup row gets one station per running backup, filling, its hold ticking the same stations
+(*"3. a"*). How it is carried is the agent's, below.
+
+The Status line above expected [[kopia-backup-progress]] to join as a collector change with no hub
+change, a producer of records. The backups had become **one row** first (Daniel, 2026-10-06), drawn
+by the page from every backup unit's own record — an aggregate of many units, whose three-minute
+hold groups by the wall's own `DONE_LAP_S`, which a producer must not decide (the amendment of
+2026-09-29). So the row stays the page's, in `jobRows`, and the numerator arrives on the units'
+records instead: each running backup's `timers` row carries its job's own word (`backup`,
+hoststats/v11 — the step, and for a snapshot how far, read from kopia; ADR-0011's amendment of the
+day). The consequence above, that `jobRows` holds only rows with no numerator, has this one
+exception, and it is drawn through the contract's own laws: `jobRows` builds the row's acts and
+`actFill`, `actCells` and `lapOf` draw them.
+
+- **Each backup is an act with `par`** — parallel work, no order between them, claiming no rail —
+  in the order they began: a running one `on`, filled by the bare fraction kopia's word gives
+  (`p`) or orbiting where there is none; an ended one inside the three minutes `done` or `bad`. The
+  hold after the last is the same acts, all ended, through `lapOf`.
+- **The note is the first running backup's word** — where its snapshot is, or its step — and
+  static between collector ticks, as the note rule asks.
+
+Proof: `check.py --scenario backupfill`, `backupstep` and `backupunread` draw the row from what
+hoststats' own `backup_progress` makes of the jobs' files, and `load` and `loadrun` the hold and a
+failed station beside a running one; each assertion fired red once against a deliberate break.

@@ -1234,6 +1234,39 @@ const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
 // and a wall card listing tomorrow 05:05 at noon was schedule cosplay.
 const SCHED_WINDOW_S = 3600;
 
+// A running backup's station, from its job's own word (`backup` on its timer row, hoststats/v11,
+// [[kopia-backup-progress]]). By the bar law it fills by kopia's own fraction and by nothing
+// else — `p`, the files and links kopia has gone through of the source's snapshot before — and
+// it orbits wherever there is nothing to measure: a step that is not a snapshot, a snapshot with
+// no snapshot before, a read that could not look. Parallel work, so it claims no rail.
+function backupAct(name, t) {
+  const b = t.backup ?? {};
+  const a = { name, st: "on", par: true };
+  if (typeof t.since === "number") a.since = t.since;
+  if (b.step === "snapshot" && !b.unread && typeof b.p === "number") a.p = b.p;
+  return a;
+}
+
+// A running backup's word as the row's note (Daniel, 2026-12-02: "3. a"): where its snapshot is —
+// the box, the source, and which of the job's sources it is when there are several — or the
+// step its job is on. A job that has said nothing for this run reads as any act does.
+function backupNote(name, t, now) {
+  const b = t.backup ?? {};
+  const unread = b.unread ? " · progress unread" : "";
+  switch (b.step) {
+    case "ask": return `${name} · waiting for kopia`;
+    case "stop": return `stopping ${name}`;
+    case "start": return `starting ${name}`;
+    case "away": return `on ${b.host ?? "?"}${unread}`;
+    case "snapshot":
+      return [b.host ?? "?", b.path ?? "?", b.parts > 1 ? `${b.part} of ${b.parts}` : null]
+        .filter(Boolean).join(" · ") + unread;
+    default:
+      return b.unread ? `${name} · progress unread`
+        : actNote([{ name, st: "on", since: t.since }], now);
+  }
+}
+
 // -> { running, queue } — msa2's timer units, the backups among them. Everything that
 // renders is load; classification happened above and at the bar. `running` is the
 // in-flight zone's rows: a unit mid-run, and one whose run has just ENDED, for its three
@@ -1265,20 +1298,30 @@ function jobRows(d) {
   // exited clean, red and naming the one that did not. A backup that failed earlier in
   // a long night is not in it — the shelf's backups chip and Gatus's backups_nightly
   // are where that one stays said.
+  // ⭐ The row's stations are the backups (Daniel, 2026-12-02: "3. a", [[kopia-backup-progress]]):
+  // one for every backup that runs or ended inside those three minutes, in the order they
+  // began, each parallel work that claims no rail. A running one fills by how far into its
+  // snapshot kopia is (backupAct), and the note says where that snapshot is or the step its
+  // job is on (backupNote). An ended one is ticked, or crossed where it failed, so the hold
+  // after the last one is the same stations, all ended — and a backup that ends while another
+  // still runs keeps its station, ticked, instead of leaving the row. The label names them all.
   const backups = timers.filter((t) => t.unit.startsWith("kopia-backup-"));
   const svc = (t) => t.unit.replace("kopia-backup-", "").replace(/\.timer$/, "");
-  const on = backups.filter((t) => t.running);
-  if (on.length) {
-    running.push({ key: "job|backups", label: `backup: ${on.map(svc).join(", ")}` });
+  const began = (t) => (t.running ? t.since
+    : typeof t.took_s === "number" ? t.ended - t.took_s : t.ended);
+  const inRow = backups
+    .filter((t) => t.running || (typeof t.ended === "number" && inLap(t.ended, at)))
+    .sort((a, b) => (began(a) ?? Infinity) - (began(b) ?? Infinity));
+  const acts = inRow.map((t) => (t.running ? backupAct(svc(t), t)
+    : { name: svc(t), st: t.ok ? "done" : "bad", par: true }));
+  const label = `backup: ${inRow.map(svc).join(", ")}`;
+  const on = inRow.find((t) => t.running);
+  if (on) {
+    running.push({ key: "job|backups", label, acts, note: backupNote(svc(on), on, now) });
   } else {
-    const ended = backups.filter((t) => typeof t.ended === "number" && inLap(t.ended, at))
-      .sort((a, b) => a.ended - b.ended);
-    const lap = ended.length ? lapOf(ended[ended.length - 1].ended,
-      ended.map((t) => ({ name: svc(t), st: t.ok ? "done" : "bad" })), null, at) : null;
-    if (lap) {
-      running.push({ key: "job|backups", label: `backup: ${ended.map(svc).join(", ")}`,
-        ...lap });
-    }
+    const lap = inRow.length
+      ? lapOf(Math.max(...inRow.map((t) => t.ended)), acts, null, at) : null;
+    if (lap) running.push({ key: "job|backups", label, acts, ...lap });
     const next = Math.min(...backups.map((t) => t.next).filter(Boolean));
     if (Number.isFinite(next) && next < now + SCHED_WINDOW_S) {
       queue.push({ at: next, label: `nightly backups · ${backups.length} services`,
@@ -3147,15 +3190,21 @@ function renderHost(d, tick = false) {
                  note: "", cls: "done", fin: true, kind: "none" });
   }
   // The timer rows: msa2's own units by construction (its timer grid, its kopia
-  // services), so the host is a fact here and not a guess. These have no acts yet — a
-  // running timer with no numerator gets NO track rather than a bar pretending to
-  // measure something. Each one that learns to report joins the contract lanes below
-  // instead, and this loop shrinks: kestra's flows left it on 2026-10-06.
+  // services), so the host is a fact here and not a guess. A running timer with no
+  // numerator gets NO track rather than a bar pretending to measure something. Each one
+  // that learns to report joins the contract lanes below instead, and this loop shrinks:
+  // kestra's flows left it on 2026-10-06. The backups' row stays, with acts: the page's one
+  // row for many units (Daniel, 2026-10-06), measured by their own words (ADR-0081's
+  // amendment of 2026-12-02).
   // A row whose run has ENDED arrives with its lap (`fin`): the same key, so the lane
   // completes in place, receded and green or red, its note the verdict and the minute.
+  // The backups' row is the one with stations (`acts`, jobRows): a backup's own word measures
+  // it ([[kopia-backup-progress]]).
+  const nowS = Date.now() / 1000;
   for (const r of jobs.running) {
-    lanes.push({ key: r.key, host: "msa2", job: r.label, kind: "none",
-                 note: r.fin ? r.note : r.impact ?? "",
+    lanes.push({ key: r.key, host: "msa2", job: r.label,
+                 ...(r.acts ? { kind: "cells", cells: actCells(r.acts, nowS) } : { kind: "none" }),
+                 note: r.note ?? r.impact ?? "",
                  ...(r.fin ? { cls: r.cls, fin: true } : {}) });
   }
   // …and everything that already speaks the contract (ADR-0081), with no code here
