@@ -32,6 +32,20 @@ Two verbs:
       moves with nobody looking runs nothing — and a source that cannot be read runs the
       collector, which then names what it could not read rather than a skip hiding it.
 
+      Each answer is one line, at a level of its own (`is_due`). An answer that follows
+      from demand and the payload's age alone — wanted, not wanted, young enough, the
+      floor — is routine, info; one another input decided, or that finds something
+      missing — a moved source, a source it cannot read, a demand log that is not there —
+      is notice. Under systemd the line carries its level as sd-daemon(3)'s prefix, and
+      the collectors' units keep notice and up (estate-lib's quiet-timers.nix), so a
+      routine answer leaves no line: about 26,000 a day on msa2 until 2026-12-02
+      ([[hub-demand-gate-lines]]). At a terminal every answer prints, as it reads.
+
+      ⭐ So "why is this collector not running" is not read in the journal: systemd keeps
+      the gate's last verdict, `systemctl status <unit>` — `Result: exec-condition` and
+      the gate's whole command line, its feed and TTL — and `hub-demand status` says how
+      long ago each feed was asked for. The same `due …`, run by hand, prints the answer.
+
   hub-demand poke <feed>
       Demand from a MACHINE. The speedtest quiet gate needs a fresh Omada sample at
       06:12 UTC, when nobody is awake to look at the wall — without this it would read
@@ -67,6 +81,32 @@ DEFAULT_TTL = 90.0
 # nginx would go on writing to the unlinked inode and the mtime would freeze, which
 # reads exactly like "nobody is looking" forever.
 MAX_LOG_BYTES = 64 * 1024
+
+# The levels a line is written at, syslog's numbers (sd-daemon(3)).
+ERR, NOTICE, INFO = 3, 5, 6
+
+
+def to_journal(stream) -> bool:
+    """Whether `stream` is the journal. systemd names the stream it connected in
+    $JOURNAL_STREAM as `<device>:<inode>` (systemd.exec(5)) — its documented way for a
+    program to tell; in a collector's ExecCondition stdout and stderr are one stream, and
+    it is that one (measured on msa2, 2026-12-02). Anything else — a terminal, a pipe —
+    is not, and its lines print as they read."""
+    want = os.environ.get("JOURNAL_STREAM")
+    if not want:
+        return False
+    try:
+        st = os.fstat(stream.fileno())
+    except (OSError, ValueError, AttributeError):
+        return False
+    return want == f"{st.st_dev}:{st.st_ino}"
+
+
+def say(level: int, text: str, stream=None) -> None:
+    """One line at `level`: in the journal it carries the level as sd-daemon(3)'s prefix,
+    which journald files it at, and a unit's LogLevelMax= then keeps or drops it."""
+    stream = sys.stdout if stream is None else stream
+    print((f"<{level}>" if to_journal(stream) else "") + text, file=stream)
 
 
 def demand_path(directory: str, feed: str) -> str:
@@ -111,8 +151,14 @@ def truncate_if_large(path: str, limit: int = MAX_LOG_BYTES) -> None:
 
 def is_due(directory: str, feed: str, ttl: float,
            output: str | None = None, min_interval: float = 0.0,
-           stale_floor: float = 0.0, source: str | None = None) -> tuple[bool, str]:
-    """(should the collector run, why). The `why` is what lands in the journal."""
+           stale_floor: float = 0.0, source: str | None = None) -> tuple[bool, str, int]:
+    """(should the collector run, why, the level `why` is written at).
+
+    The level is INFO for an answer that follows from demand and the payload's age alone
+    — the gate doing what it is for at every tick, tens of thousands of times a day — and
+    NOTICE for one another input decided or that finds something missing (module
+    docstring, `due`). The collectors' units drop INFO.
+    """
     # ⭐ The staleness FLOOR outranks demand ([[train-landing-evidence]], 2026-08-12):
     # a feed with a MACHINE consumer that cannot poke must never starve. Found live
     # with the retired update train: its landing bar read evidence frozen at "last
@@ -125,13 +171,15 @@ def is_due(directory: str, feed: str, ttl: float,
         if data_age is None or data_age > stale_floor:
             return True, (f"{feed} floor: payload "
                           + ("missing" if data_age is None else f"{data_age:.0f}s old")
-                          + f" (floor {stale_floor:.0f}s)")
+                          + f" (floor {stale_floor:.0f}s)"), INFO
     path = demand_path(directory, feed)
     demand_age = age_of(path)
     if demand_age is None:
-        return False, f"nobody has ever asked for {feed}"
+        # Not routine: every declared feed's log is made at boot (hub-demand.nix), so one
+        # that is not there was deleted — and a deleted log is the silent idle forever.
+        return False, f"nobody has ever asked for {feed}", NOTICE
     if demand_age > ttl:
-        return False, f"{feed} last wanted {demand_age:.0f}s ago (ttl {ttl:.0f}s)"
+        return False, f"{feed} last wanted {demand_age:.0f}s ago (ttl {ttl:.0f}s)", INFO
 
     if output and min_interval > 0:
         data_age = age_of(output)
@@ -144,24 +192,27 @@ def is_due(directory: str, feed: str, ttl: float,
                 src, out = mtime_of(source), mtime_of(output)
                 if src is None:
                     return True, (f"{feed} wanted {demand_age:.0f}s ago, and its source "
-                                  f"{source} could not be read")
+                                  f"{source} could not be read"), NOTICE
+                # A landing reached the checkout while the page is read — a couple a day — and
+                # this line says why a payload younger than its minimum was read again
+                # (Daniel, 2026-12-02: kept at notice).
                 if out is None or src > out:
                     return True, (f"{feed} wanted {demand_age:.0f}s ago, and its source moved "
                                   f"{max(0.0, time.time() - src):.0f}s ago, after its data "
-                                  f"({data_age:.0f}s old)")
+                                  f"({data_age:.0f}s old)"), NOTICE
             return False, (f"{feed} is wanted, and its data is {data_age:.0f}s old "
                            f"(< {min_interval:.0f}s)"
-                           + (", its source not moved since" if source else ""))
-    return True, f"{feed} wanted {demand_age:.0f}s ago"
+                           + (", its source not moved since" if source else "")), INFO
+    return True, f"{feed} wanted {demand_age:.0f}s ago", INFO
 
 
 def cmd_due(args: argparse.Namespace) -> int:
-    ok, why = is_due(args.dir, args.feed, args.demand_ttl,
-                     args.output, args.min_interval, args.stale_floor, args.source)
+    ok, why, level = is_due(args.dir, args.feed, args.demand_ttl,
+                            args.output, args.min_interval, args.stale_floor, args.source)
     truncate_if_large(demand_path(args.dir, args.feed), args.max_log)
-    # Journalled either way: "why is this collector not running" must be answerable
-    # without reading this file.
-    print(("running: " if ok else "skipping: ") + why)
+    # Printed either way, at its level: a routine answer leaves the journal, by the units'
+    # LogLevelMax=, and stays on a terminal (module docstring, `due`).
+    say(level, ("running: " if ok else "skipping: ") + why)
     return 0 if ok else 1
 
 
@@ -231,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except ValueError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        say(ERR, f"ERROR: {exc}", sys.stderr)
         return 2
 
 

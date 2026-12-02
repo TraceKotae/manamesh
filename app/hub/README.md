@@ -394,6 +394,13 @@ Notes that are easy to get wrong, all of them silent when wrong:
   data` in warn — up to about a minute at the first look ([[forge-chip-warns-after-dark]]).
 - `hub-demand` truncates a demand log in place past 64 kB, **restoring its mtime**: the
   clock and the file are the same object, and a naive truncate reads as a fresh request.
+- **The gate's routine answers are not in the journal** ([[hub-demand-gate-lines]]). Each
+  answer has a level: one that follows from demand and the payload's age alone — wanted,
+  not wanted, young enough, the floor — is info, and the collectors' units keep notice and
+  up (estate-lib's `quiet-timers.nix`), so it leaves no line; a moved source, a source the
+  gate cannot read and a missing demand log stay, at notice. Until 2026-12-02 it wrote every
+  answer, about 26,000 lines a day, msa2's largest writer by lines. So "why is this
+  collector not running" is read from systemd and the gate, not the journal (Ops, below).
 
 Ops:
 
@@ -401,7 +408,9 @@ Ops:
 hub-demand status                      # per feed, how long since anyone asked
 hub-demand poke omada                  # want a feed on behalf of a machine
 systemctl list-timers 'hub*' 'omada*'  # the gated cadences
-journalctl -u omada-stats -n 5         # "skipping: omada last wanted 900s ago (ttl 120s)"
+systemctl status omada-stats           # "Result: exec-condition" = the gate turned its last start away;
+                                       #   its line names the gate's feed and TTL: due omada --demand-ttl 120
+hub-demand due omada --demand-ttl 120  # the gate's answer, in words, as the unit gets it
 ```
 
 ### the wall's screen — dark by a button, awake at a touch
