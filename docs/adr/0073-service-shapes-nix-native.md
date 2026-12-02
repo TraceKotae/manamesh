@@ -396,3 +396,36 @@ another's, restarts it, and the pod module refuses what it cannot trace (`module
 A host daemon that reads a value once as it starts takes its files as restart triggers the same way.
 Before this, livekit, kestra and hello read values another folder's file held, and games-control,
 update-control, agenda-control and harmonia read theirs once, with nothing to restart them.
+
+## Amendment (2026-12-02): a box's own start is waited for
+
+The note covers an absence the press causes and says. A box that starts with its source meets one no
+press says: every box after a power cut or the off button, and wallbee and probepi in part 3, which
+reboots them just before the forge's box. Its first tick gave the source its five tries over two
+minutes and failed, and the box's row paged until its next tick healed it — `hosts_wallbee` on
+2026-12-02, red 00:17:06Z to 00:33:12Z, the forge answering about a minute after the tick gave up
+([[self-update-gives-up-at-estate-start]]).
+
+Daniel's call (*"1. a"*, *"2. 15"*): the box's own boot is the one other reason a source may be away.
+In the box's first 15 minutes after its boot, a source that does not answer or answers 502/503/504 is
+tried every 30 s until it answers or those minutes are up, and only then judged as the amendment of
+2026-11-04 says — a note defers, anything else fails by name, and the verdict says what the wait did
+(estate-lib's `press-note.nix`, «THE BOX'S OWN START»). The minutes are the kernel's count since the
+boot, never the clock; a count that cannot be read waits for nothing. A source that answers anything
+else is up and fails — inside those minutes at its second answer running: one that answers right after a
+failed fetch may have come up between the two, and is asked once more, 30 s on (Daniel's call that day,
+*"Two answers, in window"*, after the first replay found the gap: wallbee's fetch met the forge's 502 at
+18:27:33Z and the probe its 302 a second later, and the tick failed as the forge came up). Past those
+minutes nothing waits and nothing is asked twice: the quick red stays the alarm for a box cut off from a
+source that is fine, held back only while the box itself has just started — such a box reds about 15
+minutes after its boot instead of about two and a half.
+
+- **The 15 minutes.** GitLab answered within 5 minutes of its own box's kernel at each start measured,
+  and the longest wait on record from a box's boot to its source answering is 13 min 1 s (wallbee,
+  2026-11-25, at forgebee's turn in part 3).
+- **Not taken:** a wait for any absence up to a bound, deploy-pull's 16 × 30 s — the bound the call of
+  2026-11-04 refused, which would hold back the quick red at every tick; and a later first tick, which
+  a calendar tick in the box's first minutes still meets.
+- **Not covered:** a source that goes away under a box that has been up longer — part 3's stop of
+  msa2's GitLab under nixci's and forgebee's ticks ([[press-note-from-the-stop]]), and a hand round of
+  msa2, which still writes no note.

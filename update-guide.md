@@ -1386,7 +1386,9 @@ Meanwhile a box whose fetch fails defers only while gitlab.manamesh.org does not
 note holds — 90 minutes at most — and its journal says `DEFER: … the press (…) said it is away until
 …`; any other failure reds `hosts_forgepi` or `hosts_nixci` at once, as before. The receipt names
 whom the note reached and when it was deleted; a box it did not reach fails during the ladder as it
-always did.
+always did. Since 2026-12-02 a box also waits, note or not, for a source that does not answer in its
+first 15 minutes after its own boot (ADR-0073's amendment of that day,
+[[self-update-gives-up-at-estate-start]]).
 
 Converge-window reds are **load, not outage**: a box switching its own generation
 starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus

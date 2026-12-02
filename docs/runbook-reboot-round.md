@@ -253,14 +253,15 @@ The staged generations activate at boot. Each flake host's receipt is in `journa
 manamesh-safe-poweroff` once it is back, and the run's own is forgebee's `journalctl -b -1 -u
 estate-off`. forgebee asks every box whether it would take its shutdown fifteen minutes after its
 own boot, so a box still off by then holds `hosts_forgebee` red until the next check, half an hour
-on. What else turns red by itself after such a start, and heals, is under "After a power cut".
+on. What else turns red by itself after such a start, and heals, and what waits, is under "After a
+power cut".
 
 Measured once, at the drill of 2026-11-14 ([[fleet-off-button]]): pressed at the wall, msa2 was
 dark two minutes into the run — its prepared stop took 42 s, 29 services in 39 — every other box a
 minute after it, and forgebee went 18 minutes after the press. Started again by hand, the seven
 answering within four minutes of each other, every Gatus row was green six minutes after msa2's
 kernel started but the three host rows named under "After a power cut", and those twenty minutes
-after it, at their boxes' next ticks.
+after it, at their boxes' next ticks — reds each box's self-update waits out since 2026-12-02.
 
 ## A box in a repo of its own: wallbee and forgebee through the press's lane
 
@@ -377,13 +378,17 @@ msa2 waits up to 10 minutes from its first use of `/tank` for the mesh to reach 
 cancelled — inactive, not failed, so `systemctl --failed` misses them — and each wants a
 `systemctl start` once it is; `systemctl list-dependencies --reverse tank.mount` names them.
 
-- **Turns red, then heals:** `hosts_nixci`, and `hosts_forgebee` and `hosts_wallbee` with it when
-  the whole estate started at once. Each box's self-update catches up its missed tick seconds after
-  its boot (`Persistent=true`) and gives GitLab two minutes — msa2's for nixci and forgebee,
-  forgebee's own for wallbee — less than GitLab takes when it started at the same time. It is the
-  round's red above, with no note to defer on, and the box's next tick clears it; do not nudge it
-  ([[self-update-gives-up-at-estate-start]]). nas's `kopia-connect` fails its first run while
-  kopia is still off and retries every two minutes by itself; that one never shows red.
+- **Waits, and stays green:** each box's self-update while its source starts. It catches up its
+  missed tick seconds after the box's boot (`Persistent=true`), and since 2026-12-02 a source that
+  does not answer in the box's first 15 minutes after its boot is tried every 30 s until it answers —
+  msa2's GitLab for nixci and forgebee, the forge for wallbee and probepi. Until then it gave GitLab
+  two minutes, less than GitLab takes when it starts at the same time, and `hosts_nixci`,
+  `hosts_forgebee` and `hosts_wallbee` were red until each box's next tick
+  ([[self-update-gives-up-at-estate-start]]). A source still away when those minutes are up reds the
+  box by name, the wait said in its journal; so can a box that started long before its source —
+  switched on minutes ahead of msa2, or probepi, which starts by itself when the power returns. Its
+  next tick clears it; do not nudge it. nas's `kopia-connect` fails its first run while kopia is
+  still off and retries every two minutes by itself; that one never shows red.
 - **Misleads, until 2026-11-12:** Gatus's history. watchpi had no battery clock (the Pi trap above),
   so until the internet was back Gatus stamped its results as far in the past as the power was gone,
   and the first failures after the boot read as if they came at the moment of the cut. Gatus runs on

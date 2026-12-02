@@ -2460,7 +2460,11 @@ is handed the same roster and reads none.
   msa2's boot, and nixci and forgebee take their repos from it: a tick inside the absence fails,
   reds the box's row until its next tick, and `green` waits it out — up to its 50 minutes. The
   press writes no note of its absence for them (estate-lib's `press-note.nix`), which would
-  keep those reds away ([[press-note-from-the-stop]]).
+  keep those reds away ([[press-note-from-the-stop]]). The forge is away the same way at forgebee's
+  turn, and the boxes the part rebooted just before it, wallbee and probepi, wait for it in their
+  first 15 minutes after their boot since 2026-12-02 (`press-note.nix`, «THE BOX'S OWN START»), where
+  until then wallbee's first tick met the forge away and reddened its row
+  ([[self-update-gives-up-at-estate-start]]); a tick of theirs past those minutes still reds.
 - **A check that runs while the services are off.** msa2's hourly check of obsidianai's agent
   box fired inside a run's outage on 2026-11-25 (12:37:03Z, #57's first run) and failed its two
   self-test boxes against the stopped gateway. A failed unit keeps `hosts_msa2` red after a run
