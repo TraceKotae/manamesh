@@ -189,7 +189,8 @@ session 23 ([[watchtower-on-beelink]]); the cutover is its session 5 and adds it
   and key are deleted.
 - **The pod's code is shared.** The unit that runs a pod and the fence that keeps a container off
   the LAN live in estate-lib, for every box in a repo of its own that runs a pod (ADR-0096; Daniel,
-  2026-11-12: *"we share it - thats what its for."*). forgebee still runs the copy they came from.
+  2026-11-12: *"we share it - thats what its for."*). forgebee still runs the copy the fence came from;
+  its pod's unit is estate-lib's since 2026-12-03 ([[forge-gitlab-killed-at-stop]]).
 - **What the trial showed** (2026-11-12, 14:35–14:55Z, [[watchtower-on-beelink]]'s Log): each of
   the 33 rows both probe gave the same verdict on both, across a pod restart and two losses of
   wallbee's radio, of 4 s and of 10 s, neither of which cost a probe. The pod reaches all 27 of its
