@@ -119,22 +119,32 @@ for h in msa2 nas kopia.manamesh.org; do ssh root@$h systemctl start manamesh-de
 
 ## How far a running backup is
 
-Every job writes the step it is on, and every snapshot — on msa2 and on nas — kopia's own progress
-beside it, through `kopia-snapshot` (`modules/kopia-snapshot.sh`; [[kopia-backup-progress]],
-ADR-0011's amendment of 2026-12-02). The wall's backup row reads it through hoststats. By hand, on
-msa2:
+Every job writes the step it is on, and every snapshot — on msa2, on nas and on forgebee — kopia's own
+progress beside it, through `kopia-snapshot` (estate-lib's `kopia-snapshot.sh`; [[kopia-backup-progress]],
+ADR-0011's amendment of 2026-12-02 and its addition of 2026-12-03). The wall's backup row reads it
+through hoststats. By hand, on msa2:
 
 ```sh
 cat /run/kopia-progress/<svc>.json                             # the step; for a snapshot, where and the count before
 tr '\r' '\n' < /run/kopia-progress/<svc>.log | tail -n 1       # kopia's last progress line
 cat /tank/.hubstats/kopia-progress/<svc>.json                  # nas's snapshot, as nas writes it on its tank
 tr '\r' '\n' < /tank/.hubstats/kopia-progress/<svc>.log | tail -n 1
+curl -s http://100.94.200.1:8736/forge.json                    # the forge's job, as forgebee serves it
+curl -s http://100.94.200.1:8736/forge.log | tr '\r' '\n' | tail -n 1
 jq '.timers[] | select(.unit == "kopia-backup-<svc>.timer") | .backup' /var/lib/hoststats/latest.json
 ```
 
+- **forgebee's half** is the forge's job, which forgebee's own unit takes: it writes to
+  `/run/kopia-progress/forge.{json,log}` on forgebee, and forgebee serves the two read-only on its
+  wt0:8736 — the state whole, the log's last 4 KiB, a file not there 404, nothing else — to msa2
+  alone (netbird `srv_acc_forgebee_backup_tcp`; forgebee repo `modules/kopia-backup.nix`). Only msa2
+  reaches that port: from an admin station, read the files on forgebee itself.
+
 - **The step** is `ask` (the pre-flight wait for the backup box), `stop`, `snapshot`, `away` (the box
   in `box` takes its own snapshot now — nas, forgebee, wallbee) or `start`. A step older than the run's
-  start is an earlier run's, and hoststats leaves it unsaid.
+  start is an earlier run's, and hoststats leaves it unsaid. Where msa2 reads the box's own half — nas's
+  and forgebee's — the row carries the box's word in place of `away`: its snapshot, and forgebee's own
+  `stop` and `start` of the forge, with its `host`. wallbee's half is not read: it takes under a second.
 - **How far** is the files and links kopia has gone through — `hashed` plus `cached` in its line —
   over `before`, the files and links of the source's snapshot before (`snapshot list`; a symlink counts
   among the files in kopia's line and apart in a summary, so `before` sums the two). A tree that grew
@@ -145,8 +155,10 @@ jq '.timers[] | select(.unit == "kopia-backup-<svc>.timer") | .backup' /var/lib/
   snapshot before held 326730`.
 - **`unread`** on the feed, named in the attention pane's feeds row, is a read that could not look: the
   count before could not be listed or read, the progress file could not be written, the tank did not
-  answer within 2 s, or a snapshot a minute old has left no line hoststats knows — the last means kopia
-  words its line differently now, which the gate's `kopia-progress` check exists to catch first.
+  answer within 2 s, forgebee's door did not answer within 2 s or answered anything but the file or a
+  404, or a snapshot a minute old has left no line hoststats knows — the last means kopia words its line
+  differently now, which the `kopia-progress` checks of manamesh's and forgebee's gates exist to catch
+  first.
 - **A job's first run can miss nas's half for up to a minute** — as built, by Daniel's call
   (2026-12-02: *"keep it as documented"*). nas's two files for a job are made by its first run with
   `kopia-snapshot`, and later runs only rewrite them. While msa2 waits on nas, hoststats looks for

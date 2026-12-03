@@ -18,7 +18,7 @@
 # UNITS exist regardless of the toggle so the initial population / restore drills run by
 # hand; the toggle only ARMS the schedule.
 #
-# Every snapshot goes through `kopia-snapshot` (modules/kopia-snapshot.sh), which writes how far
+# Every snapshot goes through `kopia-snapshot` (estate-lib's kopia-snapshot.sh), which writes how far
 # kopia is while it works, and the job writes each step it takes — asking the backup box, stopping,
 # snapshotting, waiting on another box's own snapshot, starting — beside it, in /run/kopia-progress:
 # what the wall's backup row reads through hoststats ([[kopia-backup-progress]], ADR-0011's
@@ -101,9 +101,11 @@ let
     jobs);
 
   # How far each backup is, for the wall ([[kopia-backup-progress]], ADR-0011's amendment of
-  # 2026-12-02): every step a job takes is written here, and each msa2 snapshot's own progress
-  # beside it, by `kopia-snapshot` (modules/kopia-snapshot.sh); hoststats reads them, and nas's —
-  # written on the tank it exports (hosts/nas/backups.nix) — while a job's step is nas's.
+  # 2026-12-02 and its addition of 2026-12-03): every step a job takes is written here, and each msa2
+  # snapshot's own progress beside it, by `kopia-snapshot` (estate-lib's kopia-snapshot.sh); hoststats
+  # reads them, and while a job's step is another box's, that box's own: nas's, written on the tank it
+  # exports (hosts/nas/backups.nix), and forgebee's, which forgebee serves msa2 alone on its wt0:8736
+  # (forgebee repo modules/kopia-backup.nix).
   progressDir = "/run/kopia-progress";
   snap = "${config.manamesh.kopiaClient.snapshot}/bin/kopia-snapshot";
   step = svc: args: "${snap} --job ${svc} --dir ${progressDir} --step ${args}";

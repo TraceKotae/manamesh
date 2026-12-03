@@ -33,7 +33,7 @@ let
   '';
 
   # How far each nas snapshot is, for the wall ([[kopia-backup-progress]], ADR-0011's amendment of
-  # 2026-12-02): `kopia-snapshot` (modules/kopia-snapshot.sh) writes it onto the tank's root
+  # 2026-12-02): `kopia-snapshot` (estate-lib's kopia-snapshot.sh) writes it onto the tank's root
   # dataset, beside the pool's own numbers (hosts/nas/hubstats.nix) — outside every source a job
   # takes, and read by msa2's hoststats over the mount it already has: no new port, no policy, no
   # secret. Measured 2026-12-02: msa2 saw each rewrite within the writer's own second.

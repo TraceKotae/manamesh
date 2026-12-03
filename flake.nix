@@ -646,24 +646,31 @@
             touch $out
           '';
 
-        # How far a backup is ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02): the
-        # hosts' own kopia through the helper every backup unit snapshots with, read by hoststats'
-        # own reader and measured against kopia's own summaries — so a press that moves kopia to a
-        # progress line in other words reds here. What it holds, and its teeth, are its file's header.
+        # How far a backup is ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02): estate-lib's
+        # kopia-snapshot-check.nix — the hosts' own kopia through the helper every backup unit on msa2 and
+        # nas snapshots with, measured against kopia's own summaries, and those units through it and none
+        # around it — then hoststats' own reader over the files its runs left; so a press that moves kopia
+        # to a progress line in other words reds here. What each half holds, and its teeth, are its file's
+        # header.
         kopia-progress =
           let
             lib = nixpkgs.lib;
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
             unitScripts = host: prefix: lib.mapAttrsToList
               (name: unit: { name = "${host}-${name}"; script = unit.script or ""; })
               (lib.filterAttrs (name: _: lib.hasPrefix prefix name)
                 self.nixosConfigurations.${host}.config.systemd.services);
           in
-          import ./modules/kopia-snapshot-check.nix {
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
-            inherit (self.nixosConfigurations.msa2.pkgs) kopia;
-            inherit (self.nixosConfigurations.msa2.config.manamesh.kopiaClient) snapshot;
+          import ./modules/kopia-progress-check.nix {
+            inherit pkgs;
             hoststats = ./hosts/msa2/hoststats/hoststats.py;
-            unitScripts = unitScripts "msa2" "kopia-backup-" ++ unitScripts "nas" "kopia-backup-nas-";
+            helperCheck = import "${estate-lib}/kopia-snapshot-check.nix" {
+              inherit pkgs;
+              inherit (self.nixosConfigurations.msa2.pkgs) kopia;
+              inherit (self.nixosConfigurations.msa2.config.manamesh.kopiaClient) snapshot;
+              unitScripts = unitScripts "msa2" "kopia-backup-" ++ unitScripts "nas" "kopia-backup-nas-";
+              minUnits = 20;
+            };
           };
 
         # The page rule's refusals (modules/nginx-page-revalidate.nix, [[stale-page-shell]]).
@@ -1736,6 +1743,10 @@
               # ...and a camera still's name, which the hub's route takes too
               # ([[printer-camera-on-wall]]).
               env.HUB_CONTAINER_NIX = "${./app/hub/container.nix}";
+              # ...and forgebee's door, which hoststats reads the forge's backup through: the address
+              # msa2 pins for the box and the port its policy opens ([[kopia-backup-progress]]).
+              env.MSA2_BACKUPS_NIX = "${./hosts/msa2/backups.nix}";
+              env.NETBIRD_POLICIES_TF = "${./netbird/policies.tf}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \

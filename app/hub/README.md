@@ -1407,10 +1407,13 @@ a tenth of a second for msa2's 54 — and each `timers` row carries what that re
   ([[kopia-backup-progress]]) — the step it is on (`ask`, `stop`, `snapshot`, `away`, `start`), and
   for a snapshot where it is (`host`, `path`, `part` of `parts`) and how far: `done`, the files and
   links kopia has gone through, of `before`, the source's snapshot before, and `p`, the one over the
-  other. A read that could not look is `unread` and named in `degraded`; it is never a number. A
-  job's first run can read nas's half as `away` for up to a minute (msa2's NFS client remembering
-  the file missing; documented, not fixed). How each box writes it, and that first run, is
-  `docs/runbook-backups.md`, «How far a running backup is».
+  other. A read that could not look is `unread` and named in `degraded`; it is never a number. Where
+  the job waits on another box's own unit (`away`), its row carries that box's word once the box has
+  said one this run: nas's snapshot, read off the tank, and forgebee's snapshot, stop and start of the
+  forge, read over the door forgebee serves msa2 alone (ADR-0011's addition of 2026-12-03); a box's
+  own stop and start carry its `host`. A job's first run can read nas's half as `away` for up to a
+  minute (msa2's NFS client remembering the file missing; documented, not fixed). How each box writes
+  it, and that first run, is `docs/runbook-backups.md`, «How far a running backup is».
 
 The page's builder (`jobRows`) holds the row three minutes with `lapOf`, the lap every
 finished lane shares: `✓ done · 14:02`, or red, `failed (exit-code) · 14:02`. What that
@@ -1455,9 +1458,10 @@ its row (`backup`, above) — and orbits wherever there is nothing to measure: s
 its service, waiting on another box's own snapshot, a source with no snapshot before, a read
 that could not look. A job with several sources fills by the one being snapshotted, and says
 which. The note is the first running backup's word: where its snapshot is (`nas · /tank/nextcloud
-· 2 of 2`), or its step (`stopping gitlab`, `starting gitlab`, `gitlab · waiting for kopia`, `on
-forgebee`), with ` · progress unread` where its read could not look; a job that has said nothing
-of this run reads as any act does (`forge · 3s`). An ended one is ticked, or crossed where it
+· 2 of 2`, `forgebee · /var/lib/gitlab · 2 of 3`), or its step (`stopping gitlab`, `starting gitlab`,
+`stopping forge` on forgebee, `gitlab · waiting for kopia`, `on wallbee`, or `on forgebee` before
+forgebee's first word), with ` · progress unread` where its read could not look; a job that has said
+nothing of this run reads as any act does (`forge · 3s`). An ended one is ticked, or crossed where it
 failed, so a backup that ends while another runs keeps its station, and the hold after the last
 is the same stations, all ended. The row is live while any backup runs, a crossed station in it
 included; the hold's verdict is the one above. `check.py --scenario backupfill`, `backupstep`

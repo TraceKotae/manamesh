@@ -8,6 +8,7 @@
 - Amended: 2026-07-22 — the (regenerable) Nextcloud **preview cache is excluded** from the nightly source (`--add-ignore '/appdata_*/preview'`, `hosts/kopia/kopia.nix`), shrinking the tree-walk that dominates the nightly. See the note under *Gate evidence*.
 - Amended: 2026-09-18 — the Nextcloud **trash bin is excluded** from the same source (`--add-ignore '/*/files_trashbin'`): a delete moves a file there for 180 days, so tidying a backup-exempt external storage was copying it into a backed-up path. Same note.
 - Amended: 2026-12-02 — every snapshot **says how far it is while it runs**, read from kopia's own progress line — the one way kopia's CLI tells it — against the source's snapshot before, for the wall (Daniel's calls in [[hub-wall-redesign]] #3). See the Amendment (2026-12-02) section.
+- Amended: 2026-12-03 — **the forge's snapshot on forgebee says it too**, msa2 reading it over a door forgebee serves it alone, and the helper lives in estate-lib (Daniel's calls in [[hub-wall-redesign]] #4). See the Amendment's Addition (2026-12-03).
 
 ## Context
 
@@ -139,8 +140,8 @@ default only at a terminal; no other progress leaves the CLI — the machine-rea
 server's task API. Measured before it: nextcloud's snapshot on nas runs 2m45s–4m9s a night, with the
 service stopped, and the wall said only that it ran.
 
-- **Every snapshot goes through `kopia-snapshot`** (`modules/kopia-snapshot.sh`, built by
-  `modules/kopia-client.nix`), on msa2 and on nas, and every job writes the step it is on — asking the
+- **Every snapshot goes through `kopia-snapshot`** (estate-lib's `kopia-snapshot.sh` since the Addition
+  below, built by `modules/kopia-client.nix`), on msa2 and on nas, and every job writes the step it is on — asking the
   backup box, stopping, snapshotting, waiting on another box's own snapshot, starting. msa2's go to
   `/run/kopia-progress`, nas's to `/tank/.hubstats/kopia-progress`, which msa2's hoststats reads over
   the mount it already has; it hands each running backup's row on the hub's feed what its job says
@@ -166,6 +167,32 @@ service stopped, and the wall said only that it ran.
   reader that died would have killed the backup; a file that cannot be written leaves the snapshot to
   run as before, unmeasured; the count before is bounded to 30 s; the job's exit is kopia's. kopia's
   own lines still reach the journal, its progress line once, at the end, as a sentence.
+
+### Addition (2026-12-03): forgebee's half, over a door of its own
+
+Deciders: Daniel, in session #4 of [[hub-wall-redesign]] ([[kopia-backup-progress]]), on the agent's
+plan: *"D1 A / D2 yes / D3 as recommended"*. Measured before it: the forge's job on forgebee ran two
+minutes on 2026-12-03 — the mesh's states 2 s, the pod's stop 14 s, `/var/lib/gitlab` 80 s, the identity
+2 s, the pod's start 19 s — while the wall said `on forgebee` for all of it; the count to measure
+against, 77,696 files and links, is one `snapshot list` of 1.7 s away on forgebee.
+
+- **forgebee takes the forge's three snapshots through the same helper**, one file at a time as before,
+  and writes its own steps — stopping the forge, starting it again — to `/run/kopia-progress` on
+  forgebee (forgebee repo `modules/kopia-backup.nix`). So the helper lives in estate-lib
+  (`kopia-snapshot.sh`, `kopia-snapshot.nix`), with the half of the gate's check that holds it, which
+  each repo runs with its own kopia and its own backup units; the `kopia-progress` check here keeps
+  hoststats' half, reading the very runs estate-lib's half made (ADR-0096; Daniel: *"D3 as
+  recommended"* — the helper alone, the client's own switch staying [[estate-lib-kopia-client]]'s).
+- **msa2 reads forgebee's half over a door of its own** (Daniel: *"D1 A"*): forgebee serves the job's
+  state whole and the last 4 KiB of kopia's log, read-only on its wt0:8736, and nothing else, and
+  netbird's `srv_acc_forgebee_backup_tcp` lets msa2 alone reach it. Not the facts door msa2 already
+  reads on 8733, which serves the firewall from a module queued to move to estate-lib; not the
+  trigger's SSH channel, which would make the backup's own path a relay; and no polling over SSH, a
+  login every five seconds. A read that times out, is refused, or answers anything but the file or
+  404 is `unread`, named in `degraded`; 404 is a box that has not begun.
+- **forgebee's own stop and start show on the row** (Daniel: *"D2 yes"*): `stopping forge`, then the
+  fill on `forgebee · /var/lib/gitlab · 2 of 3`, then `starting forge`; `on forgebee` only before
+  forgebee's first word, or where its half cannot be read.
 
 ## Alternatives considered
 

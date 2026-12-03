@@ -2201,15 +2201,19 @@ def scenario_loadrun(fx):
     return fx
 
 
-def _backup_words(hs, host, now, msa2, nas=None, logs=None):
+def _backup_words(hs, host, now, msa2, nas=None, forgebee=None, logs=None):
     """What each backup job says about its run ([[kopia-backup-progress]]), read by hoststats' own
     `backup_progress` onto the timer rows `_load_timers` built. The files are kopia-snapshot's
-    (modules/kopia-snapshot.sh), in the shape its header gives and the gate's `kopia-progress`
-    check holds to hoststats' reader: `msa2` and `nas` map a job to its state, `logs` a
-    (box, job) to the progress lines in its log. hoststats' own `degraded` joins the feed's."""
+    (estate-lib's kopia-snapshot.sh), in the shape its header gives and the gate's `kopia-progress`
+    check holds to hoststats' reader: `msa2`, `nas` and `forgebee` map a job to its state, `logs` a
+    (box, job) to the progress lines in its log. forgebee's are read from a folder here, through
+    hoststats' local reader in place of its door's — a preview reaches no box; the door's own
+    answers are its suite's (forgebee's gate) and hoststats' against a stand-in. hoststats' own
+    `degraded` joins the feed's."""
     with tempfile.TemporaryDirectory() as d:
-        dirs = {"msa2": os.path.join(d, "run"), "nas": os.path.join(d, "tank")}
-        for box, states in (("msa2", msa2), ("nas", nas or {})):
+        dirs = {"msa2": os.path.join(d, "run"), "nas": os.path.join(d, "tank"),
+                "forgebee": os.path.join(d, "forgebee")}
+        for box, states in (("msa2", msa2), ("nas", nas or {}), ("forgebee", forgebee or {})):
             os.makedirs(dirs[box])
             for job, state in states.items():
                 with open(os.path.join(dirs[box], f"{job}.json"), "w") as fh:
@@ -2218,6 +2222,7 @@ def _backup_words(hs, host, now, msa2, nas=None, logs=None):
             with open(os.path.join(dirs[box], f"{job}.log"), "w") as fh:
                 fh.write("Snapshotting root@x:/y ...\n" + "".join("\r" + ln for ln in lines))
         hs.KOPIA_PROGRESS, hs.NAS_KOPIA_PROGRESS = dirs["msa2"], dirs["nas"]
+        hs.FORGEBEE_KOPIA_PROGRESS, hs._read_forgebee = dirs["forgebee"], hs._read_local
         degraded = []
         hs.backup_progress(host["timers"], degraded, now=now)
     host["degraded"] = [*(host.get("degraded") or []), *degraded]
@@ -2239,7 +2244,8 @@ def scenario_backupfill(fx):
                   /tank/nextcloud, the job's 2nd source of 2, has gone through 140,212 of the
                   326,730 files and links its snapshot before held: its station fills to 43 %,
                   and as the first running backup it writes the note
-      forge       running 20 s, its snapshot forgebee's own: nothing to measure, so it orbits
+      forge       running 20 s, handed over to forgebee, which has said nothing of this run yet:
+                  nothing to measure, so it orbits
 
     One live row, the three stations in the order they began, parallel."""
     fx = scenario_load(fx)

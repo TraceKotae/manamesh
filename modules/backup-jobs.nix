@@ -74,7 +74,9 @@
         # The same job takes the mesh's two Terraform states (forgebee applies netbird/ and dns/,
         # ADR-0022) and the forge's mesh identity, the sidecar's nb-state ([[applier-state-backup]]).
         # forgebee's modules/kopia-backup.nix types the three paths and snapshots them; msa2 reads
-        # this list only for being non-empty, so it names them for the reader, in the job's order.
+        # this list only for being non-empty and counting it, so it names them for the reader, in the
+        # job's order — the order forgebee numbers its snapshots in, 1 to 3 of 3, for the wall
+        # ([[kopia-backup-progress]]).
         # 03:08 UTC — early-window slot beside 03:05/03:12, clear of ~03:30/04:00 WAN drops.
         forge = {
           forgebeePaths = [

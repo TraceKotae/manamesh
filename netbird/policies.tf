@@ -1270,6 +1270,30 @@ resource "netbird_policy" "srv_acc_forgebee_facts_tcp" {
   }
 }
 
+# msa2 -> forgebee:8736 — how far the forge's backup is, while it runs ([[kopia-backup-progress]],
+# ADR-0011's amendment of 2026-12-02 and its addition of 2026-12-03). forgebee's own unit takes the
+# forge's snapshot and writes its step and kopia's progress in RAM; forgebee serves them read-only on its
+# wt0 — the job's state whole and the last 4 KiB of kopia's log, nothing else (forgebee repo
+# modules/kopia-progress-server.py) — and msa2's hoststats reads them while kopia-backup-forge waits on
+# that unit, for the wall's backup row. The kopia hubstats mold, a policy of its own rather than a second
+# port on srv_acc_forgebee_facts_tcp, whose name says the firewall's facts (the srv_acc_nixci_facts_tcp
+# reason; Daniel, 2026-12-03: "D1 A"). host_msa2 as the sole source, forgebee's group as the
+# destination; machine-to-machine, no posture, one-way — msa2 asks, forgebee never reaches msa2 for it.
+# Counts, paths and kopia's own warnings: nothing secret. hoststats' suite holds its port to this one.
+resource "netbird_policy" "srv_acc_forgebee_backup_tcp" {
+  name    = "srv_acc_forgebee_backup_tcp"
+  enabled = true
+  rule {
+    name          = "forgebee-backup-progress"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8736"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_forgebee.id]
+  }
+}
+
 # msa2 -> wallbee:8733 — wallbee's LAN-side firewall as netfilter holds it, served read-only on its
 # wt0 by nixci's lan-facts module (wallbee repo modules/lan-facts.nix), for msa2's
 # lan-accept-reporter (ADR-0068 #9) — srv_acc_nixci_facts_tcp's shape and reasons, for the box that

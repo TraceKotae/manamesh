@@ -103,6 +103,7 @@ import argparse
 import errno
 import fcntl
 import glob
+import http.client
 import json
 import os
 import re
@@ -110,6 +111,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -640,13 +642,23 @@ def list_timers(degraded: list[str]) -> list[dict]:
 
 # ---------------------------------------------------------------- how far a backup is
 
-# ⭐ HOW FAR A BACKUP IS ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02). Every
-# backup job writes the step it is on, and every snapshot kopia's own progress beside it, through
-# `kopia-snapshot` (modules/kopia-snapshot.sh, whose header has the file shapes): msa2's here, in
-# RAM; nas's on the tank's root dataset, read over the mount the pool's numbers travel on
-# (read_nas_pool). While a job's unit runs, its timer row carries what they say as `backup`.
+# ⭐ HOW FAR A BACKUP IS ([[kopia-backup-progress]], ADR-0011's amendment of 2026-12-02 and its
+# addition of 2026-12-03). Every backup job writes the step it is on, and every snapshot kopia's own
+# progress beside it, through `kopia-snapshot` (estate-lib's kopia-snapshot.sh, whose header has the
+# file shapes): msa2's here, in RAM; nas's on the tank's root dataset, read over the mount the pool's
+# numbers travel on (read_nas_pool); forgebee's — the forge's job, which forgebee's own unit takes —
+# in RAM on forgebee, which serves them read-only to msa2 alone on its wt0: the job's state whole, the
+# last 4 KiB of kopia's log, a file not there 404 (forgebee repo modules/kopia-progress-server.py,
+# netbird srv_acc_forgebee_backup_tcp; Daniel, 2026-12-03: "D1 A"). While a job's unit runs, its
+# timer row carries what they say as `backup`.
 KOPIA_PROGRESS = "/run/kopia-progress"
 NAS_KOPIA_PROGRESS = "/tank/.hubstats/kopia-progress"
+# forgebee's door: the address hosts/msa2/backups.nix pins for the box (forgebeeMeshIp), and the port
+# its netbird policy opens — the suite holds both equal. A read is bounded like the tank's.
+FORGEBEE_KOPIA_PROGRESS = "http://100.94.200.1:8736"
+BOX_READ_TIMEOUT_S = 2.0
+# What one answer of the door is read up to: a state is a few hundred bytes, a log's tail 4 KiB.
+BOX_READ_MAX_B = 64 * 1024
 KOPIA_PROGRESS_SCHEMA = "kopia-progress/v1"
 KOPIA_STEPS = ("ask", "stop", "snapshot", "away", "start")
 # A word written before its run began is an earlier run's. Two boxes' clocks meet in one
@@ -714,6 +726,36 @@ def _read_nas(path: str, tail: int | None = None) -> tuple[str | None, str | Non
     return out.stdout.decode("utf-8", "replace"), None
 
 
+def _read_forgebee(url: str, tail: int | None = None) -> tuple[str | None, str | None]:
+    """The same, over forgebee's door: (text, None); (None, None) for a file forgebee says is not there
+    (404); (None, why) for an answer that could not be had — none within the bound, a refused or broken
+    connection, any other status. `tail` is the door's to apply — it sends a log's last 4 KiB — and an
+    answer larger than any the door sends is refused, never read from its head, where a long log's
+    oldest lines would count as how far the snapshot is now."""
+    try:
+        with urllib.request.urlopen(url, timeout=BOX_READ_TIMEOUT_S) as r:
+            body = r.read(BOX_READ_MAX_B + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None, None
+        return None, f"unreadable (HTTP {exc.code})"
+    except (OSError, ValueError, http.client.HTTPException):
+        return None, "unreadable (forgebee did not answer)"
+    if len(body) > BOX_READ_MAX_B:
+        return None, "unreadable (an answer larger than any the door sends)"
+    return body.decode("utf-8", "replace"), None
+
+
+def _box_progress(box: str | None):
+    """The way to a box's own half of a backup, and where it lies there — or None for a box whose half
+    msa2 does not read: wallbee's snapshot of the watch-tower's identity takes under a second."""
+    if box == "nas":
+        return _read_nas, NAS_KOPIA_PROGRESS
+    if box == "forgebee":
+        return _read_forgebee, FORGEBEE_KOPIA_PROGRESS
+    return None
+
+
 def _kopia_state(text: str, job: str) -> tuple[dict | None, str | None]:
     """A job's state as kopia-snapshot writes it -> (state, None), or (None, why it is not one)."""
     try:
@@ -769,8 +811,9 @@ def backup_reading(job: str, since: int | None, degraded: list[str],
     """What a running backup job's own words say about this run: {} while it has said nothing
     (its first moment, or a word older than the run); otherwise `step`, and for a snapshot where it
     is and how far (_snapshot_reading); for `away`, the box whose own unit takes its snapshot now —
-    read through to that snapshot where the box is nas. `unread`, with a `degraded` note, where a
-    read could not look or what it found is not understood."""
+    read through to that box's own word where msa2 reads it (_box_progress): nas's snapshot, and
+    forgebee's snapshot, stop and start. `unread`, with a `degraded` note, where a read could not look
+    or what it found is not understood."""
     now = time.time() if now is None else now
     if not isinstance(since, int):
         return {}
@@ -792,27 +835,35 @@ def backup_reading(job: str, since: int | None, degraded: list[str],
         return {"step": state["step"]}
     box = state.get("box") if isinstance(state.get("box"), str) else None
     out = {"step": "away", "host": box}
-    if box != "nas":
+    way = _box_progress(box)
+    if way is None:
         return out
-    text, why = _read_nas(f"{NAS_KOPIA_PROGRESS}/{job}.json")
+    read, where = way
+    text, why = read(f"{where}/{job}.json")
     if why:
-        degraded.append(f"backup {job}: nas's step is {why}")
-        out["unread"] = f"nas's step {why}"
+        degraded.append(f"backup {job}: {box}'s step is {why}")
+        out["unread"] = f"{box}'s step {why}"
         return out
-    # Not there: nas has not begun — or, on a job's FIRST run, nas has made the file since an earlier
-    # tick found it missing, and msa2's NFS client answers from its memory of that miss until it
-    # checks the folder again (45–61 s, measured 2026-12-02). Later runs rewrite a file that exists,
+    # Not there: the box has not begun — or, on nas, on a job's FIRST run, nas has made the file since
+    # an earlier tick found it missing, and msa2's NFS client answers from its memory of that miss until
+    # it checks the folder again (45–61 s, measured 2026-12-02). Later runs rewrite a file that exists,
     # read fresh at every open. Documented and kept, at Daniel's call (docs/runbook-backups.md).
     if text is None:
         return out
-    nas, why = _kopia_state(text, job)
+    theirs, why = _kopia_state(text, job)
     if why:
-        degraded.append(f"backup {job}: nas's step is {why}")
-        out["unread"] = f"nas's step {why}"
+        degraded.append(f"backup {job}: {box}'s step is {why}")
+        out["unread"] = f"{box}'s step {why}"
         return out
-    if nas["step"] != "snapshot" or nas["at"] < state["at"] - KOPIA_SKEW_S:
+    if theirs["at"] < state["at"] - KOPIA_SKEW_S:
         return out
-    return _snapshot_reading(job, nas, _read_nas, NAS_KOPIA_PROGRESS, degraded, now)
+    if theirs["step"] == "snapshot":
+        return _snapshot_reading(job, theirs, read, where, degraded, now)
+    # The box's own stop and start: forgebee stops and starts the forge itself, and the row says so as
+    # it says msa2's (Daniel, 2026-12-03: "D2 yes"). nas stops nothing, so says neither.
+    if theirs["step"] in ("stop", "start"):
+        return {"step": theirs["step"], "host": box}
+    return out
 
 
 def backup_progress(timers: list[dict], degraded: list[str], now: float | None = None) -> None:

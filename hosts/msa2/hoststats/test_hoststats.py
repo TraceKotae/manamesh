@@ -3889,7 +3889,7 @@ class TestGpuHolderAddress(unittest.TestCase):
 
 class TestBackupProgress(unittest.TestCase):
     """How far a backup is ([[kopia-backup-progress]]): what each job writes through
-    kopia-snapshot (modules/kopia-snapshot.sh), read the way the wall gets it. Lines are kopia
+    kopia-snapshot (estate-lib's kopia-snapshot.sh), read the way the wall gets it. Lines are kopia
     0.23.1's own, taken from a sandbox repository on 2026-12-02; the gate's kopia-progress check
     holds KOPIA_LINE to the line the hosts' kopia really prints, and these pin what is read of it."""
 
@@ -3933,7 +3933,10 @@ class TestBackupProgress(unittest.TestCase):
         local, nas = os.path.join(d, "run"), os.path.join(d, "tank")
         os.makedirs(local)
         os.makedirs(nas)
-        for name, value in (("KOPIA_PROGRESS", local), ("NAS_KOPIA_PROGRESS", nas)):
+        # forgebee's door, a loopback port nothing listens on unless a test stands one up there
+        # (_forgebee): no test reaches the real box.
+        for name, value in (("KOPIA_PROGRESS", local), ("NAS_KOPIA_PROGRESS", nas),
+                            ("FORGEBEE_KOPIA_PROGRESS", "http://127.0.0.1:9")):
             patcher = mock.patch.object(hs, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -3965,9 +3968,9 @@ class TestBackupProgress(unittest.TestCase):
         for step in ("ask", "stop", "start"):
             self._state(local, "gitlab", self.T + 1, step)
             self.assertEqual(hs.backup_reading("gitlab", self.T, [], now=self.T + 2), {"step": step})
-        self._state(local, "forge", self.T + 1, "away", box="forgebee")
-        self.assertEqual(hs.backup_reading("forge", self.T, [], now=self.T + 2),
-                         {"step": "away", "host": "forgebee"})
+        self._state(local, "gatus", self.T + 1, "away", box="wallbee")
+        self.assertEqual(hs.backup_reading("gatus", self.T, [], now=self.T + 2),
+                         {"step": "away", "host": "wallbee"})
 
     def test_a_snapshot_says_where_it_is_and_how_far(self):
         local, _ = self._dirs()
@@ -4099,6 +4102,183 @@ class TestBackupProgress(unittest.TestCase):
         self.assertNotIn("p", got)
         self.assertEqual(degraded, ["backup gitlab: kopia's progress unreadable (tank frozen?)"])
 
+    # -- forgebee's half, over its door
+    def _forgebee(self, status=None, whole=False):
+        """A stand-in for forgebee's door (forgebee repo modules/kopia-progress-server.py) on this
+        box's loopback: a job's state whole, its log's last 4 KiB — or the whole log, `whole` — 404
+        for a file not there and 500 for one it cannot read; or `status` for every answer. -> the
+        folder it serves, and what it was asked, in order."""
+        import http.server
+        import threading
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", d]))
+        asked = []
+
+        class Door(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                asked.append(self.path)
+                if status:
+                    self.send_error(status)
+                    return
+                try:
+                    with open(os.path.join(d, self.path.lstrip("/")), "rb") as fh:
+                        body = fh.read()
+                except FileNotFoundError:
+                    self.send_error(404)
+                    return
+                except OSError:
+                    self.send_error(500)
+                    return
+                if self.path.endswith(".log") and not whole:
+                    body = body[-4096:]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Door)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        patcher = mock.patch.object(hs, "FORGEBEE_KOPIA_PROGRESS",
+                                    f"http://127.0.0.1:{httpd.server_address[1]}")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return d, asked
+
+    def test_away_on_forgebee_reads_through_to_its_snapshot(self):
+        local, _ = self._dirs()
+        door, asked = self._forgebee()
+        self._state(local, "forge", self.T + 5, "away", box="forgebee")
+        self._state(door, "forge", self.T + 6, "snapshot", host="forgebee", path="/var/lib/gitlab",
+                    part=2, parts=3, before=77696)
+        self._log(door, "forge", self.LINE.format(h=12, c=40000))
+        degraded = []
+        got = hs.backup_reading("forge", self.T, degraded, now=self.T + 30)
+        self.assertEqual(got, {"step": "snapshot", "host": "forgebee", "path": "/var/lib/gitlab",
+                               "part": 2, "parts": 3, "before": 77696, "done": 40012,
+                               "p": round(40012 / 77696, 4)})
+        self.assertEqual(degraded, [])
+        self.assertEqual(asked, ["/forge.json", "/forge.log"])
+
+    def test_a_longer_forgebee_log_than_the_door_sends_is_read_for_its_last_line(self):
+        # forgebee's door sends a log's last 4 KiB; an answer of more, under the bound, still counts
+        # by its last whole line.
+        local, _ = self._dirs()
+        door, _ = self._forgebee(whole=True)
+        self._state(local, "forge", self.T + 5, "away", box="forgebee")
+        self._state(door, "forge", self.T + 6, "snapshot", host="forgebee", path="/var/lib/gitlab",
+                    part=2, parts=3, before=77696)
+        self._log(door, "forge", *[self.LINE.format(h=i, c=i) for i in range(1, 400)])
+        self.assertEqual(hs.backup_reading("forge", self.T, [], now=self.T + 90)["done"], 2 * 399)
+
+    def test_an_answer_larger_than_the_door_sends_is_unread_never_its_head(self):
+        # Read from its head, a long log's oldest lines would count as how far the snapshot is now.
+        local, _ = self._dirs()
+        door, _ = self._forgebee(whole=True)
+        self._state(local, "forge", self.T + 5, "away", box="forgebee")
+        self._state(door, "forge", self.T + 6, "snapshot", host="forgebee", path="/var/lib/gitlab",
+                    part=2, parts=3, before=77696)
+        self._log(door, "forge", *[self.LINE.format(h=i, c=i) for i in range(1, 2000)])
+        self.assertGreater(os.path.getsize(os.path.join(door, "forge.log")), hs.BOX_READ_MAX_B)
+        degraded = []
+        got = hs.backup_reading("forge", self.T, degraded, now=self.T + 90)
+        self.assertEqual(got["unread"], "progress unreadable (an answer larger than any the door sends)")
+        self.assertNotIn("done", got)
+        self.assertEqual(degraded, ["backup forge: kopia's progress unreadable "
+                                    "(an answer larger than any the door sends)"])
+
+    def test_forgebee_says_its_own_stop_and_start(self):
+        local, _ = self._dirs()
+        door, _ = self._forgebee()
+        self._state(local, "forge", self.T + 2, "away", box="forgebee")
+        for step in ("stop", "start"):
+            self._state(door, "forge", self.T + 9, step, host="forgebee")
+            self.assertEqual(hs.backup_reading("forge", self.T, [], now=self.T + 10),
+                             {"step": step, "host": "forgebee"})
+
+    def test_forgebee_not_begun_or_an_earlier_run_is_away(self):
+        local, _ = self._dirs()
+        door, _ = self._forgebee()
+        self._state(local, "forge", self.T + 2, "away", box="forgebee")
+        degraded = []
+        # nothing there yet: 404
+        self.assertEqual(hs.backup_reading("forge", self.T, degraded, now=self.T + 3),
+                         {"step": "away", "host": "forgebee"})
+        # last night's last word, older than msa2's hand-over
+        self._state(door, "forge", self.T - 86000, "start", host="forgebee")
+        self.assertEqual(hs.backup_reading("forge", self.T, degraded, now=self.T + 3),
+                         {"step": "away", "host": "forgebee"})
+        self.assertEqual(degraded, [])
+
+    def test_a_forgebee_that_does_not_answer_is_unread_never_a_number(self):
+        import socket
+        local, _ = self._dirs()
+        self._state(local, "forge", self.T + 2, "away", box="forgebee")
+        # refused: a port nothing listens on; silent: one that takes the connection and never answers
+        closed = socket.socket()
+        closed.bind(("127.0.0.1", 0))
+        refused = closed.getsockname()[1]
+        closed.close()
+        silent = socket.socket()
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(1)
+        self.addCleanup(silent.close)
+        want = {"step": "away", "host": "forgebee",
+                "unread": "forgebee's step unreadable (forgebee did not answer)"}
+        for port in (refused, silent.getsockname()[1]):
+            degraded = []
+            with mock.patch.object(hs, "FORGEBEE_KOPIA_PROGRESS", f"http://127.0.0.1:{port}"), \
+                    mock.patch.object(hs, "BOX_READ_TIMEOUT_S", 0.3):
+                self.assertEqual(hs.backup_reading("forge", self.T, degraded, now=self.T + 9), want)
+            self.assertEqual(degraded,
+                             ["backup forge: forgebee's step is unreadable (forgebee did not answer)"])
+
+    def test_a_forgebee_that_answers_an_error_is_unread(self):
+        local, _ = self._dirs()
+        self._forgebee(status=500)
+        self._state(local, "forge", self.T + 2, "away", box="forgebee")
+        degraded = []
+        self.assertEqual(hs.backup_reading("forge", self.T, degraded, now=self.T + 9),
+                         {"step": "away", "host": "forgebee",
+                          "unread": "forgebee's step unreadable (HTTP 500)"})
+        self.assertEqual(degraded, ["backup forge: forgebee's step is unreadable (HTTP 500)"])
+
+    def test_a_forgebee_state_that_is_not_one_is_unread(self):
+        local, _ = self._dirs()
+        door, _ = self._forgebee()
+        self._state(local, "forge", self.T + 2, "away", box="forgebee")
+        with open(os.path.join(door, "forge.json"), "w") as fh:
+            fh.write("{half")
+        degraded = []
+        self.assertEqual(hs.backup_reading("forge", self.T, degraded, now=self.T + 9),
+                         {"step": "away", "host": "forgebee", "unread": "forgebee's step not JSON"})
+        self.assertEqual(degraded, ["backup forge: forgebee's step is not JSON"])
+
+    def test_a_forgebee_log_that_cannot_be_had_is_unread(self):
+        local, _ = self._dirs()
+        door, _ = self._forgebee()
+        self._state(local, "forge", self.T + 2, "away", box="forgebee")
+        self._state(door, "forge", self.T + 6, "snapshot", host="forgebee", path="/var/lib/gitlab",
+                    part=2, parts=3, before=77696)
+        os.makedirs(os.path.join(door, "forge.log"))     # the stand-in cannot read it: 500
+        degraded = []
+        got = hs.backup_reading("forge", self.T, degraded, now=self.T + 9)
+        self.assertEqual(got["unread"], "progress unreadable (HTTP 500)")
+        self.assertNotIn("p", got)
+        self.assertEqual(degraded, ["backup forge: kopia's progress unreadable (HTTP 500)"])
+
+    def test_a_box_whose_half_is_not_read_stays_away_and_is_not_asked(self):
+        local, _ = self._dirs()
+        _, asked = self._forgebee()
+        self._state(local, "gatus", self.T + 2, "away", box="wallbee")
+        self.assertEqual(hs.backup_reading("gatus", self.T, [], now=self.T + 3),
+                         {"step": "away", "host": "wallbee"})
+        self.assertEqual(asked, [])
+
     def test_only_a_running_backup_row_is_handed_its_words(self):
         local, _ = self._dirs()
         self._state(local, "gitlab", self.T + 1, "stop")
@@ -4115,3 +4295,34 @@ class TestBackupProgress(unittest.TestCase):
         self.assertEqual(timers[0]["backup"], {"step": "stop"})
         self.assertNotIn("backup", timers[1])
         self.assertNotIn("backup", timers[2])
+
+
+class TestForgebeeDoorPins(unittest.TestCase):
+    """forgebee's door, held equal to the files that open it: the address msa2 pins for the box
+    (hosts/msa2/backups.nix, forgebeeMeshIp) and the port its netbird policy opens from msa2
+    (netbird/policies.tf, srv_acc_forgebee_backup_tcp). Either moved alone, every backup's read of the
+    forge's half times out and the row says unread — so they are compared here, failing rather than
+    skipping without the files ($MSA2_BACKUPS_NIX, $NETBIRD_POLICIES_TF)."""
+
+    def read(self, env: str, what: str) -> str:
+        path = os.environ.get(env, "")
+        self.assertTrue(path and os.path.isfile(path), f"{env} must point at {what}")
+        with open(path) as fh:
+            return fh.read()
+
+    def test_the_door_is_the_address_msa2_pins_and_the_port_the_policy_opens(self):
+        import re
+        door = re.fullmatch(r"http://([0-9.]+):(\d+)", hs.FORGEBEE_KOPIA_PROGRESS)
+        self.assertIsNotNone(door, "FORGEBEE_KOPIA_PROGRESS moved shape")
+        pin = re.search(r'forgebeeMeshIp = "([0-9.]+)";',
+                        self.read("MSA2_BACKUPS_NIX", "hosts/msa2/backups.nix"))
+        self.assertIsNotNone(pin, "hosts/msa2/backups.nix no longer pins forgebeeMeshIp")
+        self.assertEqual(door.group(1), pin.group(1))
+        policy = re.search(r'resource "netbird_policy" "srv_acc_forgebee_backup_tcp" \{(.*?)\n\}',
+                           self.read("NETBIRD_POLICIES_TF", "netbird/policies.tf"), re.S)
+        self.assertIsNotNone(policy, "netbird/policies.tf declares no srv_acc_forgebee_backup_tcp")
+        rule = policy.group(1)
+        self.assertRegex(rule, r'ports\s*=\s*\["' + door.group(2) + r'"\]')
+        self.assertRegex(rule, r"sources\s*=\s*\[netbird_group\.host_msa2\.id\]")
+        self.assertRegex(rule, r"destinations\s*=\s*\[netbird_group\.host_forgebee\.id\]")
+        self.assertRegex(rule, r"bidirectional\s*=\s*false")
