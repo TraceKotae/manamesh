@@ -9,10 +9,14 @@ here are the ways it could go wrong QUIETLY:
   * a feed name reaching the filesystem as a path
   * an answer that says something filed at a level the collectors' units drop, or a
     routine one at a level they keep — the 26,000 lines a day it wrote until 2026-12-02
+  * root, through the gate, emptying, stamping or making whatever a link in a log's
+    place leads to — the folder is the hub container's nginx's to write in
 """
 
 import contextlib
+import io
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -374,6 +378,81 @@ class TestTruncation(Base):
         hd.truncate_if_large(path)
         ok, _, _ = hd.is_due(self.dir, "host", 90)
         self.assertFalse(ok)
+
+
+class TestLinks(Base):
+    """The logs' folder is the hub container's nginx's to write in, and seven collectors run
+    this gate as root: whatever stands in a log's place, the gate touches that log itself or
+    nothing ([[hub-demand-root-follows-links]])."""
+
+    def setUp(self):
+        super().setUp()
+        self.elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(self.elsewhere.cleanup)
+
+    def big_file(self, age_s=600.0):
+        """A file outside the folder, past the log's limit, its clock where we put it."""
+        path = os.path.join(self.elsewhere.name, "precious")
+        with open(path, "w") as fh:
+            fh.write("x" * (hd.MAX_LOG_BYTES + 10))
+        when = time.time() - age_s
+        os.utime(path, (when, when))
+        return path
+
+    def plant(self, feed, target):
+        link = hd.demand_path(self.dir, feed)
+        os.symlink(target, link)
+        return link
+
+    def unchanged(self, path, before):
+        after = os.stat(path)
+        self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns),
+                         f"{path} was touched through the link")
+
+    def test_the_truncate_never_empties_what_a_link_leads_to(self):
+        target = self.big_file()
+        before = os.stat(target)
+        hd.truncate_if_large(self.plant("host", target))
+        self.unchanged(target, before)
+
+    def test_a_due_over_a_link_skips_says_so_at_warning_and_touches_nothing(self):
+        target = self.big_file(age_s=0)   # fresh: followed, it would read as demand
+        before = os.stat(target)
+        self.plant("host", target)
+        ok, why, level = hd.is_due(self.dir, "host", 90)
+        self.assertFalse(ok, why)
+        self.assertEqual(level, hd.WARNING, why)
+        self.assertIn("is a link", why)
+        self.assertEqual(hd.main(["--dir", self.dir, "due", "host"]), 1)
+        self.unchanged(target, before)
+
+    def test_poke_makes_nothing_through_a_dangling_link(self):
+        target = os.path.join(self.elsewhere.name, "made-by-root")
+        self.plant("omada", target)
+        self.assertEqual(hd.main(["--dir", self.dir, "poke", "omada"]), 1)
+        self.assertFalse(os.path.lexists(target), "poke created the link's target")
+
+    def test_poke_stamps_nothing_through_a_link(self):
+        target = self.big_file()
+        before = os.stat(target)
+        self.plant("omada", target)
+        self.assertEqual(hd.main(["--dir", self.dir, "poke", "omada"]), 1)
+        self.unchanged(target, before)
+
+    def test_a_pipe_in_a_logs_place_hangs_no_poke(self):
+        # A poke that hung would hang its unit; so it runs in a child, under a deadline.
+        os.mkfifo(hd.demand_path(self.dir, "omada"))
+        done = subprocess.run(
+            [sys.executable, hd.__file__, "--dir", self.dir, "poke", "omada"],
+            capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 1, done.stderr)
+
+    def test_status_names_a_link_and_follows_none(self):
+        self.plant("host", self.big_file(age_s=0))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(hd.main(["--dir", self.dir, "status"]), 0)
+        self.assertIn("is a link: not followed", said.getvalue())
 
 
 if __name__ == "__main__":

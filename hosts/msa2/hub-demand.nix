@@ -117,7 +117,10 @@ in
     # it fails to open at the next start (`nginx: [emerg]`, the whole container red); the
     # `Z` line fixed the pod era's root-owned files once and keeps sweeping strays.
     # Root-side readers and writers (the collectors' mtime reads, poke's utime, the
-    # truncate) bypass DAC and never cared. If the inner web server's uid ever moves,
+    # truncate) bypass DAC and never cared — and since this folder is the container's to
+    # write in, none of them follows a link in a log's place (hub_demand.py's `open_log`,
+    # [[hub-demand-root-follows-links]]); tmpfiles' f, z and Z lines follow none either
+    # (tmpfiles.d(5)). If the inner web server's uid ever moves,
     # THIS is the block that breaks — and the symptom is nginx refusing to start, not the
     # pod era's silent idle.
     systemd.tmpfiles.rules =

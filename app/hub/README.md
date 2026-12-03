@@ -394,11 +394,19 @@ Notes that are easy to get wrong, all of them silent when wrong:
   data` in warn — up to about a minute at the first look ([[forge-chip-warns-after-dark]]).
 - `hub-demand` truncates a demand log in place past 64 kB, **restoring its mtime**: the
   clock and the file are the same object, and a naive truncate reads as a fresh request.
+- **The gate never follows a link in a log's place.** The folder is the container's nginx's
+  to write in, and seven collectors run the gate as root over the whole host, so it opens
+  a log with `O_NOFOLLOW` and empties, stamps or makes it through that one descriptor;
+  a link, a pipe or anything else that is not a file where a log belongs reads as no
+  demand, is said at warning, and is touched not at all. Until 2026-12-03 the truncate,
+  `poke` and the demand age all followed a link, so a break-in to that nginx could have
+  had root empty any file on msa2 past 64 kB ([[hub-demand-root-follows-links]]).
 - **The gate's routine answers are not in the journal** ([[hub-demand-gate-lines]]). Each
   answer has a level: one that follows from demand and the payload's age alone — wanted,
   not wanted, young enough, the floor — is info, and the collectors' units keep notice and
   up (estate-lib's `quiet-timers.nix`), so it leaves no line; a moved source, a source the
-  gate cannot read and a missing demand log stay, at notice. Until 2026-12-02 it wrote every
+  gate cannot read and a missing demand log stay, at notice, and something that is not a
+  file in a log's place, at warning. Until 2026-12-02 it wrote every
   answer, about 26,000 lines a day, msa2's largest writer by lines. So "why is this
   collector not running" is read from systemd and the gate, not the journal (Ops, below).
 

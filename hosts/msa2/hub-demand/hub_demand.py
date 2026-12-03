@@ -36,7 +36,9 @@ Two verbs:
       from demand and the payload's age alone — wanted, not wanted, young enough, the
       floor — is routine, info; one another input decided, or that finds something
       missing — a moved source, a source it cannot read, a demand log that is not there —
-      is notice. Under systemd the line carries its level as sd-daemon(3)'s prefix, and
+      is notice; and a demand log that is no file at all — a link the hub's nginx could
+      put in its place (`open_log`) — is a warning, and is never followed. Under systemd
+      the line carries its level as sd-daemon(3)'s prefix, and
       the collectors' units keep notice and up (estate-lib's quiet-timers.nix), so a
       routine answer leaves no line: about 26,000 a day on msa2 until 2026-12-02
       ([[hub-demand-gate-lines]]). At a terminal every answer prints, as it reads.
@@ -70,6 +72,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import sys
 import time
 
@@ -83,7 +86,7 @@ DEFAULT_TTL = 90.0
 MAX_LOG_BYTES = 64 * 1024
 
 # The levels a line is written at, syslog's numbers (sd-daemon(3)).
-ERR, NOTICE, INFO = 3, 5, 6
+ERR, WARNING, NOTICE, INFO = 3, 4, 5, 6
 
 
 def to_journal(stream) -> bool:
@@ -131,22 +134,76 @@ def mtime_of(path: str) -> float | None:
         return None
 
 
+class NotALog(OSError):
+    """What stands where a demand log belongs is not a regular file."""
+
+
+def kind_of(mode: int) -> str:
+    return ("a link" if stat.S_ISLNK(mode) else "a directory" if stat.S_ISDIR(mode)
+            else "a pipe" if stat.S_ISFIFO(mode) else "a socket" if stat.S_ISSOCK(mode)
+            else "a device")
+
+
+def open_log(path: str, flags: int) -> int:
+    """A descriptor for the demand log at `path` itself, never for what a link in its
+    place leads to.
+
+    ⭐ The logs' folder belongs to the hub container's nginx (uid 60) and is bound into it
+    read-write, while seven of msa2's collectors run this gate as root over the whole
+    host: a link put in a log's place would have root empty, stamp or create whatever it
+    leads to ([[hub-demand-root-follows-links]]). O_NOFOLLOW refuses a link as the path's
+    last part — the folder before it is the bind's source, which the container cannot
+    swap — O_NONBLOCK keeps a pipe in the log's place from hanging the open, and what
+    opens must be a regular file. A hard link is no way round it: `fs.protected_hardlinks`
+    lets uid 60 link only a file it may write already. Raises OSError — NotALog among them.
+    """
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o644)
+    try:
+        mode = os.fstat(fd).st_mode
+        if not stat.S_ISREG(mode):
+            raise NotALog(f"{path} is {kind_of(mode)}")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def demand_age_of(path: str) -> float | None:
+    """Seconds since the demand log at `path` was last written — its own clock, read
+    without following a link (`open_log`) — or None if nothing is there. Raises NotALog
+    when what is there is not a regular file."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        raise NotALog(f"{path} is {kind_of(st.st_mode)}")
+    return max(0.0, time.time() - st.st_mtime)
+
+
 def truncate_if_large(path: str, limit: int = MAX_LOG_BYTES) -> None:
     """Keep the log small WITHOUT touching the clock it carries.
 
     ⭐ Truncating updates mtime, and mtime IS the demand signal — so a naive truncate
     would look exactly like a fresh request and keep the collector awake with nobody
-    watching. The timestamps are restored afterwards. (Caught by its own test.)
+    watching. The timestamps are restored afterwards. (Caught by its own test.) All of it
+    goes through the one descriptor `open_log` gives, so nothing a link leads to is
+    emptied or stamped; what it will not open is left alone, and `is_due` has said why.
     """
     try:
-        st = os.stat(path)
+        fd = open_log(path, os.O_RDWR)
+    except OSError:
+        return
+    try:
+        st = os.fstat(fd)
         if st.st_size <= limit:
             return
-        with open(path, "r+") as fh:
-            fh.truncate(0)
-        os.utime(path, (st.st_atime, st.st_mtime))
+        os.ftruncate(fd, 0)
+        os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
     except OSError:
         pass
+    finally:
+        os.close(fd)
 
 
 def is_due(directory: str, feed: str, ttl: float,
@@ -173,7 +230,12 @@ def is_due(directory: str, feed: str, ttl: float,
                           + ("missing" if data_age is None else f"{data_age:.0f}s old")
                           + f" (floor {stale_floor:.0f}s)"), INFO
     path = demand_path(directory, feed)
-    demand_age = age_of(path)
+    try:
+        demand_age = demand_age_of(path)
+    except NotALog as exc:
+        # Nothing the estate declares puts anything but a file here, and the folder is the
+        # hub container's to write in: never followed, never run on (`open_log`).
+        return False, f"{exc} where {feed}'s demand log belongs: not followed", WARNING
     if demand_age is None:
         # Not routine: every declared feed's log is made at boot (hub-demand.nix), so one
         # that is not there was deleted — and a deleted log is the silent idle forever.
@@ -220,8 +282,12 @@ def cmd_poke(args: argparse.Namespace) -> int:
     path = demand_path(args.dir, args.feed)
     try:
         os.makedirs(args.dir, exist_ok=True)
-        with open(path, "a"):
-            os.utime(path, None)
+        # Created as this file, never through a link in its place (`open_log`).
+        fd = open_log(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+        try:
+            os.utime(fd, None)
+        finally:
+            os.close(fd)
     except OSError as exc:
         print(f"cannot poke {path}: {exc}", file=sys.stderr)
         return 1
@@ -240,7 +306,11 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 0
     for name in entries:
         feed = name[: -len(".log")]
-        age = age_of(os.path.join(args.dir, name))
+        try:
+            age = demand_age_of(os.path.join(args.dir, name))
+        except NotALog as exc:
+            print(f"{feed:10s} {exc}: not followed")
+            continue
         print(f"{feed:10s} last wanted {age:.0f}s ago" if age is not None
               else f"{feed:10s} unknown")
     return 0
