@@ -6,7 +6,7 @@
 #
 # Boundaries (deliberate, the part that keeps this sane):
 #   * ENSURE-EXISTS + ASSERT: creates missing users; re-asserts email-threepid /
-#     locked on every run. Nothing else.
+#     locked / not-admin on every run. Nothing else.
 #   * PASSWORDS ARE NEVER MANAGED. Creation sets a random throwaway; the invite is
 #     synapse's own "Forgot password" flow against the asserted email (Mailgun reset
 #     mail) — no account secret ever exists in git or sops. Display name is set at
@@ -20,8 +20,10 @@
 #     strips threepids/tokens and is a manual act, like `occ user:delete`).
 #   * Synapse admin = the @svc-admin service principal ONLY (sops password,
 #     registered via the registration shared secret on first run, fresh login token
-#     per run). Human accounts stay unprivileged — app-admin actions flow through
-#     this unit; box admin stays on hosts:22 (ADR-0013 role split).
+#     per run), declared nowhere in the list below. Every account the list declares,
+#     human or bot, is asserted NOT admin on every run — app-admin actions flow
+#     through this unit and ./matrix-room-delete.nix; box admin stays on hosts:22
+#     (ADR-0013 role split).
 #
 # Failure posture: any create/assert failure is FATAL (python raises -> unit fails
 # -> the deploy loop rolls back). Pod down/not-installed => SKIP, converge on the
@@ -36,29 +38,29 @@ let
       email = "daniel@example.org";
       enabled = true;
     };
-    # obsidianai — the vault-assistant BOT (ADR-0030). The ONE exception to the
-    # "humans only, never admin" rule above: a synapse ADMIN, for the ephemeral
-    # per-topic rooms' lifecycle. Since 2026-12-02 their purge runs as @svc-admin
-    # in ./matrix-room-delete.nix, at the bot's ask; whether the bot still needs the
-    # flag is [[obsidianai-bot-synapse-admin]]. It logs in with a MINTED access token (sops: obsidianai_matrix_access_token,
-    # wired into the pod), never password login — so its account password stays the
-    # standard throwaway and the token is (re)minted out-of-band via the admin API,
-    # not from this entry. Email is a unique placeholder (threepid assert only; the
-    # bot never uses the reset flow).
+    # obsidianai — the vault-assistant BOT (ADR-0030). NOT an admin since 2026-12-04
+    # (ADR-0030's amendment of that date): until then the one exception to the rule
+    # above, for its ephemeral rooms' lifecycle, but it makes its rooms and Spaces
+    # through the client API, which asks a room's creator for no server right, and
+    # msa2 deletes its ended rooms as @svc-admin (./matrix-room-delete.nix). It logs in
+    # with a MINTED access token (sops: obsidianai_matrix_access_token, wired into the
+    # container) that @svc-admin's admin login mints for it (app/obsidianai/runbook.md),
+    # never password login — so its account password stays the standard throwaway and
+    # the token is (re)minted out-of-band, not from this entry. Email is a unique
+    # placeholder (threepid assert only; the bot never uses the reset flow).
     obsidianai = {
       displayName = "Obsidian AI";
       email = "obsidianai@manamesh.org";
       enabled = true;
-      admin = true;
     };
     # kestra — the workflow-orchestration BOT (ADR-0041; the n8n successor). A NON-admin service
     # account: kestra FLOWS post to / read estate rooms over the mesh (srv_acc_matrix -> scar_matrix:443),
-    # but never touch the admin API (no room create/purge — unlike obsidianai), so least privilege. Like
-    # obsidianai it logs in with a MINTED access token, never password — that token lands in sops
-    # (app/kestra/secrets.yaml: kestra_matrix_access_token) and is surfaced to flows as the Kestra secret
-    # SECRET_MATRIX_TOKEN (services.nix), so the password stays the throwaway and the token is minted
-    # out-of-band via the admin API. Email is a unique placeholder (threepid assert only; the bot never
-    # uses the reset flow). The bot must be INVITED to any room it posts in (a runtime act).
+    # but never touch the admin API, so least privilege. Like obsidianai it logs in with a MINTED access
+    # token, never password — that token lands in sops (app/kestra/secrets.yaml: kestra_matrix_access_token)
+    # and is surfaced to flows as the Kestra secret SECRET_MATRIX_TOKEN (services.nix), so the password
+    # stays the throwaway and the token is minted out-of-band via the admin API. Email is a unique
+    # placeholder (threepid assert only; the bot never uses the reset flow). The bot must be INVITED to
+    # any room it posts in (a runtime act).
     kestra = {
       displayName = "Kestra";
       email = "kestra@manamesh.org";
@@ -165,18 +167,18 @@ in
       for uid, u in USERS.items():
           mxid = "@" + uid + ":" + SERVER
           # PUT v2 is a partial update: omitted fields stay untouched, threepids
-          # REPLACE (declared email = the asserted truth). admin is PER-USER
-          # (default off, the human rule) and re-asserted every run, so flipping
-          # the flag promotes/demotes on the next reconcile — only accounts that
-          # explicitly set `admin = true;` (the obsidianai bot) become admins.
+          # REPLACE (declared email = the asserted truth). admin is asserted OFF
+          # for every declared account on every run, with no per-account flag:
+          # @svc-admin, the one admin, is not in USERS (ADR-0029), and the bot's
+          # flag went 2026-12-04 (ADR-0030's amendment of that date).
           body = {
               "threepids": [{"medium": "email", "address": u["email"]}],
               "locked": not u["enabled"],
               "deactivated": False,
-              "admin": u.get("admin", False),
+              "admin": False,
           }
           if mxid in existing:
-              print("~ " + uid + " exists (asserting email/locked/admin)")
+              print("~ " + uid + " exists (asserting email/locked/not-admin)")
           else:
               print("+ " + uid + ": creating (throwaway password; the invite is "
                     + "the Forgot-password email flow)")

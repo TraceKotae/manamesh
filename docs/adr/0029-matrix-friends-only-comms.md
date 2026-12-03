@@ -3,8 +3,9 @@
 - Status: Accepted
 - Date: 2026-06-12
 - Deciders: Daniel
-- Amended by: 0030 (Synapse admins are now the service principals @svc-admin +
-  @obsidianai — the bot needs the admin API for ephemeral-room lifecycle; humans stay unprivileged)
+- Amended by: 0030, from 2026-06-13 to 2026-12-04 (@obsidianai a second Synapse admin, for its
+  ephemeral rooms' lifecycle); since then @svc-admin is the only admin again, as this ADR has it —
+  nothing of the bot needed the right (0030's amendment of 2026-12-04)
 - Amended by: 0048 (the "Bridges / any federation — out of scope" alternative is
   half-reopened: mautrix-whatsapp joins this pod as a LOCAL appservice; federation
   itself stays off, all three belts intact)

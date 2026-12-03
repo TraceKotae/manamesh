@@ -11,8 +11,8 @@ class Settings(BaseSettings):
     matrix_user_id: str
     matrix_access_token: str
     # The human who co-owns the self-provisioned orchestrator rooms + Spaces.
-    # On startup the bot creates each profile's room/Space (as a Synapse
-    # admin) and invites this mxid at power level 100, so there is zero manual
+    # On startup the bot creates each profile's room/Space whose alias does not
+    # resolve and invites this mxid at power level 100, so there is zero manual
     # room creation. Read from env MATRIX_OWNER_ID, e.g.
     # "@daniel:matrix.manamesh.org".
     matrix_owner_id: str

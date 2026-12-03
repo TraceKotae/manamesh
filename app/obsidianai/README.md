@@ -802,21 +802,15 @@ box from that run's rebased push until the next pull fetches it; nothing reads i
 
 ## Deliberate ADR-0030 exceptions
 
-1. **`@obsidianai` is a second Synapse admin** (ephemeral-room lifecycle —
-   create / kick / purge via the admin API), amending ADR-0029: the only admins
-   are now the service principals `@svc-admin` + `@obsidianai`; humans stay
-   unprivileged. `locked: true` is the kill switch. Since 2026-12-02 the purge
-   runs on msa2 as `@svc-admin` (above), and the bot calls no admin API the code
-   shows; whether anything still needs the right is [[obsidianai-bot-synapse-admin]].
-2. **Shared OAuth token** — the same `claude setup-token` the `app/claude` pod
+1. **Shared OAuth token** — the same `claude setup-token` the `app/claude` pod
    uses (`config.sops.placeholder."claude_code_oauth_token"`), amending
    ADR-0027 to "the token lives only in the estate's AI pods, never in a CI
    variable, git, or the Nix store".
-3. **Co-writes `avernus-dm-vault`** with the recording pipeline — the subtree split
+2. **Co-writes `avernus-dm-vault`** with the recording pipeline — the subtree split
    (`session-analysis/` vs the prep subtrees) keeps them apart, and a push that
    loses the race is put on top of the other's (since 2026-10-03); a genuine
    same-file race surfaces as an `ai/conflict-*` branch, never a clobber.
-4. **Bot rooms are unencrypted** (the bot has no olm) — exactly the use
+3. **Bot rooms are unencrypted** (the bot has no olm) — exactly the use
    ADR-0029's E2EE-default-off protects.
 
 ## Secrets it needs (sops INSIDE the container — `secrets-container.yaml`)
@@ -839,8 +833,10 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
   profile (`read_repository` + Reporter on `manamesh/manamesh`); selected
   per-profile via `git_token_env` and injected at call time exactly like the
   write token (ADR-0034). Cannot push; the agent subprocess never sees it.
-- `MATRIX_ACCESS_TOKEN` — the bot's static Matrix login, minted out-of-band from the
-  `@obsidianai` admin account (runbook §Secrets); never password login.
+- `MATRIX_ACCESS_TOKEN` — the bot's static Matrix login, minted out-of-band by `@svc-admin`'s
+  admin login for `@obsidianai` (runbook §Secrets); never password login. The account holds no
+  admin right since 2026-12-04 (ADR-0030's amendment of that date): its rooms and Spaces need none,
+  and msa2 deletes its ended rooms.
 - No Todoist token since the cutover (2026-10-25): the daily room's box reaches Todoist through the
   gateway, whose copy is the only one ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
 - `MAILMESH_CLIENT_ID_B64` / `MAILMESH_CLIENT_SECRET_B64` / `MAILMESH_DIGEST_REFRESH_TOKEN_B64`
