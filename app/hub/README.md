@@ -2390,15 +2390,18 @@ the top. Until 2026-11-24 every repaint went to the top, so a long file jumped b
 first line at each minute's poll; the board pass holds both, through a fetch and onto
 another task.
 
-`[[wiki-links]]` are the reader's whole navigation: 252 occurrences across 109 distinct
-targets, of which **76 are closed**. So a dead link would be the common case, not the
-rare one — the chronicle rides a second route, `/api/board/closed` (~2.4 MB, 220
-records), fetched **lazily on the first follow and never again**. It logs demand to the
-**same** `board.log` the board's poll does: one feed, one TTL, one collector, so
-following a link can never find the collector gated off by a board nobody polled
-recently. The collector leaves that file untouched when its content has not changed,
-because nginx derives its ETag from mtime+size and a rewrite every five minutes would
-make every open reader re-download it.
+`[[wiki-links]]` are the reader's whole navigation: on 2026-12-03 the live task files held
+2,739 of them across 660 distinct targets, of which **416 are closed**. So a dead link
+would be the common case, not the rare one — the chronicle rides a second route,
+`/api/board/closed` (9.1 MB, 814 closed tasks that day), fetched **lazily on the first
+follow and never again**. It logs demand to the **same** `board.log` the board's poll
+does: one feed, one TTL, one collector, so following a link can never find the collector
+gated off by a board nobody polled recently. The collector writes that file only when a
+closed task has changed, and its line in the journal ends `chronicle written` or
+`chronicle unchanged`; so its ETag, which nginx makes of mtime and size, holds between
+closes. The page fetches it once anyway — what the rule spares is msa2's disk: until
+2026-12-03 the file carried the time of each read, never matched the copy already there,
+and every read wrote all of it again ([[board-chronicle-rewritten-every-run]]).
 
 **Two parsers, and a machine that keeps them in step.** `tools/tasks.sh` is the board's
 one tool, and the ladder said to reuse it — but this page ships every task file's body,

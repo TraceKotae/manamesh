@@ -14,9 +14,10 @@
 # every dev shell and failed in the unit. If git ever goes missing the collector says
 # so in `source.error` and still publishes the board.
 #
-# ⭐ Two payloads, one feed. /api/board is the board (437 KB, moves constantly);
-# /api/board/closed is the 220-record chronicle (2.4 MB, immutable in practice, fetched
-# only when a [[wiki-link]] reaches a closed task). One demand log, one TTL, one
+# ⭐ Two payloads, one feed. /api/board is the board (1.9 MB on 2026-12-03, written at
+# every read); /api/board/closed is the chronicle of every closed task (9.1 MB, 814 tasks
+# that day, written only when a closed task changes, fetched only when a [[wiki-link]]
+# reaches one — [[board-chronicle-rewritten-every-run]]). One demand log, one TTL, one
 # collector — the reader's lazy fetch pokes the same file the board's poll does, so
 # opening a link can never find the feed switched off.
 let
@@ -82,8 +83,9 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "board-stats";
-        # Local files only — no API to wait on. Generous anyway: the chronicle is
-        # 2.4 MB across 220 files and a cold page cache is the slow case.
+        # Local files only — no API to wait on. Generous anyway: the chronicle reads
+        # every closed task's file, 814 of them on 2026-12-03, and a cold page cache is
+        # the slow case.
         TimeoutStartSec = "120s";
         # ExecCondition, never ExecStartPre: systemd records a failed condition as a
         # clean SKIP, so a board nobody is looking at never appears in

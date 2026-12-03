@@ -8,11 +8,15 @@ source, a walk that is not a prefix, a malformed session heading, a goal with no
 sessions at all. A branch that has never executed is unshipped code.
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board_stats as bs  # noqa: E402
@@ -921,7 +925,7 @@ class Writing(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
 
     def test_identical_content_is_not_rewritten(self):
-        """The chronicle's ETag must not churn — 2.4 MB re-downloaded per five minutes."""
+        """The write's half of the chronicle's rule; TheChronicle runs it through main."""
         p = os.path.join(self.dir.name, "closed.json")
         self.assertTrue(bs.write_json(p, {"a": 1}, only_if_changed=True))
         before = os.stat(p).st_mtime_ns
@@ -939,6 +943,63 @@ class Writing(unittest.TestCase):
         leftovers = [n for n in os.listdir(self.dir.name)
                      if n.startswith(".board-stats.")]
         self.assertEqual(leftovers, [])
+
+
+class TheChronicle(unittest.TestCase):
+    """closed.json is written when a closed task changes, and only then.
+
+    Until 2026-12-03 it carried the read's own time, so every read rewrote all of it — 9 MB
+    on msa2 — while `write_json` was asked to skip identical text: Writing held for constant
+    objects and never for what `main` wrote ([[board-chronicle-rewritten-every-run]]). So
+    these run `main` itself, at two clocks five minutes apart, as the timer does.
+    """
+
+    def setUp(self):
+        self.t = Tree()
+        self.addCleanup(self.t.close)
+        self.t.add("a", task(title="A", description="d", area="a", type="change",
+                             status="done", closed="2026-12-01"), done=True)
+        self.out = os.path.join(self.t.dir.name, "out", "latest.json")
+        os.makedirs(os.path.dirname(self.out))
+        self.closed = os.path.join(os.path.dirname(self.out), "closed.json")
+
+    def run_at(self, minute):
+        """One run of the collector with the clock at 07:<minute> UTC: (closed.json's inode
+        and mtime, the line the run printed). A rewrite always lands on a new inode — the
+        write is a temporary file renamed over the old one, which is still in use — so an
+        equal inode is no coarse clock's doing."""
+        when = datetime(2026, 12, 3, 7, minute, tzinfo=timezone.utc)
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return when
+
+        said = io.StringIO()
+        with mock.patch.object(bs, "datetime", Clock), contextlib.redirect_stdout(said):
+            self.assertEqual(bs.main(["--repo", self.t.dir.name, "--output", self.out]), 0)
+        st = os.stat(self.closed)
+        return (st.st_ino, st.st_mtime_ns), said.getvalue()
+
+    def test_a_read_that_changed_no_closed_task_leaves_it_alone(self):
+        first, said_first = self.run_at(0)
+        second, said = self.run_at(5)
+        self.assertEqual(second, first, "the same closed tasks, read five minutes later")
+        self.assertTrue(said_first.rstrip().endswith("chronicle written"), said_first)
+        self.assertTrue(said.rstrip().endswith("chronicle unchanged"), said)
+        with open(self.out, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["collected_at"], "2026-12-03T07:05:00+00:00",
+                             "the board itself is written at every read, its time moved")
+
+    def test_a_closed_task_that_changed_is_written(self):
+        first, _ = self.run_at(0)
+        self.t.add("b", task(title="B", description="d", area="a", type="bug",
+                             status="done", closed="2026-12-03"), done=True)
+        second, said = self.run_at(5)
+        self.assertNotEqual(second[0], first[0], "a newly closed task is written")
+        self.assertTrue(said.rstrip().endswith("chronicle written"), said)
+        with open(self.closed, encoding="utf-8") as fh:
+            self.assertEqual(sorted(json.load(fh)["tasks"]), ["a", "b"])
 
 
 class Parsing(unittest.TestCase):

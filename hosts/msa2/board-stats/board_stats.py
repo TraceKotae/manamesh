@@ -47,7 +47,11 @@ from datetime import date, datetime, timezone
 # waits on, whether every session it had has settled, the tasks it holds and its priority, in the
 # order the page draws them — where v5 named them only ([[board-goals-without-sessions]]).
 SCHEMA = "board/v6"
-SCHEMA_CLOSED = "board-closed/v1"
+# board-closed/v2 (2026-12-03): the chronicle carries no `collected_at`. v1 held the read's own
+# time, so no two reads wrote the same text, `write_json`'s comparison never matched, and msa2
+# rewrote the whole chronicle, 9 MB, at every read ([[board-chronicle-rewritten-every-run]]).
+# When the board was read is latest.json's to say; nothing read it here.
+SCHEMA_CLOSED = "board-closed/v2"
 
 # ── the file format (docs/tasks/README.md is the law) ────────────────────────────
 # Parsing mirrors tools/tasks.sh's awk exactly, including its edge cases, because the
@@ -830,9 +834,9 @@ def build(repo, tasks_dir, branch=None, today=None):
         "watches": watches,
         "bodies": {s: live[s]["_body"] for s in board.order},
     }
+    # Nothing in here moves between two reads of the same tree (SCHEMA_CLOSED).
     closed = {
         "schema": SCHEMA_CLOSED,
-        "collected_at": now,
         "tasks": {s: {"title": done[s]["title"], "area": done[s]["area"],
                       "type": done[s]["type"], "closed": done[s]["closed"],
                       "sessions": done[s]["sessions_taken"],
@@ -845,9 +849,10 @@ def build(repo, tasks_dir, branch=None, today=None):
 def write_json(path, obj, only_if_changed=False):
     """Atomic tmp+rename. Returns True when the file was replaced.
 
-    `only_if_changed` is for the chronicle: nginx derives its ETag from mtime+size, so
-    rewriting 2.4 MB of identical closed records every five minutes would make every
-    open reader re-download it. The board's own payload always differs (collected_at
+    `only_if_changed` is for the chronicle, which carries nothing that moves from one read
+    to the next (SCHEMA_CLOSED): a read that changed no closed task writes nothing, so msa2
+    is spared rewriting the whole chronicle — 9 MB on 2026-12-03 — and the ETag nginx makes
+    of its mtime and size holds. The board's own payload always differs (collected_at
     moves), so it is never skipped.
     """
     blob = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -929,12 +934,13 @@ def main(argv=None):
               file=sys.stderr)
         return 0
     write_json(args.output, payload)
-    write_json(os.path.join(os.path.dirname(args.output) or ".", "closed.json"),
-               closed, only_if_changed=True)
+    wrote = write_json(os.path.join(os.path.dirname(args.output) or ".", "closed.json"),
+                       closed, only_if_changed=True)
     c = payload["counts"]
     print(f"board-stats: {c['tasks']} tasks, {c['goals']} goals, "
           f"{c['watches']} watches, {c['closed']} closed, "
-          f"source {payload['source']['short']}")
+          f"source {payload['source']['short']}, "
+          f"chronicle {'written' if wrote else 'unchanged'}")
     return 0
 
 

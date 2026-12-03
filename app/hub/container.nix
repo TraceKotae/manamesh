@@ -160,8 +160,8 @@ in
       "/srv/data/omada" = { hostPath = "/var/lib/omada-stats"; isReadOnly = true; };
       "/srv/data/agenda" = { hostPath = "/var/lib/agenda-stats"; isReadOnly = true; };
       # The board page's two payloads share one directory and one collector
-      # (hosts/msa2/board-stats.nix): latest.json is the board, closed.json the 220-record
-      # chronicle a [[wiki-link]] reaches into.
+      # (hosts/msa2/board-stats.nix): latest.json is the board, closed.json the chronicle
+      # of closed tasks a [[wiki-link]] reaches into.
       "/srv/data/board" = { hostPath = "/var/lib/board-stats"; isReadOnly = true; };
       # The printers' stills — grayscale pictures from inside the house, kept in RAM while a
       # print's lane is on the wall. tmpfiles makes the directory at boot before this container
@@ -341,12 +341,12 @@ in
             expires -1;
           '';
 
-          # The chronicle behind it — 220 closed records, ~2.4 MB, fetched ONCE and only
-          # when a [[wiki-link]] reaches a closed task. It logs demand to the SAME
+          # The chronicle behind it — every closed task, 9.1 MB on 2026-12-03, fetched ONCE
+          # and only when a [[wiki-link]] reaches a closed task. It logs demand to the SAME
           # board.log on purpose: one feed, one TTL, one collector, so following a link
           # can never find the collector gated off by a board nobody polled recently.
-          # The collector leaves this file untouched when its content has not changed,
-          # so an open reader is not made to re-download it every five minutes.
+          # The collector leaves this file untouched until a closed task changes, so its
+          # ETag holds and msa2 does not write it again at every read.
           locations."= /api/board/closed".extraConfig = ''
             access_log /srv/demand/board.log demand;
             alias /srv/data/board/closed.json;
