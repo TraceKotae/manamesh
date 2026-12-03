@@ -2699,7 +2699,10 @@ scp daniel@wallbee:/tmp/wall.png . && ssh daniel@wallbee 'sudo rm -rf /tmp/wall.
 `grim` comes from the nixpkgs wallbee's own system is built from, which its registry pins,
 and is fetched into its store the first time: the first picture, on 2026-11-17, was there
 about ten seconds after the command, the fetch among them. It is the whole screen, 1920 ×
-1080. `wlrctl` and `wtype` from the same
+1080. **A screen that is off gives no picture, and `grim` never says so**: it waits for a frame
+the compositor does not send while the output's power is off — on 2026-12-03 it waited thirteen
+minutes before it was stopped. Read the screen's power first, on wallbee, `curl -s
+http://127.0.0.1:8734/v1/screen` (`"power": "on"`), and bound the call (`timeout 40`). `wlrctl` and `wtype` from the same
 nixpkgs give that session a pointer and keys, and a tap made so is a touch at the wall
 ([[wall-page-silent-off-home]]'s Log) — an action there, where a picture is not. The kiosk
 itself is wallbee's (`architecture/wallbee`, README «The wall»).
