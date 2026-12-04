@@ -189,7 +189,31 @@
   recipe proves the door again. The container's inner-unit sweep (`ntfy-inner-N-failed`) gave way to
   docker's health check on the app, ntfy's own `/v1/health`, whose `unhealthy` and `restarting` red
   `hosts_msa2` by name (the 2026-09-27 amendment's check); `services_ntfy` is unchanged.
-
+- Amended: 2026-12-04 — **wallbee's and forgebee's rows name a container docker had to force, over 25
+  hours or since a later switch** ([[box-sidecars-stop-in-netbird-outage]], [[ongoing-fixes]] #21). msa2's
+  row has named docker's force line since 2026-09-05; the boxes in repos of their own read nothing of it,
+  and forgebee's journal held it at every nightly snapshot of the forge from 2026-11-17 to 2026-12-03
+  under green rows ([[forge-gitlab-killed-at-stop]]). Both publishers now call estate-lib's
+  `force-kill-check` (ADR-0096): `container-force-killed` for dockerd's own line, `-t dockerd` as on msa2,
+  and `force-kills-unread` when it could not look. **Its window is not msa2's** (Daniel, 2026-12-04,
+  *"1. c"*): a kill counts from the later of 25 hours ago and 5 minutes before the running system was
+  switched in. msa2 reads from the switch itself, which misses a landing's own stop — NixOS stops a
+  changed pod before it moves `/run/current-system`, and forgebee's landing of 2026-12-03 logged its kill
+  of GitLab 3.75 s before the link moved ([[msa2-force-kill-read-misses-landing-stop]] takes msa2's) — and
+  on a box that switches seldom a kill that is over would hold the row, and with it the press's veto,
+  until the next switch. The 25 hours keep a fault the 03:08 snapshot fires every night red with no green
+  moment between two nights, and carry a kill in the quiet hours past them. **Nor is its blind check
+  msa2's**: dockerd is quiet for 19 h on forgebee and 27 h on wallbee at a time (measured 2026-12-04), so
+  an hour of silence would red both rows most of the day; a boot that holds no line of docker's — dockerd
+  writes its start lines at every boot — reads unread instead, as does a journal that refuses or hangs,
+  and a running system whose time cannot be read. `journalctl --grep` exits 1 for no match and for a
+  failure alike, so the check reads the window whole and searches it. Fired in estate-lib's gate, every
+  verdict and both edges of the window, and in each box's, its publisher's push of both words; live
+  without a page, by Daniel's call (*"3. ok as recommended"*): a line quoting docker's words in each
+  sidecar's log left the row green, and the deployed check, run by hand over forgebee's retained kills of
+  2026-12-03, printed `container-force-killed,`, and nothing over its own window. In the same change both
+  sidecars run under docker's init with TINI_KILL_PROCESS_GROUP, as msa2's have since 2026-11-24, and
+  estate-lib's pod mold refuses a seat without the two.
 
 ## Context
 
