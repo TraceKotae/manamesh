@@ -39,8 +39,8 @@ nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
 Which boxes: `nas` and `kopia` (this repo, `modules/nixcache-consumer.nix`) and `nixci`, `forgebee`
 and `wallbee` (each its own repo), since 2026-11-14. Each imports estate-lib's `nix-cache.nix` and
 hands it the cache's address — msa2's host on the mesh, `http://100.94.12.253:5000`, by value: nas
-and kopia resolve no mesh name, a job container on nixci rides public resolvers, and one spelling
-serves every box. The mesh lets a box in as a member of `srv_acc_nixcache` (`netbird/groups.tf`).
+and kopia resolve no mesh name, and one spelling serves every box — a job container on nixci rode
+public resolvers too until 2026-12-04 ([[nixci-gate-jobs-own-resolver]]). The mesh lets a box in as a member of `srv_acc_nixcache` (`netbird/groups.tf`).
 
 Which gates, the same day — every lane a gate of the estate runs on:
 

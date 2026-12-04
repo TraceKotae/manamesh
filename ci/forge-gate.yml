@@ -58,7 +58,11 @@
 # now a cache the box creates non-empty, roots per pipeline (flake-check below) and collects
 # weekly (nixci's forge-gate-nix-gc). kestra-validate and authentik-walk keep their own
 # images: each is a pod's image, lockstep with its recipe, and carries no /nix. Jobs must
-# carry tags: [nix] — the runner record is untagged-off. Every job runs under a 12 GiB
+# carry tags: [nix] — the runner record is untagged-off. Each job runs on a docker network of
+# its own, made for it and removed at its end, where its services answer by their aliases —
+# authentik-walk's `db` — and it looks every name up through nixci's resolver, the forge's and
+# msa2's GitLab's with no pin (since 2026-12-04, [[nixci-gate-jobs-own-resolver]]).
+# Every job runs under a 12 GiB
 # docker memory cap, four jobs wide (nixci !80, 2026-11-15: a pipeline's lints stop queuing in
 # one slot beside flake-check; two from nixci !35, 2026-09-04, fewer, bigger jobs for the press
 # era; the bot era ran five slots at 3g, then 5g — [[gate-realisation-memory]]'s Log has the

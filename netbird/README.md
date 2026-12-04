@@ -264,12 +264,13 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   name but the mesh's, and for NetBird's own names Google or Quad9's 9.9.9.11 when unbound does not
   answer — both pass the house's /24 on (ADR-0105; estate-lib's `own-resolver.nix`, with this
   repo's addresses in `modules/own-resolver.nix` and each box repo's in its `configuration.nix`).
-  A pod asks the same, on msa2, wallbee and forgebee: Docker asks the servers in the host's own
-  `resolv.conf` from the host's side (Docker 29.9.3; a sidecar's
-  `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`). nixci's gate jobs still ask the
-  pair nixci sets in Docker's settings, `1.1.1.1` and `9.9.9.9`, from inside the container, where
-  Docker asks an override from: they ride Docker's default bridge, where Docker would otherwise hand
-  them Google's pair, never the box's resolver ([[nixci-gate-jobs-own-resolver]]). A lane-1
+  A pod asks the same, on msa2, wallbee and forgebee, and so does each of nixci's gate jobs, from a
+  docker network the runner makes for it: Docker asks the servers in the host's own `resolv.conf`
+  from the host's side (Docker 29.9.3; a sidecar's `/etc/resolv.conf.original.netbird` names
+  `host(127.0.0.53)`, and so does a job's `/etc/resolv.conf`). On Docker's default bridge a container
+  has no such road — Docker drops a loopback server there and hands it Google's pair — which is why
+  nixci's jobs kept a pin to `1.1.1.1` and `9.9.9.9` in Docker's settings until 2026-12-04
+  ([[nixci-gate-jobs-own-resolver]]). A lane-1
   container asks a resolved of its own, which asks an unbound of the container's own — the same
   module, run inside it, its lookups leaving through msa2's NAT from the house's address
   (ADR-0105's amendment of 2026-11-30); msa2 refuses a container with a NetBird client and none.
@@ -300,14 +301,15 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   minutes and writes where msa2 reads its facts (estate-lib's `mesh-relay-facts.nix`, which on a
   box that runs docker reads its pods' sidecars too: Gatus's on wallbee, the forge's on forgebee);
   probepi joins once it gets a resolver of its own ([[boxes-stay-on-mesh]]). **What it cannot
-  see** is where a pod's lookups go: it reads the box's own lookup and each sidecar's relay, and a
-  pod that asked a public resolver — a pin put back in Docker's settings, or a pod on Docker's
-  default bridge, where Docker falls back to Google's pair — would still draw Frankfurt, since
-  Google passes the house's /24 on, and stay green. Read a pod's road by hand: its sidecar's
-  `/etc/resolv.conf.original.netbird` names `host(127.0.0.53)`, and the probe name
-  `probe.resolver.home.arpa`, which only the box's unbound holds, answers inside the pod. A refusal
-  at build of Docker's own servers on a box that runs the resolver comes with
-  [[nixci-gate-jobs-own-resolver]], when nixci drops the last pin (Daniel, 2026-12-01).
+  see** is where a container's lookups go: it reads the box's own lookup and each sidecar's relay,
+  and a container on Docker's default bridge, where Docker falls back to Google's pair, would stay
+  green — a pod's sidecar there would still draw Frankfurt, since Google passes the house's /24 on,
+  and a gate job draws no relay at all. A pin put back in
+  Docker's settings cannot merge: estate-lib's `own-resolver.nix` refuses Docker's own servers on a
+  box that runs it (Daniel, 2026-12-01: *"3. b + a"*; [[nixci-gate-jobs-own-resolver]]). Read a
+  container's road by hand: a sidecar's `/etc/resolv.conf.original.netbird`, or a running gate
+  job's `/etc/resolv.conf`, names `host(127.0.0.53)`, and the probe name `probe.resolver.home.arpa`,
+  which only the box's unbound holds, answers inside it.
 
 ## What answers on a client's port ([[container-p2p-same-box]])
 

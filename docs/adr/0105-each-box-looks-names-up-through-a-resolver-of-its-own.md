@@ -193,3 +193,40 @@ lease's `1.1.1.1` and `9.9.9.9`; and their pods asked the same pair, pinned in D
   when nixci drops the last pin ([[nixci-gate-jobs-own-resolver]]). forgebee, the estate's second ACME
   issuer, keeps its propagation check on Cloudflare, as msa2's does (Consequences): it is the one public
   lookup that box makes by name.
+
+## Amendment (2026-12-04): nixci's gate jobs ask nixci's resolver, and docker's own servers are refused ([[nixci-gate-jobs-own-resolver]])
+
+nixci's gate jobs rode docker's default bridge, where docker cannot reach the host's resolver — it
+drops a loopback server and falls back to Google's pair — so they kept docker's pin to Cloudflare and
+Quad9, the last on the estate (the amendment of 2026-12-01, *"2."*). Daniel's calls of 2026-12-04, on
+the agent's plan: *"1. a"*, *"2. a"*, then *"go"*.
+
+- **Every gate job on a docker network of its own.** nixci's runner sets `FF_NETWORK_PER_BUILD` in
+  `[runners.feature_flags]`: it makes a bridge network for each job, its services answering by their
+  aliases there, and removes it at the job's end — GitLab's recommended mode, and in that section no
+  job's variables can turn it off. The flag reaches the section only through `register`, and spelled
+  `NAME=true` it writes a wrong key without a word, so a check in nixci's flake runs each entry's
+  flags through the pinned binary and reds unless it lands. Each network takes a /24 of the pool
+  ADR-0063 pins, which the fence keys on; msa2's LAN read-back counts a job's bridge as a container's
+  side (a table taken mid-job walked clean). A runner killed mid-job leaves its job's network behind,
+  and nothing collects it.
+- **docker's own servers go, and the runner's host pins with them** (*"1. a"*). On such a network
+  docker asks resolved's stub from the host's side — `ExtServers: [host(127.0.0.53)]` in a running
+  job — so a job's lookups go through nixci's unbound, and the mesh's through NetBird's agent on wt0:
+  the forge's and msa2's GitLab's names need no pin. A job can now resolve the mesh's names nixci
+  holds; that grants no reach, since a job leaves the box as nixci and reached the same peers by
+  address before (ADR-0068).
+- **Decision 3, for docker: its own servers are refused.** estate-lib's `own-resolver.nix` refuses
+  `virtualisation.docker.daemon.settings.dns` on a box that runs it, which would hand every container
+  a resolver in the box's place, asked from inside it, where the row cannot see — fired on fixture
+  boxes and on nixci's real configuration with the pin put back. Every repo whose boxes run docker
+  took it the same day: manamesh, nixci, wallbee and forgebee (*"2. a"*). What no build sees is a
+  container on docker's default bridge, which asks Google's pair and still draws Frankfurt; none on
+  the estate does (read 2026-12-04).
+- **Two live landings on nixci**, each at a tick started by hand with no job running: the runner
+  restarts at the first, docker and its fence at the second. No reboot: neither NetBird's agent nor
+  resolved changes.
+- **Proved on both sides of the move:** the forge gate's every job on networks of its own first,
+  through the flag as a CI variable in a draft merge request, authentik-walk's PostgreSQL as `db`
+  among them; then every gate on nixci once on the final setup — manamesh's, estate-lib's, wallbee's,
+  forgebee's, probepi's and press-drill's.

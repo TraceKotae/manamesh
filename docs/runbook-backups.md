@@ -320,7 +320,7 @@ named volume (the failure mode of "snapshot ran, but it was an empty dir"):
 
 ### NOT backed up — verified reconstructible (deliberate, not silent loss)
 `nb-state` (every sidecar = mesh identity → re-enroll from the sops setup key — but the forge's,
-which nas, kopia and nixci pin by address, is in the forge's job, and the watch-tower's, which every
+which nas and kopia pin by address, is in the forge's job, and the watch-tower's, which every
 box pushes to, is the `gatus` job: either re-enrolled would move) · `claude-state`,
 matrix `rendered`, livekit `lk-config` (Claude runtime / config-render, derived from sops+git) ·
 craig-redis + gitlab-runner cache (ephemeral) · `/var/lib/craig-rec` (Craig's raw recordings and cooks, expired by the app itself) · `/var/lib/obsidianai` (vault working copies —
