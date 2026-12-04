@@ -2193,7 +2193,9 @@ has closed is satisfied, and a date that has come is no wait at all — from its
 as one that can start, nothing dimmed and nothing said of the date (Daniel, 2026-11-26: *"if the date
 is passed it should become unblocked on the boards"*, [[board-blocked-until]]). The collector judges
 the date at every run, landing or not, so the wall shows a date that has come within one of its reads
-(§demand). Only a goal passes its wait down — a
+(§demand). The day is UTC's, the day the tool stamps its dates in, so in Berlin's first hour after
+midnight — two in summer — a date that is already today there still waits on the wall (read live across
+2026-12-04's midnight, [[blocked-until-first-date]]). Only a goal passes its wait down — a
 task's parent that is a task is the work it is part of, and `element-web-outsiders`, blocked by its
 own child, would otherwise make that child wait on itself. The collector works this out and puts it
 on every row of the payload (`waits`: what it waits on, and the goal it waits through), and the page
@@ -2518,6 +2520,10 @@ invisible to a screenshot of a healthy estate — geometry, not data:
 python3 app/hub/tools/check.py --fixtures /tmp/fx           # every scenario
 python3 app/hub/tools/check.py --fixtures /tmp/fx --scenario storm
 ```
+
+From an agent session on NixMain, run it with `env -u LD_LIBRARY_PATH`: the `claude` wrapper puts an
+alsa-lib built on a newer glibc first on that path, and a chromium of NixMain's own nixpkgs dies loading
+it before it draws anything (`GLIBC_2.43 not found`, measured 2026-12-03).
 
 Two passes run only on `--scenario all`, because both ask about the whole page rather
 than one tile, and both dump the DOM instead of reading the probe:
