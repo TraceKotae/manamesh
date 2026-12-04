@@ -36,6 +36,10 @@ let
   # wt0:8733 since [[wallbee-updates-itself]] (netbird/policies.tf srv_acc_wallbee_facts_tcp).
   # Read like every always-on box: it runs through the night, so it is not in `dark` below.
   wallbee = "100.94.218.218";
+  # probepi's, the address its pihealth server answers on wt0:8733 (modules/pihealth.nix in its repo;
+  # netbird/policies.tf srv_acc_pihealth_tcp) — read below through hoststats' cache, and by
+  # mesh-relay-reporter.nix for its resolver's facts, beside them on the same server.
+  probepi = "100.94.130.54";
   # hoststats' cache of the Pis' facts (hoststats/hoststats.py PIHEALTH_CACHE): the raw
   # documents, filter tables included, which /api/host's named `pis` keys leave out
   piCache = "/var/lib/hoststats/pihealth-cache.json";
@@ -98,7 +102,7 @@ in
 
   config = {
     manamesh.lanAcceptReporter.args = args;
-    manamesh.lanAcceptReporter.meshAddress = { inherit kopia nixci forgebee wallbee; };
+    manamesh.lanAcceptReporter.meshAddress = { inherit kopia nixci forgebee wallbee probepi; };
 
     systemd.services.lan-accept-reporter = {
       description = "Read every box's LAN-side firewall back and push the verdict to Gatus (ADR-0068 #9)";

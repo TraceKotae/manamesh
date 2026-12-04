@@ -205,7 +205,12 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   `journalctl -o short-monotonic`, the only view the step cannot distort. The same step
   used to fail `tryboot-health` outright
   (pi-cold-boot-health-clock); that budget is
-  monotonic now, but the reading trap is unchanged.
+  monotonic now, but the reading trap is unchanged. **probepi's lookups wait for that step too**
+  (since 2026-12-04): its unbound holds every signature's dates against the clock, so after a cut
+  longer than about a day it refuses every name but the mesh's — NetBird's own come through the
+  public fallback — until NTP sets the clock, about a minute into the boot. The time servers'
+  names are the only ones it looks up without the check, which is what lets NTP do it (ADR-0105's
+  amendment of 2026-12-04, [[own-resolver-probepi]]).
 - ⚠ **msa2's firmware keeps a Talos boot entry, and msa2 does not start it** (measured 2026-10-12).
   The machine ran Talos before NixOS. The entry, titled *Talos Linux UKI*, sits outside the boot order
   (*Linux Boot Manager*, *UEFI OS*, the built-in shell), and its file is the boot partition's fallback

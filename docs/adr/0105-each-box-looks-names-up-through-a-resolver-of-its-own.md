@@ -230,3 +230,44 @@ the agent's plan: *"1. a"*, *"2. a"*, then *"go"*.
   through the flag as a CI variable in a draft merge request, authentik-walk's PostgreSQL as `db`
   among them; then every gate on nixci once on the final setup — manamesh's, estate-lib's, wallbee's,
   forgebee's, probepi's and press-drill's.
+
+## Amendment (2026-12-04): probepi runs it too, and the time servers' names skip the signature check ([[own-resolver-probepi]])
+
+probepi, a Raspberry Pi 3, has no clock chip. Each boot starts at systemd's built-in date — 2026-03-17
+for its systemd — and takes the time it saved on its card, every minute, until it went down; NTP sets
+it once the network is up, after a lookup of `0.nixos.pool.ntp.org` (measured 2026-12-04). unbound
+holds each signature's dates against that clock, with a day's grace at most, so after a power cut
+longer than about a day it refuses every answer, the time servers' names too — the pool's zone is
+unsigned, but proving that takes .org's dated signatures — and the clock is never set. On a fresh
+card the clock stays older than NetBird's certificates (issued 2026-10-30 and 2026-11-24), and the
+agent cannot log in either. systemd's own way out does not reach unbound: timesyncd asks resolved not
+to check its lookups, and resolved passes that on upstream only when it checks signatures itself,
+which the estate's does not (systemd 260.5). Daniel's calls of 2026-12-04, on the agent's plan:
+*"1. yes, allow a narrow skip signatures skip"*, *"2. a"*, *"3. a"*, *"4. a yes im in reach of
+probepi"*, then *"understood. go"*.
+
+- **Decision 1, narrowed: the time servers' names are looked up without the signature check, and no
+  other name is** (*"1. yes, allow a narrow skip signatures skip"*). estate-lib's `own-resolver.nix`
+  hands unbound exactly the names the box's timesyncd asks for — NixOS's `servers` and
+  `fallbackServers` — as `domain-insecure`: unbound still asks the root servers for them itself,
+  and leaves their answers unchecked. Their lookup needs no clock, so NTP sets the clock once the
+  network is up, and every other answer is checked from then on. It gives up nothing: the pool's
+  zone carries no signatures to check, and timesyncd's NTP is unauthenticated, so a forged answer is
+  no worse than a forged NTP reply. Measured with unbound 1.26.2, its clock set back five days and
+  eight months: without the rule the pool's name, `github.com` and `relay.netbird.io` were refused
+  (`signature before inception date … for DS org.`); with it the pool's name answered and the other
+  two were still refused.
+- **On every box that runs timesyncd** (*"2. a"*). The loop is the module's, not probepi's: a box
+  whose clock battery dies starts at the built-in date and would lose the mesh the same way, and a
+  clock chip only hides it. A NixOS container runs no timesyncd, so no container's configuration
+  changes. msa2, nas and kopia take it with this repo's pin move, unbound restarting at the switch;
+  nixci, wallbee and forgebee with the next move of their pins.
+- **probepi's shape is wallbee's:** the module and the facts with its repo's addresses,
+  NetworkManager handing resolved nothing — the Wi-Fi's lease names Cloudflare and Quad9 — and the
+  facts written beside its pihealth facts on wt0:8733, which the row reads from the landing after
+  the box's own. Decision 3 for it is the row alone, as the amendment of 2026-12-01 has it for every
+  box in a repo of its own: its trial boot's health check could ask the resolver, but a reverted
+  trial is switched to live again at its next tick, so the line would buy a reboot, not a rollback.
+- **probepi takes it the way every landing reaches it** (*"3. a"*): switched, then booted once as a
+  trial by its own self-reboot. No press marker: its agent already programmed resolved, and it runs
+  no docker — the two reasons the other boxes in repos of their own took theirs staged.

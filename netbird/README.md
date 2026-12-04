@@ -260,7 +260,7 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   failure, walks its list and stays on whichever server answers — so draws cluster: after a blip on
   2026-11-28, msa2 drew Madrid for a while.
 - **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2, nas,
-  kopia, nixci, wallbee and forgebee that is resolved, which asks the box's own unbound for every
+  kopia, nixci, wallbee, forgebee and probepi that is resolved, which asks the box's own unbound for every
   name but the mesh's, and for NetBird's own names Google or Quad9's 9.9.9.11 when unbound does not
   answer — both pass the house's /24 on (ADR-0105; estate-lib's `own-resolver.nix`, with this
   repo's addresses in `modules/own-resolver.nix` and each box repo's in its `configuration.nix`).
@@ -274,7 +274,10 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   container asks a resolved of its own, which asks an unbound of the container's own — the same
   module, run inside it, its lookups leaving through msa2's NAT from the house's address
   (ADR-0105's amendment of 2026-11-30); msa2 refuses a container with a NetBird client and none.
-  probepi gets its own in turn: [[boxes-stay-on-mesh]] #13.
+  The names a box's timesyncd asks for are the only ones unbound looks up without checking their
+  signatures: unbound holds every signature's dates against the box's clock, so a box whose clock
+  is wrong at its start — probepi, which has no clock chip, after a long power cut — could otherwise
+  never look up its time servers and set it (ADR-0105's amendment of 2026-12-04).
 - **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
   which draw again without restarting its container; or until its connection to the relay drops,
   when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).
@@ -297,10 +300,10 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
   (Daniel, 2026-11-30) — by box, client and zone, read every five minutes
   (`hosts/msa2/mesh-relay-reporter.nix`). It reads msa2's own agent, its pods' sidecars and each
   lane-1 container that runs a resolver of its own — that container's lookup too, asked from
-  inside it — and nas, kopia, nixci, wallbee and forgebee, from what each asks of itself every five
-  minutes and writes where msa2 reads its facts (estate-lib's `mesh-relay-facts.nix`, which on a
-  box that runs docker reads its pods' sidecars too: Gatus's on wallbee, the forge's on forgebee);
-  probepi joins once it gets a resolver of its own ([[boxes-stay-on-mesh]]). **What it cannot
+  inside it — and nas, kopia, nixci, wallbee, forgebee and probepi, from what each asks of itself
+  every five minutes and writes where msa2 reads its facts (estate-lib's `mesh-relay-facts.nix`,
+  which on a box that runs docker reads its pods' sidecars too: Gatus's on wallbee, the forge's on
+  forgebee; probepi's beside its pihealth facts on wt0:8733). **What it cannot
   see** is where a container's lookups go: it reads the box's own lookup and each sidecar's relay,
   and a container on Docker's default bridge, where Docker falls back to Google's pair, would stay
   green — a pod's sidecar there would still draw Frankfurt, since Google passes the house's /24 on,
