@@ -225,7 +225,10 @@
   5 minutes after it, or for 25 hours when none comes. Its own blind check stays beside it,
   `docker-journal-unread` after an hour of dockerd silence that msa2's dockerd never keeps, and the
   ordering-cycle read keeps its window from the switch. Fired in the gate: the publisher's push of both
-  words and of a check that could not run, each red once with the push taken out.
+  words and of a check that could not run, each red once with the push taken out. Live, at one page by
+  Daniel's call (*"D2 a"*): a throwaway container that ignored SIGTERM, stopped with a 1 s leash as msa2
+  applied the change, was forced 11.6 s before the link moved, and the first push after the switch read
+  `container-force-killed`, a kill the read from the switch held outside its window.
 
 ## Context
 
