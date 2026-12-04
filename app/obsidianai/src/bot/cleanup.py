@@ -1,13 +1,14 @@
 """Periodic cleanup of stale ephemeral rooms.
 
-Rooms with no message activity for 30 days are auto-deleted.
+Rooms with no message activity for 30 days are closed, and msa2 wipes them a day later.
 A warning is posted in the orchestrator room 7 days before deletion.
 
-A workspace closes when its room is gone, as `!end`'s does (bot/commands.py `_close_workspace`): msa2
-deletes the room inside Synapse's pod, which makes every member leave (bot/room_delete.py), and only then
-do its conversations and their storage go. A room that stands keeps its conversations, so the next day's
-run asks again, and the main room is told why. Until 2026-12-02 the conversations went first and the
-delete never reached Synapse, and the journal said "Auto-deleted" all the same.
+A workspace closes when its room is closed, as `!end`'s does (bot/commands.py `_close_workspace`): msa2
+closes the room inside Synapse's pod, which makes every member leave at once, and wipes it a day later
+(bot/room_delete.py); only then do its conversations and their storage go. A room that stands keeps its
+conversations, so the next day's run asks again, and the main room is told why. Until 2026-12-02 the
+conversations went first and the delete never reached Synapse, and the journal said "Auto-deleted" all
+the same; until 2026-12-04 the room was wiped in the same call, and the line said "Auto-deleted".
 """
 import logging
 
@@ -62,17 +63,17 @@ async def run_cleanup(
         deleted = await bot.delete_ephemeral_room(conv.matrix_room_id)
         if not deleted.done:
             await bot.send_message(
-                f"Workspace **{title}** could not be closed: its room could not be deleted "
+                f"Workspace **{title}** could not be closed: msa2 could not close its room "
                 f"({deleted.why}). The cleanup tries again tomorrow.",
                 profile.matrix_room_id,
             )
             logger.error(
-                "Room %s (%s) not deleted after %d days, its workspace kept: %s",
+                "Room %s (%s) not closed after %d days, its workspace kept: %s",
                 conv.matrix_room_id, title, stale_days, deleted.why,
             )
             continue
 
-        # The room is gone: all conversations for it go, and their storage
+        # The room is closed: all conversations for it go, and their storage
         all_convs = await db.get_all_conversations_for_room(conv.matrix_room_id)
         cleanup_sessions_for_conversations(all_convs, profiles)
         for c in all_convs:
@@ -85,6 +86,6 @@ async def run_cleanup(
             profile.matrix_room_id,
         )
         logger.info(
-            "Auto-deleted room %s (%s) after %d days",
+            "Auto-closed room %s (%s) after %d days",
             conv.matrix_room_id, title, stale_days,
         )

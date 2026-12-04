@@ -265,10 +265,10 @@ async def handle_tts_model(
 
 
 async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:
-    """Close an ephemeral room: msa2 deletes its Matrix room, then its conversations and their
+    """Close an ephemeral room: msa2 closes its Matrix room, then its conversations and their
     storage go (`_close_workspace`).
 
-    The caller sends nothing further: the room is gone, or `_close_workspace` has said in it why
+    The caller sends nothing further: the room is closed, or `_close_workspace` has said in it why
     it stays.
     """
     await _close_workspace(db, bot, room_id, sender, "Closing workspace. Goodbye.")
@@ -298,22 +298,24 @@ async def handle_end_all(db: Database, bot, profile, arg: str, sender: str) -> s
     logger.info("!endall in %s: %d of %d workspaces closed", profile.id, closed, len(rooms))
     return (f"Closed **{closed}** of {len(rooms)} workspaces of {profile.display_name}."
             + ("" if closed == len(rooms) else
-               " The rest stay open: their rooms could not be deleted — each says why in its room."))
+               " The rest stay open: their rooms could not be closed — each says why in its room."))
 
 
 async def _close_workspace(db: Database, bot, room_id: str, member: str, farewell: str) -> bool:
-    """A workspace ends when its room is gone: msa2 deletes the room inside Synapse's pod, which makes
-    every member leave (bot/room_delete.py), and only then its conversations and their storage in the
-    agent's box go. A room that stands keeps its workspace open — the conversation goes on, `!end` can be
-    sent again — and the room says why. Until 2026-12-02 the conversations went first and the delete
-    met nginx's 404 every time: each ended workspace left its room on the server, and one the 30-day
-    cleanup closed still had its member in it ([[obsidianai-room-delete-refused]]). True when it ended."""
+    """A workspace ends when its room is closed: msa2 closes the room inside Synapse's pod, which makes
+    every member leave at once and wipes the room a day later (bot/room_delete.py), and only then its
+    conversations and their storage in the agent's box go. A room that stands keeps its workspace open —
+    the conversation goes on, `!end` can be sent again — and the room says why. Until 2026-12-02 the
+    conversations went first and the delete met nginx's 404 every time: each ended workspace left its room
+    on the server, and one the 30-day cleanup closed still had its member in it
+    ([[obsidianai-room-delete-refused]]); until 2026-12-04 the wipe came in the same call, before Daniel's
+    devices could hear him leave ([[obsidianai-ended-room-in-client]]). True when it ended."""
     convs = await db.get_all_conversations_for_room(room_id)
     await bot.send_message(farewell, room_id)
     deleted = await bot.delete_ephemeral_room(room_id)
     if not deleted.done:
         await bot.send_message(
-            f"This workspace's room could not be deleted, so the workspace stays open: {deleted.why}. "
+            f"This workspace's room could not be closed, so the workspace stays open: {deleted.why}. "
             "Send `!end` again later.", room_id)
         return False
     cleanup_sessions_for_conversations(convs, bot.vault_profiles)

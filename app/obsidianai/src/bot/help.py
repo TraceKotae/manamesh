@@ -37,7 +37,7 @@ HELP: tuple[HelpEntry, ...] = (
     ),
     HelpEntry(
         "`!end`", ("!end",),
-        workspace="close this workspace and delete the room",
+        workspace="close this workspace: the room leaves your list at once and is deleted a day later",
         main=None,
     ),
     HelpEntry(

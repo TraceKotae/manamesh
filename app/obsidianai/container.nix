@@ -145,7 +145,7 @@ in
       # (the hub's imagegen-control bind). A connection needs the box's client group, below.
       "${box.socketDir}" = { hostPath = box.socketDir; isReadOnly = true; };
       # msa2's room-delete socket — its DIRECTORY, read-only, as the box's above. A connection needs the
-      # room-delete client group, below: the api unit's, where the bot deletes an ended workspace's room.
+      # room-delete client group, below: the api unit's, where the bot closes an ended workspace's room.
       "${roomDelete.socketDir}" = { hostPath = roomDelete.socketDir; isReadOnly = true; };
     };
 
@@ -215,7 +215,7 @@ in
       # alone: the api runs as the same user and never asks for a box.
       users.groups.${box.clientGroup}.gid = box.clientGid;
       # msa2's room-delete socket admits this group (hosts/msa2/matrix-room-delete.nix), the api unit's alone:
-      # the bot ends workspaces, and the worker never deletes a room.
+      # the bot ends workspaces, and the worker never closes a room.
       users.groups.${roomDelete.clientGroup}.gid = roomDelete.clientGid;
       users.users.claude = {
         isNormalUser = true;

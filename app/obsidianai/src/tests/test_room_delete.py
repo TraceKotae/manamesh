@@ -1,5 +1,6 @@
-"""An ended workspace's room is deleted by msa2, and the workspace ends only once it is gone
-(bot/room_delete.py, bot/commands.py `_close_workspace`, bot/cleanup.py; [[obsidianai-room-delete-refused]]).
+"""An ended workspace's room is closed by msa2 — every member leaves at once, the room is wiped a day later —
+and the workspace ends only once its room is closed (bot/room_delete.py, bot/commands.py `_close_workspace`,
+bot/cleanup.py; [[obsidianai-room-delete-refused]], [[obsidianai-ended-room-in-client]]).
 
 The socket's far side is msa2's handler (hosts/msa2/matrix-room-delete/room_delete.py), whose every branch
 checks.matrix-room-delete fires; here a stand-in answers on a real unix socket, in its words.
@@ -53,21 +54,26 @@ def _answer(*results):
 
 def test_each_room_gets_msa2s_outcome(tmp_path):
     seen = []
-    got = _ask(tmp_path, lambda req: _answer(("!a", "deleted", ""), ("!b", "gone", "Synapse does not know the room"),
+    got = _ask(tmp_path, lambda req: _answer(("!a", "closed", ""), ("!b", "gone", "Synapse does not know the room"),
                                              ("!c", "refused", "a Space"), ("!d", "failed", "HTTP 500")),
                ["!a", "!b", "!c", "!d", "!a"], seen=seen)
     assert seen == [{"rooms": ["!a", "!b", "!c", "!d"]}]            # each room asked once
-    assert [got[r].outcome for r in "!a !b !c !d".split()] == ["deleted", "gone", "refused", "failed"]
+    assert [got[r].outcome for r in "!a !b !c !d".split()] == ["closed", "gone", "refused", "failed"]
     assert got["!a"].done and got["!b"].done and not got["!c"].done and not got["!d"].done
     assert got["!d"].why == "HTTP 500"
 
 
 def test_a_room_the_answer_leaves_out_failed(tmp_path):
-    got = _ask(tmp_path, lambda req: _answer(("!a", "deleted", ""), ("!z", "deleted", ""), ("!b", "maybe", "")),
+    got = _ask(tmp_path, lambda req: _answer(("!a", "closed", ""), ("!z", "closed", ""), ("!b", "maybe", "")),
                ["!a", "!b"])
     assert got["!a"].done
     assert got["!b"].outcome == "failed" and "said nothing of the room" in got["!b"].why
     assert "!z" not in got
+
+
+def test_the_word_of_the_one_step_delete_is_no_outcome_now(tmp_path):
+    got = _ask(tmp_path, lambda req: _answer(("!a", "deleted", "")), ["!a"])
+    assert got["!a"].outcome == "failed" and not got["!a"].done
 
 
 def test_a_refused_request_fails_every_room(tmp_path):
@@ -156,13 +162,13 @@ def _marks(folder):
     return sorted(os.listdir(folder)) if folder.exists() else []
 
 
-def test_end_deletes_the_room_then_the_workspace(ends):
-    db, bot = _Db(["!r1"]), _Bot(_profile(), {"!r1": ("deleted", "")})
+def test_end_closes_the_room_then_the_workspace(ends):
+    db, bot = _Db(["!r1"]), _Bot(_profile(), {"!r1": ("closed", "")})
     asyncio.run(commands.handle_end(db, bot, "!r1", "@daniel:x"))
     assert bot.asked == ["!r1"]
     assert db.deleted == ["c-r1"] and _marks(ends) == ["c-r1"]       # its conversation and its storage
     assert "!r1" not in bot._ephemeral_rooms
-    assert bot.kicked == []                                          # Synapse's delete makes members leave
+    assert bot.kicked == []                                          # Synapse's close makes members leave
     assert [t for _, t in bot.sent] == ["Closing workspace. Goodbye."]
 
 
@@ -185,7 +191,7 @@ def test_a_room_that_stands_keeps_its_workspace_open(ends, outcome):
 
 def test_endall_counts_only_the_workspaces_whose_rooms_went(ends):
     db = _Db(["!r1", "!r2", "!r3"])
-    bot = _Bot(_profile(), {"!r1": ("deleted", ""), "!r2": ("failed", "HTTP 500"), "!r3": ("deleted", "")})
+    bot = _Bot(_profile(), {"!r1": ("closed", ""), "!r2": ("failed", "HTTP 500"), "!r3": ("closed", "")})
     said = asyncio.run(commands.handle_end_all(db, bot, _profile(), "3", "@daniel:x"))
     assert said.startswith("Closed **2** of 3") and "The rest stay open" in said
     assert db.deleted == ["c-r1", "c-r3"] and _marks(ends) == ["c-r1", "c-r3"]
@@ -210,15 +216,15 @@ def _stale(conv_id, room, title):
                                  claude_session_id=None)
 
 
-def test_cleanup_closes_a_workspace_once_its_room_is_gone(ends, caplog):
+def test_cleanup_closes_a_workspace_once_its_room_is_closed(ends, caplog):
     db = _StaleDb([_stale("c-r1", "!r1", "Old talk"), _stale("c-r1b", "!r1", "Old talk")])
-    bot = _Bot(_profile(), {"!r1": ("deleted", "")})
+    bot = _Bot(_profile(), {"!r1": ("closed", "")})
     with caplog.at_level(logging.INFO, logger="bot.cleanup"):
         asyncio.run(cleanup.run_cleanup(db, bot, [_profile()]))
     assert bot.asked == ["!r1"]                                      # one room, asked once
     assert db.deleted == ["c-r1"] and _marks(ends) == ["c-r1"]
     assert bot.sent == [("!main", "Workspace **Old talk** was automatically closed after 30 days of inactivity.")]
-    assert "Auto-deleted room !r1" in caplog.text
+    assert "Auto-closed room !r1" in caplog.text
 
 
 def test_cleanup_keeps_a_workspace_whose_room_stands(ends, caplog):
@@ -228,6 +234,6 @@ def test_cleanup_keeps_a_workspace_whose_room_stands(ends, caplog):
         asyncio.run(cleanup.run_cleanup(db, bot, [_profile()]))
     assert db.deleted == [] and _marks(ends) == []                   # tomorrow's run asks again
     assert bot._ephemeral_rooms == {"!r1": "daily"}
-    assert bot.sent == [("!main", "Workspace **Old talk** could not be closed: its room could not be deleted "
+    assert bot.sent == [("!main", "Workspace **Old talk** could not be closed: msa2 could not close its room "
                                   "(the delete: HTTP 500). The cleanup tries again tomorrow.")]
-    assert "Auto-deleted" not in caplog.text and "not deleted after 30 days" in caplog.text
+    assert "Auto-closed" not in caplog.text and "not closed after 30 days" in caplog.text

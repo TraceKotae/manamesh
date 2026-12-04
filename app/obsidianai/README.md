@@ -139,22 +139,24 @@ died stops the worker's heartbeat, so the Gatus row `obsidianai` goes red rather
 waiting in silence, and so does a lane whose looks at the queue have all failed for two minutes: the
 api or the usage gate raising before the claim. Its next answer starts the heartbeat again. An empty
 queue, a paused gate and a long run are not failed looks (`src/worker/lane_loop.py`, `LaneLooks`). Offline-tolerant: messages queue when the worker is
-down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
+down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (close
 the room, delete the conversation's storage in the box — its CLI transcript with it, below) are
 kept verbatim. The worker commits and pushes — Claude is told not to.
 
-**A workspace ends when its room is gone** (since 2026-12-02, [[obsidianai-room-delete-refused]]).
-Synapse's admin API answers on its pod's loopback alone (ADR-0029), so the bot does not call it: it
-asks msa2 on a socket bound read-only into this container, which the api unit's group alone may open
-(`src/bot/room_delete.py`), and msa2 deletes the room inside Synapse's pod as `@svc-admin` — a room
-the bot made that is neither a Space nor a main room, and nothing else
-(`hosts/msa2/matrix-room-delete.nix`). Synapse's delete makes every member leave, so `!end` no longer
-kicks — but it wipes the room in the same call, and a device of Daniel's that had not fetched his own
-leave by then is never told: the room stays in that device's list as one he is in, the bot gone from
-it, until the app's cache is cleared (measured 2026-12-03; [[obsidianai-ended-room-in-client]] closes
-the room at once and wipes it a day later). Only once the room is gone do the conversation and its storage go; a room that stands keeps its
-workspace open and says why in it — `!end` can be sent again, and the 30-day cleanup asks again the
-next day and says so in the main room. Until then the bot sent its own DELETE through
+**A workspace ends when its room is closed** (since 2026-12-02, [[obsidianai-room-delete-refused]];
+two steps since 2026-12-04, [[obsidianai-ended-room-in-client]]). Synapse's admin API answers on its
+pod's loopback alone (ADR-0029), so the bot does not call it: it asks msa2 on a socket bound read-only
+into this container, which the api unit's group alone may open (`src/bot/room_delete.py`), and msa2
+closes the room inside Synapse's pod as `@svc-admin` — a room the bot made that is neither a Space nor a
+main room, and nothing else (`hosts/msa2/matrix-room-delete.nix`). The close is Synapse's delete without
+its purge: every member leaves at once in their own name, so `!end` does not kick, and the room and its
+events stay a day, so each of Daniel's devices hears its leave at its next fetch and drops the room from
+its list; msa2's own `matrix-room-wipe`, daily at 10:15 UTC, purges each closed room a day after its
+close. A device that does not fetch within that day keeps the room until the app's cache is cleared —
+as every device did for each room deleted until 2026-12-04, when the purge came in the same call
+(ADR-0030's amendment of that date). Only once the room is closed do the conversation and its storage
+go; a room that stands keeps its workspace open and says why in it — `!end` can be sent again, and the
+30-day cleanup asks again the next day and says so in the main room. Until then the bot sent its own DELETE through
 `matrix.manamesh.org`, whose nginx has never routed the admin API: every room an ended workspace left
 stayed on the server, and those the cleanup closed still had Daniel in them, looking open and
 answering nothing.
@@ -848,7 +850,7 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
 - `MATRIX_ACCESS_TOKEN` — the bot's static Matrix login, minted out-of-band by `@svc-admin`'s
   admin login for `@obsidianai` (runbook §Secrets); never password login. The account holds no
   admin right since 2026-12-03 (ADR-0030's amendment of that date): its rooms and Spaces need none,
-  and msa2 deletes its ended rooms.
+  and msa2 closes its ended rooms and wipes them a day later.
 - No Todoist token since the cutover (2026-10-25): the daily room's box reaches Todoist through the
   gateway, whose copy is the only one ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
 - `MAILMESH_CLIENT_ID_B64` / `MAILMESH_CLIENT_SECRET_B64` / `MAILMESH_DIGEST_REFRESH_TOKEN_B64`

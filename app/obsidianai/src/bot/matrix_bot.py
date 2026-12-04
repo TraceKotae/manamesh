@@ -520,14 +520,15 @@ class MatrixBot:
         return room_id
 
     async def delete_ephemeral_room(self, room_id: str) -> RoomDeleted:
-        """Have msa2 delete a workspace's room inside Synapse's pod (bot/room_delete.py): Synapse's
-        admin API answers on its pod's loopback alone (ADR-0029), which the bot cannot reach."""
+        """Have msa2 close a workspace's room inside Synapse's pod, and wipe it a day later
+        (bot/room_delete.py): Synapse's admin API answers on its pod's loopback alone (ADR-0029),
+        which the bot cannot reach."""
         result = (await delete_rooms([room_id]))[room_id]
         if result.done:
             logger.info("Room %s %s", room_id,
-                        "deleted" if result.outcome == "deleted" else "was gone already")
+                        "closed" if result.outcome == "closed" else "was gone already")
         else:
-            logger.error("Room %s not deleted (%s): %s", room_id, result.outcome, result.why)
+            logger.error("Room %s not closed (%s): %s", room_id, result.outcome, result.why)
         return result
 
     async def close(self) -> None:

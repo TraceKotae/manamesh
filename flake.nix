@@ -1105,15 +1105,19 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
-        # msa2's room-delete socket for obsidianai's ended workspaces (ADR-0030, amended 2026-12-02; ADR-0068 #14;
-        # hosts/msa2/matrix-room-delete.nix). The handler's and the driver's every way a request can go, against a
-        # stand-in Synapse and a stand-in docker: each room's outcome, the refusals of what is no workspace, every
-        # failure and its exit, the token kept and replaced, the helper's older devices dropped, a request of any
-        # other shape refused whole, the password never on a command line. Then, by evaluation of msa2's own
+        # msa2's room-delete socket for obsidianai's ended workspaces, and the day-later wipe (ADR-0030, amended
+        # 2026-12-02 and 2026-12-04; ADR-0068 #14; hosts/msa2/matrix-room-delete.nix). The handler's and the
+        # driver's every way a close and a wipe can go, against a stand-in Synapse and a stand-in docker: each
+        # room's outcome, the close without the purge, the wipe of a closed room only once a day has passed and
+        # only of a room nobody is in, the refusals of what is no workspace, every failure and its exit, a wipe
+        # that could not look failing, the token kept and replaced, the helper's older devices dropped, a request
+        # of any other shape refused whole, the password never on a command line. Then, by evaluation of msa2's own
         # configuration, the path itself: the socket msa2 listens on is the one the api unit is handed, its folder is
         # bound read-only into obsidianai's container and no other, its group is the api unit's alone inside, by the
         # same number on both sides, and its folder exists before the container that binds it starts — made at
-        # sysinit, and the socket pulled into the container's own start (1a73c905's landing rolled back without).
+        # sysinit, and the socket pulled into the container's own start (1a73c905's landing rolled back without);
+        # and the wipe runs: its timer is wanted, on a calendar, and runs the handler's wipe on the same configuration
+        # after Synapse's pod, with a bound on its run.
         matrix-room-delete =
           let
             pkgs = self.nixosConfigurations.msa2.pkgs;
@@ -1130,6 +1134,8 @@
               (name: c: name != "obsidianai" && lib.any (b: (b.hostPath or null) == rd.socketDir) (lib.attrValues c.bindMounts))
               host.containers);
             groups = u: u.serviceConfig.SupplementaryGroups or [ ];
+            wipe = host.systemd.services.matrix-room-wipe;
+            wipeTimer = host.systemd.timers.matrix-room-wipe;
             problems =
               lib.optional (sock.socketConfig.ListenStream != rd.socket)
                 "msa2's socket listens on ${sock.socketConfig.ListenStream}, not on ${rd.socket}"
@@ -1152,7 +1158,17 @@
                                  && builtins.elem "matrix-room-delete.socket" ctrUnit.after))
                 "obsidianai's container does not pull the socket into its own start (Wants= and After=): a switch starts it in a transaction of its own, and nspawn refuses a bind whose source is missing — 1a73c905 rolled back so on 2026-12-02"
               ++ lib.optional (!(lib.any (r: lib.hasPrefix "d ${rd.socketDir} " r) host.systemd.tmpfiles.rules))
-                "${rd.socketDir} is not made at sysinit (tmpfiles), so obsidianai's container would wait on the socket unit to start at all";
+                "${rd.socketDir} is not made at sysinit (tmpfiles), so obsidianai's container would wait on the socket unit to start at all"
+              ++ lib.optional (!(builtins.elem "timers.target" wipeTimer.wantedBy) || (wipeTimer.timerConfig.OnCalendar or null) == null)
+                "matrix-room-wipe.timer is not wanted by timers.target on a calendar — a closed room would stay on Synapse for good"
+              ++ lib.optional (!(lib.hasSuffix "--config ${rd.handlerConfig} wipe" wipe.serviceConfig.ExecStart))
+                "matrix-room-wipe.service does not run the handler's wipe on the handler's own configuration"
+              ++ lib.optional (!(builtins.elem "manamesh-pod-matrix.service" wipe.after))
+                "matrix-room-wipe.service is not ordered after Synapse's pod"
+              ++ lib.optional ((wipe.serviceConfig.Type or "") != "oneshot" || !(wipe.serviceConfig ? TimeoutStartSec))
+                "matrix-room-wipe.service is no oneshot with a TimeoutStartSec — a stuck wipe would hold its lock unbounded"
+              ++ lib.optional (rd.wipeAfter != 86400)
+                "a closed room is wiped after ${toString rd.wipeAfter} s, not the day Daniel set (2026-12-04)";
           in
           pkgs.runCommand "matrix-room-delete-tests"
             {
@@ -1173,10 +1189,11 @@
             with open(sys.argv[1]) as fh:
                 c = json.load(fh)
             keys = {"docker", "container", "driver", "password_file", "token_file", "lock_file", "docker_config",
-                    "server", "creator", "max_rooms", "per_room_seconds", "start_seconds"}
+                    "server", "creator", "max_rooms", "per_room_seconds", "start_seconds", "wipe_after_seconds"}
             assert set(c) == keys, sorted(set(c) ^ keys)
             assert os.path.isfile(c["driver"]) and os.access(c["docker"], os.X_OK), c
             assert c["creator"] == "@obsidianai:matrix.manamesh.org" and c["container"] == "matrix-synapse", c
+            assert c["wipe_after_seconds"] == 86400, c
             EOF
             touch $out
           '';

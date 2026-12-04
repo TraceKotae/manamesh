@@ -27,7 +27,7 @@
     ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
     ./recording-ingest.nix # share -> campaign-repo session branches (Phase 8 item 2)
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
-    ./matrix-room-delete.nix # deletes an obsidianai workspace's room inside Synapse's pod when the bot asks on its socket (ADR-0030)
+    ./matrix-room-delete.nix # closes an obsidianai workspace's room inside Synapse's pod when the bot asks on its socket, and wipes it a day later (ADR-0030)
     ./gitlab-users.nix # declarative GitLab accounts + project access — the access-matrix split (Phase 8)
     ./authentik-declarations.nix # Authentik's blueprints applied and its invariants asserted, at switch and hourly (ADR-0090)
     ./silverbullet-users.nix # SilverBullet's accounts declared, and no other allowed — at switch and hourly (ADR-0091)

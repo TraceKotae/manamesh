@@ -42,7 +42,7 @@ let
     # (ADR-0030's amendment of that date): until then the one exception to the rule
     # above, for its ephemeral rooms' lifecycle, but it makes its rooms and Spaces
     # through the client API, which asks a room's creator for no server right, and
-    # msa2 deletes its ended rooms as @svc-admin (./matrix-room-delete.nix). It logs in
+    # msa2 closes its ended rooms, and wipes them a day later, as @svc-admin (./matrix-room-delete.nix). It logs in
     # with a MINTED access token (sops: obsidianai_matrix_access_token, wired into the
     # container) that @svc-admin's admin login mints for it (app/obsidianai/runbook.md),
     # never password login — so its account password stays the standard throwaway and

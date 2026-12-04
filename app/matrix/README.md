@@ -20,8 +20,8 @@ hosted here.
   `federation_domain_whitelist`, and nginx routes only `/_matrix/`,
   `/_synapse/client/`, `/livekit/jwt/` + the two well-knowns. `/_synapse/admin`
   stays loopback-only (the matrix-users unit drives it via `docker exec`, and so
-  does msa2's room-delete handler, for obsidianai's ended workspaces:
-  `hosts/msa2/matrix-room-delete.nix`) —
+  do msa2's room-delete handler and its daily wipe, for obsidianai's ended
+  workspaces: `hosts/msa2/matrix-room-delete.nix`) —
   however its path is written: nginx reads the door's routes from the request as
   it was sent, because Synapse picks its resource from the path as sent and nginx
   picks a location from the tidied one, and until 2026-11-30 an encoded `..`

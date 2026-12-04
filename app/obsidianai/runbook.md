@@ -227,16 +227,27 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   (the whole container — the pod-era `down && up`), or inside it `systemctl -M obsidianai restart obsidianai-api`
   (the tie restarts the worker with it). A one-off command inside is `systemd-run -M obsidianai --collect -p User=claude <absolute path> …`
   — never a bare `systemctl -M … start` of an ad-hoc unit ([[health-publisher-transient-units]]).
-- **A room that stands (since 2026-12-02, [[obsidianai-room-delete-refused]]).** msa2 deletes an ended
-  workspace's room (`hosts/msa2/matrix-room-delete.nix`); one it could not delete keeps its workspace open,
-  the room or the main room says why, and msa2's row reds `N-failed-units` for the handler instance. Read
-  `ssh root@msa2 'TZ=UTC journalctl -u "matrix-room-delete@*" --since -1d'` (one line per room: `deleted`,
+- **A room that stands (since 2026-12-02, [[obsidianai-room-delete-refused]]).** msa2 closes an ended
+  workspace's room — every member leaves at once — and wipes it a day later (`hosts/msa2/matrix-room-delete.nix`;
+  two steps since 2026-12-04, [[obsidianai-ended-room-in-client]]). A room it could not close keeps its workspace
+  open, the room or the main room says why, and msa2's row reds `N-failed-units` for the handler instance. Read
+  `ssh root@msa2 'TZ=UTC journalctl -u "matrix-room-delete@*" --since -1d'` (one line per room: `closed`,
   `gone`, `refused` or `failed: <why>`); once understood, `systemctl reset-failed 'matrix-room-delete@*'`.
   The cleanup asks again the next day, and `!end` can be sent again.
+- **The day-later wipe.** `matrix-room-wipe.timer` runs daily at 10:15 UTC: every room Synapse lists as
+  `@obsidianai`'s with no member joined is purged once its last event — the close's leaves — is a day old.
+  `ssh root@msa2 'TZ=UTC journalctl -u matrix-room-wipe -b'` — a line per room (`wiped`, `waiting`, `gone`,
+  `refused`, `failed: <why>`) and a count. A failed room or an unread room list fails the unit (msa2's row);
+  once understood, `systemctl reset-failed matrix-room-wipe.service`, and the next day's run takes the room
+  again — or `systemctl start matrix-room-wipe.service` now, which still wipes only rooms closed a day ago.
+  A room `refused` there is a Space or a main room nobody is in: the bot holds its own, so look before
+  anything goes. A device of Daniel's that still lists a closed room did not fetch within the day: clearing
+  the app's cache drops it (Element Desktop: Settings → Help & About → Clear cache and reload).
 - **Rooms left behind by hand** — the rooms the bot made, in its Spaces, with no alias and no conversation
   naming them: what every ended workspace left before 2026-12-02. Count them read-only (Synapse's tables
   beside the worker's `assistant.db`), have Daniel confirm the number, then hand them to the same socket as
-  root, at most 50 a request — the handler refuses anything else:
+  root, at most 50 a request — the handler refuses anything else; each is closed at once and the wipe takes
+  it a day later:
   ```
   ssh root@msa2 'PY=$(systemctl cat matrix-room-delete@.service | grep -o "/nix/store/[^ ]*/bin/python3" | head -1)
   "$PY" -I -c "import json,socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(\"/run/matrix-room-delete-socket/room-delete.sock\")
