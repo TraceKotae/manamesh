@@ -12,7 +12,9 @@ systemd is a stand-in (FAKE_SYSTEMCTL): the estate's units in a file, and the st
 from the client that started it — as systemd runs a unit, so a client that is stopped or killed
 leaves the stop going — writing its receipt as modules/stop-pods/stop_pods.py writes one. The
 backup jobs run apart from their clients too, as hosts/msa2/backups.nix makes them: a job
-stops and starts again what it keeps up, and writes its stamp when it went through; and the
+stops and starts again what it keeps up, and writes its stamp when it went through — or, held,
+stays where it is once it has begun until the test lets it go, and its client writes when the
+press forked it, so that what a test reads while a job runs depends on no builder's speed; and the
 backup box is a stand-in kopia-mesh (FAKE_KOPIA), and each box's lane part 1's stand-in
 (test_prepare.py, FAKE_LANE), which answers from its next boot once it took a reboot. What no
 stand-in can show — the real stop and the real jobs under the real unit, a real box's safe stop
@@ -226,9 +228,27 @@ def note(*what):
         f.write(json.dumps(list(what) + [time.time()]) + "\n")
 
 
+# A job held stays where it is until the test lets it go, or this long at most: past every wait
+# of the suite, so the bound never ends what a test still means to read.
+HELD_S = 60
+
+
+def held(job):
+    return JOBS + "." + job + ".held"
+
+
+def forked_s():
+    """When this process was forked, in seconds since the box's boot, as the kernel keeps it
+    (/proc/self/stat's 22nd field, in clock ticks): for a job's client, the moment the press
+    started it, however long the client then took to start."""
+    with open("/proc/self/stat") as f:
+        return int(f.read().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+
+
 def the_job(unit):
     """A backup job as hosts/msa2/backups.nix makes one: it stops what it keeps up and starts
-    it again, and writes its stamp when it went through."""
+    it again, and writes its stamp when it went through. A job `held` stays where it is once it
+    has begun — what it keeps up stopped — until the test lets it go (the Rig's `let_go`)."""
     job, rc = job_of(unit), JOBS + "." + unit + ".rc"
     plan = load(JOBS, {}).get(job, {})
     if os.path.exists(rc):
@@ -237,6 +257,9 @@ def the_job(unit):
     window = [w for w in plan.get("window", []) if units.get(w) == "active"]
     change(lambda u: u.update({w: "inactive" for w in window}))
     note("began", job)
+    until = time.monotonic() + HELD_S
+    while plan.get("held") and os.path.exists(held(job)) and time.monotonic() < until:
+        time.sleep(0.01)
     time.sleep(plan.get("took_s", 0.02))
     if not plan.get("window_stays_down"):
         change(lambda u: u.update({w: "active" for w in window}))
@@ -280,6 +303,9 @@ if args[:3] == ["start", "--wait", "--"] and len(args) == 4 and job_of(args[3]):
     # systemd joins a start to an activation under way — and says how.
     unit = args[3]
     rc = JOBS + "." + unit + ".rc"
+    # When the press forked this client: the suite reads the spacing of the starts from it.
+    with open(JOBS + ".asked", "a") as f:
+        f.write(json.dumps([job_of(unit), forked_s()]) + "\n")
     if unit not in load(UNITS, {}) or load(JOBS, {}).get(job_of(unit), {}).get("not_found"):
         print("Failed to start %%s: Unit %%s not found." %% (unit, unit), file=sys.stderr)
         sys.exit(5)
@@ -608,11 +634,26 @@ class Rig:
             json.dump(rec, f)
 
     def jobs(self, **plans):
-        """What each backup job does: ntfy's, as on msa2, stops and starts the pager it keeps up."""
+        """What each backup job does: ntfy's, as on msa2, stops and starts the pager it keeps up.
+        A job `held` stays where it is once it has begun until the test lets it go (`let_go`), so
+        that what a test reads while a job runs no builder's speed can end first."""
         plans.setdefault("ntfy", {})
         plans["ntfy"].setdefault("window", [KEEP_UP[1]])
+        for job, plan in plans.items():
+            if plan.get("held"):
+                open(self.held(job), "w").close()
         with open(self.jobs_file, "w") as f:
             json.dump(plans, f)
+
+    def held(self, job):
+        return "%s.%s.held" % (self.jobs_file, job)
+
+    def let_go(self, job):
+        """A held job goes on: what it keeps up starts again, and it ends."""
+        try:
+            os.remove(self.held(job))
+        except FileNotFoundError:
+            pass
 
     def kopia(self, **plan):
         with open(self.kopia_file, "w") as f:
@@ -632,6 +673,22 @@ class Rig:
                 return [tuple(json.loads(line)) for line in f]
         except FileNotFoundError:
             return []
+
+    def noted(self, what):
+        """The jobs that have noted `what` — began, ended — so far."""
+        return {job for said, job, _ in self.job_log() if said == what}
+
+    def asked(self):
+        """{job: when the press forked its first client, in seconds since the box's boot}."""
+        out = {}
+        try:
+            with open(self.jobs_file + ".asked") as f:
+                for line in f:
+                    job, at = json.loads(line)
+                    out.setdefault(job, at)
+        except FileNotFoundError:
+            pass
+        return out
 
     def overlaps(self):
         """Every start of a service made while a snapshot job ran."""
@@ -1064,23 +1121,33 @@ class Suite(unittest.TestCase):
         self.assertRegex(rec["why"][0], B_UNREAD)
 
     def test_ntfys_job_goes_first_and_alone_and_the_rest_one_every_spacing_side_by_side(self):
-        self.rig.jobs(ntfy=dict(took_s=0.4, window=[KEEP_UP[1]]), craig=dict(took_s=1.5),
+        # What the test reads while a job runs is held until it has read it — ntfy's window, and
+        # craig's job until gitlab's runs beside it — never timed: a window 0.4 s long reddened
+        # part 2's gate on a loaded nixci ([[press-test-ntfy-window-race]]).
+        self.rig.jobs(ntfy=dict(window=[KEEP_UP[1]], held=True), craig=dict(held=True),
                       gitlab=dict(took_s=0.2))
         proc = self.rig.spawn(env={"PRESS_BACKUP_SPACING_S": "0.5"})
         self.addCleanup(proc.kill)
-        # While its window is open the pager is down, and the band says whose window it is.
-        self.rig.until(lambda: self.rig.units().get(JOB_UNITS[0]) == "activating")
+        for job in ("ntfy", "craig"):
+            self.addCleanup(self.rig.let_go, job)
+        # While its window is open the pager is down, and the band says whose window it is: read
+        # once the job has said it began, its window open, and before it is let go.
+        self.rig.until(lambda: "ntfy" in self.rig.noted("began"))
         self.assertEqual(self.rig.units()[KEEP_UP[1]], "inactive")
         self.rig.until(lambda: (self.rig.status().get("walk") or {}).get("acts", [{}, {}])[1].get("doing")
                        == "ntfy's own window")
+        self.rig.let_go("ntfy")
+        self.rig.until(lambda: "gitlab" in self.rig.noted("began"))
+        self.rig.let_go("craig")
         proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 0)
         began = {job: t for what, job, t in self.rig.job_log() if what == "began"}
         ended = {job: t for what, job, t in self.rig.job_log() if what == "ended"}
         self.assertLess(ended["ntfy"], began["craig"])
-        # One every half second, as the station starts them; a job's own clock starts a little
-        # after its start, so the gap is read with room for that.
-        self.assertGreaterEqual(began["gitlab"] - began["craig"], 0.35)
+        # One every half second, as the station starts them: read from when it forked each job's
+        # client, which no load brings closer — within the kernel's tick.
+        asked = self.rig.asked()
+        self.assertGreaterEqual(asked["gitlab"] - asked["craig"], 0.5 - 1 / os.sysconf("SC_CLK_TCK"))
         self.assertLess(began["gitlab"], ended["craig"])
         self.assertEqual(sorted(began), sorted(JOBS_FIRST + JOBS_REST))
         self.assertEqual(self.rig.units()[KEEP_UP[1]], "active")
