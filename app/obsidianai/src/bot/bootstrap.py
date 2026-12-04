@@ -4,7 +4,7 @@ Daniel's requirement: ZERO manual room creation. On startup `@obsidianai`
 CREATES AND OWNS each profile's orchestrator room and its Space and invites the
 human owner — idempotently, through the client API alone: a room's creator
 needs no server admin right, and the bot holds none (ADR-0030, amended
-2026-12-04). The rest of
+2026-12-03). The rest of
 the codebase still routes by `profile.matrix_room_id`; the only change is that
 this module is the *source* of that id (resolved from a stable alias) rather
 than a value pinned in the profiles YAML.

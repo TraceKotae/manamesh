@@ -38,7 +38,7 @@ let
       email = "daniel@example.org";
       enabled = true;
     };
-    # obsidianai — the vault-assistant BOT (ADR-0030). NOT an admin since 2026-12-04
+    # obsidianai — the vault-assistant BOT (ADR-0030). NOT an admin since 2026-12-03
     # (ADR-0030's amendment of that date): until then the one exception to the rule
     # above, for its ephemeral rooms' lifecycle, but it makes its rooms and Spaces
     # through the client API, which asks a room's creator for no server right, and
@@ -170,7 +170,7 @@ in
           # REPLACE (declared email = the asserted truth). admin is asserted OFF
           # for every declared account on every run, with no per-account flag:
           # @svc-admin, the one admin, is not in USERS (ADR-0029), and the bot's
-          # flag went 2026-12-04 (ADR-0030's amendment of that date).
+          # flag went 2026-12-03 (ADR-0030's amendment of that date).
           body = {
               "threepids": [{"medium": "email", "address": u["email"]}],
               "locked": not u["enabled"],
