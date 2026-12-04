@@ -214,6 +214,18 @@
   2026-12-03, printed `container-force-killed,`, and nothing over its own window. In the same change both
   sidecars run under docker's init with TINI_KILL_PROCESS_GROUP, as msa2's have since 2026-11-24, and
   estate-lib's pod mold refuses a seat without the two.
+- Amended: 2026-12-04 — **msa2's row reads docker's force line through the same check, over the same
+  window** ([[msa2-force-kill-read-misses-landing-stop]], [[ongoing-fixes]] #32). Its read opened at the
+  switch itself, so a kill in a landing's own stop went unseen: msa2's landing of that day at 12:21Z
+  stopped three containers before its link moved, as forgebee's had. msa2's publisher now calls
+  estate-lib's `force-kill-check`, as wallbee's and forgebee's do (Daniel, *"D1 a"*), over its own
+  `-t dockerd` line: `container-force-killed` from the later of 25 hours ago and 5 minutes before the
+  running system was switched in, and `force-kills-unread` when it could not look. msa2 moves that link
+  at every landing, a docs-only one too, so there a kill holds the row until the first landing more than
+  5 minutes after it, or for 25 hours when none comes. Its own blind check stays beside it,
+  `docker-journal-unread` after an hour of dockerd silence that msa2's dockerd never keeps, and the
+  ordering-cycle read keeps its window from the switch. Fired in the gate: the publisher's push of both
+  words and of a check that could not run, each red once with the push taken out.
 
 ## Context
 

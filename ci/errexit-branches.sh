@@ -69,6 +69,12 @@ printf "%s\n" "$got"
 # msa2's publisher reads these as well; each answers "nothing to say"
 stub ytqueue-pair-check 'exit 0'
 stub container-health-check 'exit 0'
+# msa2's force check, estate-lib's force-kill-check.nix, which proves its read, its window and its
+# verdicts in its own build: what it prints, or a check that could not run. The tick hands it no
+# window, so a call with one is refused here, and reds every case as a check that could not run.
+stub force-kill-check '
+[ $# -eq 0 ] || { echo "stub force-kill-check: the tick hands it no window: $*" >&2; exit 2; }
+printf "%s" "${STUB_FORCE:-}"; exit "${STUB_FORCE_RC:-0}"'
 # the disk check: a red word, or a check that could not run
 stub disk-health-check 'printf "%s" "${STUB_DISKS:-}"; exit "${STUB_DISKS_RC:-0}"'
 # nas's and kopia's pool check, the same two answers
@@ -169,22 +175,23 @@ run "$u" STUB_ACTIVE_RC=0 STUB_INNER_FAIL=claude
 expect "$u: a container's restart check could not run — said" 0 "$row?success=false&error=claude-inner-restarts-unread,"
 # Words in the journal count by who said them ([[force-kill-check-reads-quotes]]): a container's log
 # reaches the same journal under the container's id, and a commit message quoted in GitLab's log paged.
+# Docker's force line is the force check's to read, by docker's tag, and to window
+# ([[msa2-force-kill-read-misses-landing-stop]]); the publisher pushes what it prints.
 ordinary='dockerd|level=info msg="an ordinary line"'
-forced='Container failed to exit within 5s of signal 15 - using the force'
 cycle='x.service: Found ordering cycle on y.service'
 quote='8935b01fd93e|{"class":"ProcessCommitWorker","args":["a message saying'
-run "$u" STUB_JOURNAL="$ordinary"$'\n'"dockerd|level=info msg=\"$forced\" container=b950b0f4e0dc"
-expect "$u: docker had to force a container — its own line reds" 0 "$row?success=false&error=container-force-killed,"
-run "$u" STUB_JOURNAL="$ordinary"$'\n'"$quote $forced\"]}"
-expect "$u: a container's log quoting docker's words — nothing" 0 "$row?success=true&error="
+run "$u" STUB_FORCE=container-force-killed,
+expect "$u: docker had to force a container — named" 0 "$row?success=false&error=container-force-killed,"
+run "$u" STUB_FORCE=force-kills-unread,
+expect "$u: the force check could not look — said" 0 "$row?success=false&error=force-kills-unread,"
+run "$u" STUB_FORCE_RC=127
+expect "$u: the force check could not run — said, the run goes on to its push" 0 "$row?success=false&error=force-kills-unread,"
 run "$u" STUB_JOURNAL="$ordinary"$'\n'"systemd|$cycle"
 expect "$u: an ordering cycle in systemd's own line reds" 0 "$row?success=false&error=boot-ordering-cycle,"
 run "$u" STUB_JOURNAL="$ordinary"$'\n'"$quote $cycle\"]}"
 expect "$u: a container's log quoting systemd's words — nothing" 0 "$row?success=true&error="
 # More matches than `grep -q` can take before it leaves must still red: the worst day must not read as none.
 many() { for _ in $(seq 1 "$1"); do printf '%s\n' "$2"; done; }
-run "$u" STUB_JOURNAL="$ordinary"$'\n'"$(many 60 "dockerd|level=info msg=\"$forced\" container=b950b0f4e0dc")"
-expect "$u: docker forced sixty containers — still reds" 0 "$row?success=false&error=container-force-killed,"
 run "$u" STUB_JOURNAL="$ordinary"$'\n'"$(many 200 "systemd|$cycle")"
 expect "$u: systemd's own line two hundred times — still reds" 0 "$row?success=false&error=boot-ordering-cycle,"
 run "$u" STUB_ACTIVE_RC=0 STUB_JOURNAL="$quote nothing of docker's\"]}"

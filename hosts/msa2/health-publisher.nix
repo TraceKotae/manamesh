@@ -50,10 +50,13 @@
 # FIRING THE JOURNAL CHECKS WITHOUT A PAGE ([[force-kill-check-reads-quotes]]). A line that only
 # quotes their words is safe while the filters hold, and the row staying green is the proof:
 #   printf '%s\n' 'a line quoting the words' | docker exec -i gitlab sh -c 'cat > /proc/1/fd/1'
-# It stays in scope until the next switch, so the next run must read it. A commit message cannot
-# test this: a switch moves the generation about 3 minutes after every merge, and a run may not fall
-# in that gap. Docker's own line pages on the first run that reads it and holds the row red until the
-# next switch, so read a retained one instead, with the check's own pipeline over `-b -1`.
+# It stays in scope at least until the next switch, so the next run must read it. A commit message
+# cannot test this: a switch moves the generation about 3 minutes after every merge, and a run may not
+# fall in that gap. Docker's own line pages on the first run that reads it and holds the row red until
+# the first switch more than 5 minutes after it, or for 25 hours (the force read, below), so read a
+# retained one of this boot instead: the deployed check by hand, as root, the window's start handed in,
+# prints what the row would say and pushes nothing. It reads this boot alone, as the tick does:
+#   env $(systemctl show health-publisher -p Environment --value) force-kill-check @<epoch>
 #
 # FIRING THE DISK CHECK'S RED ON PURPOSE ([[disk-health]]). A healthy disk cannot be made to report a
 # fault, so the drill plants one through the check's seam: one hand run of this unit's own script with
@@ -96,6 +99,7 @@ in
              (import ./ytqueue-pair-check.nix { inherit pkgs; })
              (import ./container-health-check.nix { inherit pkgs; })
              (import "${estate-lib}/restart-loop-check.nix" { inherit pkgs; })
+             (import "${estate-lib}/force-kill-check.nix" { inherit pkgs; })
              diskCheck ];
     serviceConfig.Type = "oneshot";
     script = ''
@@ -219,23 +223,31 @@ in
       # success, and the only witness is one dockerd line. This is the read-side that makes
       # a regression loud — a new service whose PID 1 ignores signals, or a vendor image
       # that changes its shutdown path under us, now reds instead of quietly burning the
-      # leash. Same generation scoping as the cycle check above and for the same reason: a
-      # fix that has switched in clears it, and the daily backup window re-fires it if not.
+      # leash.
+      # The read is estate-lib's force-kill-check, the boxes' own (ADR-0033's amendments of
+      # 2026-12-04): docker's line under `-t dockerd` — a container's log reaches this journal
+      # too, and on 2026-11-01 a commit message quoted in GitLab's paged this row with nothing
+      # killed ([[force-kill-check-reads-quotes]]) — over the later of 25 hours ago and 5 minutes
+      # before the running system was switched in. Not from the switch itself, as this read was
+      # until 2026-12-04: NixOS stops a changed pod by its old unit before it moves
+      # /run/current-system, so a kill in a landing's own stop is logged just before the link
+      # moves, and went unseen ([[msa2-force-kill-read-misses-landing-stop]]). msa2 moves that
+      # link at every landing, a docs-only one too, so a kill holds the row until the first
+      # landing more than 5 minutes after it, or for 25 hours when none comes, and the daily
+      # backup window fires a stop that is still broken again. A landing that fixes a slow stop
+      # reds once, for its own stop by the old unit. It prints `container-force-killed,`, nothing,
+      # or `force-kills-unread,` when it could not look, and a check that could not run says so too.
       # ⚠ WHAT IT DOES NOT SEE: a force-kill during the box's OWN shutdown is the last thing
       # before this boot ends, so it lands in the previous boot's journal and no tick reads
       # it. The backup windows (03:05/03:20/03:50) and the press's 5.2 are inside a boot and
       # are the paths that actually recur — which is why this scope is the useful one.
-      # `-t dockerd`, docker's own lines. Its unit does not tell them apart: a container's log
-      # comes through docker.service as well, under the container's id. On 2026-11-01 GitLab's
-      # job log quoted a commit message holding these words, and this row paged with nothing
-      # killed ([[force-kill-check-reads-quotes]]). `-n 1` for the reason above: the check exists
-      # for a pod that keeps ignoring its signal, and its lines pile up until the next switch.
-      [ -n "$(journalctl -q -b -t dockerd -n 1 --grep "using the force" --since "@''${gen}" 2>/dev/null)" ] \
-        && err="''${err}container-force-killed,"
-      # That read sees only what the journal files under docker's name, so a change of name, or
-      # a journal that cannot answer, would read as nothing forced. dockerd is never quiet for
-      # long: the longest silence in a day was 312 s (measured 2026-11-01). So an hour of nothing
-      # while it runs means the read is blind, and is said.
+      fk=$(force-kill-check) || fk="force-kills-unread,"
+      err="''${err}''${fk}"
+      # That check calls its read blind only when this boot holds no line of docker's, because on
+      # the boxes dockerd is quiet for a day at a time. Here it never is: the longest silence in a
+      # day was 312 s (measured 2026-11-01). So an hour of nothing while it runs — a tag renamed by
+      # a docker restarted mid-boot, or a journal that cannot answer — means the read is blind, and
+      # is said.
       if systemctl is-active --quiet docker.service; then
         [ -n "$(journalctl -q -t dockerd -n 1 --since "-1h" 2>/dev/null)" ] \
           || err="''${err}docker-journal-unread,"
