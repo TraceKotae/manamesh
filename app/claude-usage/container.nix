@@ -70,7 +70,11 @@ in
     timeoutStartSec = "3min";
 
     config = { lib, ... }: {
-      imports = [ "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
+      imports = [
+        "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix
+        # the CLI's managed settings: no nonessential traffic, Datadog's intakes among it ([[claude-code-telemetry]])
+        ../../modules/claude-code-settings.nix
+      ];
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per
       # naive container). Captured from the OUTER module scope on purpose.
       nixpkgs.pkgs = pkgs;
@@ -144,6 +148,10 @@ in
           # app/usage.py mirrors the CLI's own request to the usage endpoint; derived
           # from the package so the two can never disagree again.
           CLAUDE_USAGE_USER_AGENT = "claude-code/${claudeCode.version}";
+          # No telemetry or error reports to Datadog, nor any other nonessential traffic: the refresh hands the CLI
+          # this unit's environment (app/usage.py `cli_refresh`), and the container's managed settings say the same,
+          # so either alone holds (modules/claude-code-settings.nix, [[claude-code-telemetry]]).
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
           PYTHONDONTWRITEBYTECODE = "1";
         };
         serviceConfig = {

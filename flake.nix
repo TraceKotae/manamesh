@@ -2878,6 +2878,50 @@
             touch $out
           '';
 
+        # Every Claude Code CLI on msa2 runs with no nonessential traffic — no telemetry or error reports to Datadog
+        # ([[claude-code-telemetry]], ADR-0030's amendment of 2026-12-04; modules/claude-code-settings.nix), by both
+        # layers Daniel took on 2026-12-04, so either alone holds: each system on msa2 that carries the CLI — on its
+        # packages or on a unit's path; the host and every container — holds the managed-settings file with the switch
+        # in its `env` block, and each unit there with the CLI on its path carries the switch in its own environment.
+        # By evaluation of msa2's own configuration, so a fourth container that brings the CLI is judged as it lands.
+        # The three that carry it today must be found, or the scan itself is blind. The agent box, a system of its own,
+        # is held by its self-test, which reads the CLI's init event every hour (app/obsidianai-box/job/box_job.py).
+        claude-code-settings =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            switch = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC";
+            isCli = p: lib.getName p == "claude-code";
+            systems = { msa2 = host; } // lib.mapAttrs (_: c: c.config) host.containers;
+            runners = sys: lib.filterAttrs (_: u: lib.any isCli (u.path or [ ])) sys.systemd.services;
+            carries = sys: lib.any isCli sys.environment.systemPackages || runners sys != { };
+            carriers = lib.attrNames (lib.filterAttrs (_: carries) systems);
+            managed = sys:
+              let etc = sys.environment.etc."claude-code/managed-settings.json" or null;
+              in if etc == null || etc.text == null then null else builtins.fromJSON etc.text;
+            judge = name: sys:
+              lib.optional (((managed sys).env.${switch} or null) != "1")
+                "${name} carries the CLI without /etc/claude-code/managed-settings.json setting ${switch}=1 in its env block (import modules/claude-code-settings.nix)"
+              ++ lib.mapAttrsToList (u: _: "${name}'s ${u} has the CLI on its path without ${switch}=1 in its environment")
+                   (lib.filterAttrs (_: u: (u.environment.${switch} or null) != "1") (runners sys));
+            missing = lib.subtractLists carriers [ "claude" "claudeusage" "obsidianai" ];
+            problems =
+              lib.optional (missing != [ ])
+                "the scan found no CLI in ${lib.concatStringsSep ", " missing}, which carry it — the scan is blind, or the CLI moved"
+              ++ lib.concatMap (n: judge n systems.${n}) carriers;
+          in
+          pkgs.runCommand "claude-code-settings"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "a Claude Code CLI on msa2 may report to Datadog:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: ${lib.concatStringsSep ", " carriers} carry the CLI, each with the managed settings' ${switch} and every unit that runs it with its own"
+            touch $out
+          '';
+
         # obsidianai unit tests (ADR-0080, lane 1 — [[service-shape-migrate-obsidianai]]): the
         # suite that gated the retired obsidianai:test CI job, run against the SAME env the
         # container's two units run (app/obsidianai/app.nix — one definition, two consumers, from
@@ -2904,6 +2948,10 @@
               # The CLI exactly as the worker unit names it (obsidianai-invariants pins that to
               # the container's own claude-code).
               env.OBSIDIANAI_CLAUDE_CLI = worker.environment.CLAUDE_CODE_PATH;
+              # The worker unit's telemetry switch, as msa2 evaluates it: the real CLI's runs are handed it as the
+              # runner hands the unit's on, and each init event must say the CLI's telemetry is off
+              # (tests/test_runner_tools.py, [[claude-code-telemetry]]).
+              env.OBSIDIANAI_WORKER_TELEMETRY_SWITCH = worker.environment.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC or "";
               # The spaces the worker unit is handed, as it is handed them: the suite holds each to
               # a vault the assistant has (tests/test_vault_profiles.py).
               env.OBSIDIANAI_SILVERBULLET_SPACES = worker.environment.SILVERBULLET_SPACES;

@@ -44,6 +44,12 @@ The `claude` CLI is `pkgs.claude-code` from the flake's unstable overlay
 hand-typed npm pin, and the meter's User-Agent is derived from the package. It
 is unfree; `hosts/msa2/configuration.nix` allows exactly that name.
 
+The CLI reports nothing to Datadog (since 2026-12-04, [[claude-code-telemetry]]):
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` is in the container's managed settings
+(`/etc/claude-code/managed-settings.json`, `modules/claude-code-settings.nix`) — the re-seed's
+hand-run `claude auth login` takes it there — and in the meter unit's environment, which the
+refresh hands the CLI; either alone holds, and `checks.claude-code-settings` holds both.
+
 Ops, container form:
 
 ```bash

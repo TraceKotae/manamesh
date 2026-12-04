@@ -94,6 +94,12 @@ mint a fresh token (`claude setup-token`), re-encrypt BOTH containers' files
   (`_build_cmd` in `app/main.py`); the selftest and `claude:gate` catch drift on every
   start and on demand. Drift check by hand: `machinectl shell claude@claude` then
   `claude --version`.
+- **No telemetry** (since 2026-12-04, [[claude-code-telemetry]]): the CLI reports nothing to
+  Datadog — `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in the container's managed settings
+  (`/etc/claude-code/managed-settings.json`, `modules/claude-code-settings.nix`), which a hand run
+  takes too, and in claude-api's environment, which every generation inherits; either alone
+  holds, and `checks.claude-code-settings` holds both. Before it, the self-test's one call opened
+  TLS to `http-intake.logs.us5.datadoghq.com`.
 - **State**: `~/.claude` (session files) lives in the container's own tree
   (`/var/lib/nixos-containers/claude/home/claude`). Reconstructible, backup-exempt
   (`modules/backup-jobs.nix`). The netbird identity lives beside it under

@@ -19,7 +19,7 @@ from vault_profiles import VaultProfile
 
 SESSION = "123e4567-e89b-12d3-a456-426614174000"
 INIT = {"type": "system", "subtype": "init", "tools": ["Bash", "Read"], "memory_paths": None,
-        "model": "claude-haiku-5-5"}
+        "analytics_disabled": True, "model": "claude-haiku-5-5"}
 RESULT = {"type": "result", "subtype": "success", "is_error": False, "result": "done"}
 
 

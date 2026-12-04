@@ -89,10 +89,15 @@ NO_TOOLS: tuple[str, ...] = ()
 # mesh setup key, etc. CLAUDE_CODE_OAUTH_TOKEN is the subscription auth (the
 # long-lived `claude setup-token`); without it the subprocess falls back to a
 # stale on-disk OAuth login and fails with HTTP 401.
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is the unit's switch for no telemetry or error
+# reports to Datadog ([[claude-code-telemetry]], app/obsidianai/container.nix); the
+# container's managed settings say the same, and each run's init event proves it
+# (_check_telemetry).
 _CLAUDE_ENV_PASSTHROUGH = (
     "HOME", "PATH", "LANG", "LC_ALL", "USER", "SHELL", "TERM",
     "NODE_PATH", "NODE_OPTIONS", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
     "CLAUDE_CODE_PATH", "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
 )
 
 
@@ -160,6 +165,20 @@ def _check_memory(memory_paths: object) -> None:
         )
 
 
+def _check_telemetry(analytics_disabled: object) -> None:
+    """The init event says whether a run reports how it is used to Datadog
+    (`analytics_disabled`, [[claude-code-telemetry]]): true when the switch reached the
+    CLI, by the container's managed settings or the variable handed on above — in the
+    box, by its job's environment. A run that started with telemetry on, or whose init
+    event says nothing of it, fails instead of passing as work."""
+    if analytics_disabled is not True:
+        logger.error("Claude Code ran with telemetry on (analytics_disabled=%r)", analytics_disabled)
+        raise RuntimeError(
+            f"Claude Code ran with telemetry on (analytics_disabled={analytics_disabled!r})"
+            " — CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC must reach it"
+        )
+
+
 class ClaudeStopped(RuntimeError):
     """A run that did not end in success: it reached its turn limit or its timeout,
     returned an error result, or ended without saying how. str() is the one-line reason
@@ -177,6 +196,7 @@ class _Stream(NamedTuple):
     result: dict | None     # the result line; None when the run printed none
     offered: object         # the init event's tools; None when it printed none
     memory: object          # the init event's memory_paths
+    analytics: object       # the init event's analytics_disabled
     model: str | None       # the init event's model: what the alias resolved to
 
 
@@ -227,8 +247,8 @@ def _run(
 
     Raises ClaudeStopped on a timeout (with what the run printed before it was
     killed); RuntimeError on a failed run that printed no text, on an offer that is
-    unread or differs from `tools` (_check_offer), and on a run that loaded memory
-    (_check_memory)."""
+    unread or differs from `tools` (_check_offer), on a run that loaded memory
+    (_check_memory), and on one that started with telemetry on (_check_telemetry)."""
     try:
         result = subprocess.run(
             cmd,
@@ -268,7 +288,8 @@ def _run(
     if stream.offered is not None or not failed:
         got = _check_offer(tools, stream.offered)
         _check_memory(stream.memory)
-        logger.info("Claude Code offered (%s): %s; no memory; model %s",
+        _check_telemetry(stream.analytics)
+        logger.info("Claude Code offered (%s): %s; no memory; no telemetry; model %s",
                     label, ", ".join(got) or "no tools", stream.model)
     if failed:
         err_msg = (
@@ -318,6 +339,7 @@ def _read(stdout: str) -> _Stream:
     result_meta: dict | None = None
     offered: object = None
     memory: object = None
+    analytics: object = None
     model: str | None = None
     agents: dict[str, tuple[int, dict]] = {}   # an agent's tool_use_id -> its line's place, its start
 
@@ -337,6 +359,7 @@ def _read(stdout: str) -> _Stream:
         if obj_type == "system" and obj.get("subtype") == "init":
             offered = obj.get("tools")
             memory = obj.get("memory_paths")
+            analytics = obj.get("analytics_disabled")
             model = obj.get("model")
 
         elif (obj_type == "system" and obj.get("subtype") == "task_started"
@@ -373,7 +396,7 @@ def _read(stdout: str) -> _Stream:
             if result_text and result_text not in text_parts:
                 text_parts.append(result_text)
 
-    return _Stream(text_parts, result_meta, offered, memory, model)
+    return _Stream(text_parts, result_meta, offered, memory, analytics, model)
 
 
 # A boxed run's answer goes into its room at once when the CLI is still running this long after it:
@@ -461,7 +484,7 @@ def run_claude_in_box(
     the model, the effort, the turn limit, the profile's tools, the conversation's session — handed
     to msa2's launcher with the prompt, the vault copy `tree` and the copy of a chat room's read-only
     `mounts` (handback.export_mounts; b"" for a room with none), and the CLI's stream read the same
-    way: the offer checked, no memory, and a run that did not end in success failing by name
+    way: the offer checked, no memory, no telemetry, and a run that did not end in success failing by name
     (ClaudeStopped, with what it wrote). Returns every text block and the box's answer — its
     fetched lines, its tree. The box's own failures (refused, not given) raise box.BoxError.
 
@@ -492,7 +515,8 @@ def run_claude_in_box(
         )
     got = _check_offer(offer, stream.offered)
     _check_memory(stream.memory)
-    logger.info("Claude Code offered (box, vault=%s): %s; no memory; model %s",
+    _check_telemetry(stream.analytics)
+    logger.info("Claude Code offered (box, vault=%s): %s; no memory; no telemetry; model %s",
                 profile.id, ", ".join(got) or "no tools", stream.model)
     if answer.end.get("end") == "outside":
         if answer.end.get("clock") == "backstop":

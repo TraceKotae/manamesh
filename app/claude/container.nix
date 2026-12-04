@@ -71,7 +71,11 @@ in
     timeoutStartSec = "3min";
 
     config = { config, lib, ... }: {
-      imports = [ sops-nix.nixosModules.sops "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
+      imports = [
+        sops-nix.nixosModules.sops "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix
+        # the CLI's managed settings: no nonessential traffic, Datadog's intakes among it ([[claude-code-telemetry]])
+        ../../modules/claude-code-settings.nix
+      ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.
@@ -160,6 +164,10 @@ in
           # request within the server-enforced floor.
           CLAUDE_MODEL_DEFAULT = "claude-opus-4-8";
           CLAUDE_EFFORT_DEFAULT = "max";
+          # No telemetry or error reports to Datadog, nor any other nonessential traffic: the CLI inherits this
+          # unit's environment (app/main.py), and the container's managed settings say the same, so either alone
+          # holds (modules/claude-code-settings.nix, [[claude-code-telemetry]]).
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
           PYTHONDONTWRITEBYTECODE = "1";
         };
         serviceConfig = {

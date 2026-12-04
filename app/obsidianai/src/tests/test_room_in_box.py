@@ -304,7 +304,8 @@ def _box_editing(edit):
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
         stream = "\n".join([
-            '{"type":"system","subtype":"init","tools":["Bash","Read"],"memory_paths":null}',
+            '{"type":"system","subtype":"init","tools":["Bash","Read"],"memory_paths":null,'
+            '"analytics_disabled":true}',
             '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebFetch",'
             '"input":{"url":"https://www.gesetze-im-internet.de/bgb/__1.html"}}]}}',
             '{"type":"result","subtype":"success","is_error":false,"result":"done in the box"}',

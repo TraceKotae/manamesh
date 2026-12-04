@@ -265,7 +265,7 @@ def test_the_limit_the_box_sets_stops_an_agent_and_the_reply_says_so(tmp_path):
 
 def test_the_reader_names_only_the_runs_own_agents_and_drops_every_agent_line():
     lines = [
-        {"type": "system", "subtype": "init", "tools": TOOLS},
+        {"type": "system", "subtype": "init", "tools": TOOLS, "analytics_disabled": True},
         {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [{"type": "text", "text": "mine"}]}},
         {"type": "system", "subtype": "task_started", "task_type": "local_agent", "spawn_depth": 1,
          "tool_use_id": "t1", "subagent_type": "Explore", "description": "look around"},

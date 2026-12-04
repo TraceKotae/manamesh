@@ -154,7 +154,11 @@ in
     timeoutStartSec = "3min";
 
     config = { config, lib, ... }: {
-      imports = [ sops-nix.nixosModules.sops "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix ];
+      imports = [
+        sops-nix.nixosModules.sops "${estate-lib}/own-resolver.nix" ../../modules/own-resolver.nix
+        # the CLI's managed settings: no nonessential traffic, Datadog's intakes among it ([[claude-code-telemetry]])
+        ../../modules/claude-code-settings.nix
+      ];
 
       # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
       # container). Captured from the OUTER module scope on purpose.
@@ -374,6 +378,11 @@ in
         environment = commonEnv // {
           PYTHONPATH = "${app.appRoot}/worker:${app.appRoot}";
           CLAUDE_CODE_PATH = "${claudeCode}/bin/claude";
+          # No telemetry or error reports to Datadog, nor any other nonessential traffic, for the one-turn calls: the
+          # runner hands it on in its list of variables (`_CLAUDE_ENV_PASSTHROUGH`), the container's managed settings
+          # say the same, so either alone holds, and every run's init event proves it (`_check_telemetry`;
+          # modules/claude-code-settings.nix, [[claude-code-telemetry]]).
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
           BEE1_API_URL = "http://127.0.0.1:${toString apiPort}/api"; # the backend's loopback socket; /api = the router prefix
           WHISPER_URL = whisperUrl;
           TTS_URL = ttsUrl;

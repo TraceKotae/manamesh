@@ -454,6 +454,15 @@ and a run fails when its init event names a memory directory — the gate checks
 worker's CLI. The container removes any `memory/` directory under `~/.claude/projects` at start;
 the notes the daily room had kept there were deleted, not migrated.
 
+**No telemetry.** No run reports how Claude Code is used, or its errors, to Datadog (since
+2026-12-04, Daniel's call, [[claude-code-telemetry]]): the container's managed settings,
+`/etc/claude-code/managed-settings.json` (`modules/claude-code-settings.nix`), and the worker unit's
+environment each set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, which the runner hands on in its
+list of variables, so either alone holds — a hand run in `machinectl shell` takes the file's. A run
+fails when its init event does not say `analytics_disabled: true`, the box's runs included, whose job
+sets the same switch; `checks.claude-code-settings` holds both layers, and the gate reads the worker's
+real CLI both ways (`tests/test_runner_tools.py`).
+
 **The command list.** Every new workspace room opens with the `!` commands that work in it,
 and `!help` shows the list in any room, the main rooms included (since 2026-09-15). The table in
 `src/bot/help.py` is the one home of which commands exist and in which rooms;

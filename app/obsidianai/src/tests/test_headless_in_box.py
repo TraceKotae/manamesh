@@ -131,7 +131,8 @@ class _Box:
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
         stream = "\n".join([
-            json.dumps({"type": "system", "subtype": "init", "tools": self.tools, "memory_paths": None}),
+            json.dumps({"type": "system", "subtype": "init", "tools": self.tools, "memory_paths": None,
+                        "analytics_disabled": True}),
             '{"type":"result","subtype":"success","is_error":false,"result":"done in the box"}',
         ])
         from claude import box

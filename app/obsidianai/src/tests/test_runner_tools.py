@@ -12,9 +12,10 @@ the CLI.
 
 The last test runs the CLI the worker runs (OBSIDIANAI_CLAUDE_CLI, set by the flake's
 obsidianai-tests check) — the box's guest runs the same package — logged out: the CLI
-prints its init event — the offered tools and the memory it would load — before it fails
-"Not logged in", so the gate reads each lane's real offer on every CLI version a press
-brings, with no network and no credential.
+prints its init event — the offered tools, the memory it would load and whether it reports
+to Datadog — before it fails "Not logged in", so the gate reads each lane's real offer on
+every CLI version a press brings, with no network and no credential, and the run checks
+the CLI's own word that its telemetry is off ([[claude-code-telemetry]]).
 """
 import ast
 import importlib.util
@@ -72,12 +73,18 @@ def _profile(**overrides):
     return VaultProfile(**base)
 
 
-def _stream(tools, *, result="ok", is_error=False, memory=None):
+# An init event that says nothing of the CLI's telemetry (no `analytics_disabled` key).
+_UNSAID = object()
+
+
+def _stream(tools, *, result="ok", is_error=False, memory=None, analytics=True):
     lines = []
     if tools is not None:
         init = {"type": "system", "subtype": "init", "tools": tools}
         if memory is not None:
             init["memory_paths"] = memory
+        if analytics is not _UNSAID:
+            init["analytics_disabled"] = analytics
         lines.append(init)
     lines.append({"type": "result", "subtype": "success", "is_error": is_error,
                   "result": result})
@@ -205,9 +212,42 @@ def test_a_run_that_loaded_memory_fails(monkeypatch):
         _boxed(_profile(tools=["Read"]), _stream(["Read"], memory=memory))
 
 
+# --- no telemetry ([[claude-code-telemetry]]) -----------------------------------------
+
+
+def test_the_oneshots_hand_on_the_units_telemetry_switch(monkeypatch):
+    # The worker's unit sets it (app/obsidianai/container.nix; checks.claude-code-settings holds
+    # the unit to it), and the curated environment hands it on, as it hands on nothing it does
+    # not name. A boxed run's guest sets the same switch for its CLI (app/obsidianai-box/guest.nix).
+    assert "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" in runner._CLAUDE_ENV_PASSTHROUGH
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+    captured = {}
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
+    runner.run_claude_oneshot("p", "claude", model="haiku", timeout=5)
+    assert captured["env"]["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+
+
+def test_a_run_that_started_with_telemetry_on_fails(monkeypatch):
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _stream([], analytics=False)))
+    with pytest.raises(RuntimeError, match="telemetry on"):
+        _one()
+    with pytest.raises(RuntimeError, match="telemetry on"):
+        _boxed(_profile(tools=["Read"]), _stream(["Read"], analytics=False))
+
+
+def test_an_init_event_that_says_nothing_of_telemetry_fails_the_run(monkeypatch):
+    # Unread, never fine: a CLI that stopped saying is not taken at its silence.
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _stream([], analytics=_UNSAID)))
+    with pytest.raises(RuntimeError, match="telemetry on"):
+        _one()
+    with pytest.raises(RuntimeError, match="telemetry on"):
+        _boxed(_profile(tools=["Read"]), _stream(["Read"], analytics=_UNSAID))
+
+
 # --- how long a run may go, and how it ends ([[obsidianai-long-runs]]) ----------------
 
-_INIT = {"type": "system", "subtype": "init", "tools": [], "model": "claude-opus-5-5"}
+_INIT = {"type": "system", "subtype": "init", "tools": [], "model": "claude-opus-5-5",
+         "analytics_disabled": True}
 _TOOL = {"type": "assistant", "message": {"content": [
     {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}}
 _DONE = {"type": "result", "subtype": "success", "is_error": False, "result": "ok"}
@@ -322,7 +362,7 @@ def test_the_oneshot_answers_with_the_final_text(monkeypatch):
     # --output-format json returned, not the blocks and the result stacked.
     answer = '{"title": "T", "context": "C"}'
     lines = [
-        {"type": "system", "subtype": "init", "tools": []},
+        {"type": "system", "subtype": "init", "tools": [], "analytics_disabled": True},
         {"type": "assistant", "message": {"content": [
             {"type": "text", "text": '{"title": "T",'},
             {"type": "text", "text": ' "context": "C"}'}]}},
@@ -443,9 +483,17 @@ def test_the_real_cli_offers_each_lane_its_tools_and_no_memory(monkeypatch, tmp_
     monkeypatch.setenv("HOME", str(home))              # no login on disk
     for var in ("CLAUDE_CODE_OAUTH_TOKEN", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         monkeypatch.delenv(var, raising=False)          # and none in the environment
+    # The worker unit's telemetry switch as msa2 evaluates it (the flake check hands it in), set as
+    # the unit sets it and handed on as the runner hands the unit's on: a unit that lost it reds the
+    # runs below on the CLI's own word.
+    unit_switch = os.environ.get("OBSIDIANAI_WORKER_TELEMETRY_SWITCH", "")
+    if unit_switch:
+        monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", unit_switch)
+    else:
+        monkeypatch.delenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", raising=False)
 
-    seen, memories = [], []
-    real_offer, real_memory = runner._check_offer, runner._check_memory
+    seen, memories, telemetry = [], [], []
+    real_offer, real_memory, real_telemetry = runner._check_offer, runner._check_memory, runner._check_telemetry
 
     def recording_offer(requested, offered):
         seen.append(offered)
@@ -455,14 +503,20 @@ def test_the_real_cli_offers_each_lane_its_tools_and_no_memory(monkeypatch, tmp_
         memories.append(memory_paths)
         return real_memory(memory_paths)
 
+    def recording_telemetry(analytics_disabled):
+        telemetry.append(analytics_disabled)
+        return real_telemetry(analytics_disabled)
+
     monkeypatch.setattr(runner, "_check_offer", recording_offer)
     monkeypatch.setattr(runner, "_check_memory", recording_memory)
+    monkeypatch.setattr(runner, "_check_telemetry", recording_telemetry)
 
     for shipped in _shipped_profiles():
         cwd = tmp_path / shipped.id
         cwd.mkdir()
         seen.clear()
         memories.clear()
+        telemetry.clear()
         # The invocation a boxed run's guest builds (app/obsidianai-box/job/box_job.py
         # `turn_argv`, the shape of runner.py `_command`). It never reached the API, and the
         # CLI's error result names how it ended in the CLI's own words — the shape of every
@@ -473,10 +527,28 @@ def test_the_real_cli_offers_each_lane_its_tools_and_no_memory(monkeypatch, tmp_
         assert "returned an error" in out.ending and "Not logged in" in out.ending, shipped.id
         assert [sorted(x) for x in seen] == [SETTLED[shipped.id]], shipped.id
         assert memories == [None], (shipped.id, memories)
+        assert telemetry == [True], (shipped.id, telemetry)
 
     seen.clear()                                        # the one-shots' shape
     memories.clear()
+    telemetry.clear()
     with pytest.raises(RuntimeError, match="Not logged in"):
         runner.run_claude_oneshot("hi", _CLI, model="haiku", timeout=120)
-    assert seen == [[]] and memories == [None]
+    assert seen == [[]] and memories == [None] and telemetry == [True]
     assert not list(home.glob(".claude/projects/*/memory")), "a run created a memory dir"
+
+    # Without the switch the same CLI starts with its telemetry on — no managed settings stand in
+    # for it where the gate builds — and the run fails on the CLI's own word, before it could pass
+    # as work: the check's red, fired on every CLI version a press brings. The gate builds outside
+    # a sandbox, so this one run's way out is a proxy on a port nothing answers, which the CLI asks
+    # for every host it reaches, Datadog's intakes among them (the rig's records, 2026-10-13):
+    # whatever it would report goes nowhere.
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+    dead = "http://127.0.0.1:9"
+    telemetry.clear()
+    cmd = runner._command(_CLI, "hi", model="haiku", tools=runner.NO_TOOLS, max_turns=1)
+    with pytest.raises(RuntimeError, match="telemetry on"):
+        runner._run(cmd, max_turns=1, tools=runner.NO_TOOLS, timeout=120, label="no switch",
+                    env=dict(runner._claude_env(), HTTPS_PROXY=dead, HTTP_PROXY=dead, https_proxy=dead,
+                             http_proxy=dead))
+    assert telemetry == [False]
