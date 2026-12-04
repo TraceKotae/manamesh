@@ -170,11 +170,6 @@ units — and for how a session checks its own work. Each says when it applies a
   a question he asked is not answered by a precedent, an ADR or a measurement — those are
   inputs to his decision, not the decision. **The session's product is the design in as
   few words as it survives**, not a record of how it was reached.
-- When context grows heavy, write the handover *before* quality degrades: update the task
-  file's Log (state, verified facts, exact next step), finish the smallest shippable unit,
-  and prefer a fresh session over pushing on; before a compaction, put the same handover in
-  a scratchpad note and re-read it after. **A handover marks HOW each fact was established
-  — read, measured, or inferred**; the inferred ones are the next session's first checks.
 
 ## Where to look
 
