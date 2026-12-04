@@ -210,7 +210,9 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   longer than about a day it refuses every name but the mesh's — NetBird's own come through the
   public fallback — until NTP sets the clock, about a minute into the boot. The time servers'
   names are the only ones it looks up without the check, which is what lets NTP do it (ADR-0105's
-  amendment of 2026-12-04, [[own-resolver-probepi]]).
+  amendment of 2026-12-04, [[own-resolver-probepi]]). Measured with its saved time five days back:
+  on the mesh 49 s after the power returned, the clock stepped at +63 s — and after it NetBird's
+  names stay on Google until resolved next reloads or the box reboots, by design.
 - ⚠ **msa2's firmware keeps a Talos boot entry, and msa2 does not start it** (measured 2026-10-12).
   The machine ran Talos before NixOS. The entry, titled *Talos Linux UKI*, sits outside the boot order
   (*Linux Boot Manager*, *UEFI OS*, the built-in shell), and its file is the boot partition's fallback

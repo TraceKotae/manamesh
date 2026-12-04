@@ -271,3 +271,9 @@ probepi"*, then *"understood. go"*.
 - **probepi takes it the way every landing reaches it** (*"3. a"*): switched, then booted once as a
   trial by its own self-reboot. No press marker: its agent already programmed resolved, and it runs
   no docker — the two reasons the other boxes in repos of their own took theirs staged.
+- **Fired once on purpose** (*"4. a"*; [[own-resolver-probepi]]'s Log has the reads): the rule's
+  refusals at build; the loop on probepi's own `unbound.conf` with unbound's clock set back; the row
+  red with probepi's unbound stopped, 19 s; and a power cut with the box's saved time five days back.
+  It was on the mesh 49 s after the power returned, its clock still five days behind — unbound
+  refused NetBird's names and resolved sent them to Google, which a refusal does as silence does —
+  and NTP set the clock through unbound at +63 s.

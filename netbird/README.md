@@ -262,7 +262,8 @@ gets depends on the DNS resolver it asks, not on the client. Read 2026-11-15 and
 - **Which resolver a client asks.** A host's own client asks the host's resolver. On msa2, nas,
   kopia, nixci, wallbee, forgebee and probepi that is resolved, which asks the box's own unbound for every
   name but the mesh's, and for NetBird's own names Google or Quad9's 9.9.9.11 when unbound does not
-  answer — both pass the house's /24 on (ADR-0105; estate-lib's `own-resolver.nix`, with this
+  answer or refuses — a refusal moves them as silence does, measured on probepi with its clock five
+  days behind (2026-12-04) — both pass the house's /24 on (ADR-0105; estate-lib's `own-resolver.nix`, with this
   repo's addresses in `modules/own-resolver.nix` and each box repo's in its `configuration.nix`).
   A pod asks the same, on msa2, wallbee and forgebee, and so does each of nixci's gate jobs, from a
   docker network the runner makes for it: Docker asks the servers in the host's own `resolv.conf`
