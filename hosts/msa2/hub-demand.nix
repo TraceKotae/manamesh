@@ -16,6 +16,13 @@
 # so a gated-off collector never lands in `systemctl --failed` and never pages the
 # health publisher.
 #
+# ⚠ BUT A SKIP IS ANY EXIT FROM 1 TO 254, so the gate skips with 1 and answers what it
+# cannot answer — a bad feed name, a refused argument, a log it cannot read, a crash —
+# with 255, the one exit that fails the unit (hub_demand.py, `CANNOT_ANSWER`): a gate that
+# breaks fails its collector, where it used to rest it for good with nothing failed
+# ([[hub-demand-error-reads-as-skip]]). A misspelt feed is no error to the gate — its log
+# is simply not there, which reads as nobody asking — so the build refuses it (below).
+#
 # ⚠ WHAT MAKES THE WALL STOP ASKING: nothing on the page — the plug. A blanked kiosk
 # goes on polling (wlopm does not set `document.hidden`), so app.js carried a quiet
 # window until 2026-08-22; it went with wallpi's night blanking, because the wall is a
@@ -96,6 +103,13 @@ in
         watched = p: lib.concatMap (k: lib.toList (p.pathConfig.${k} or [ ])) [ "PathModified" "PathChanged" ];
         onDemand = lib.filterAttrs (_: p: lib.any (lib.hasPrefix "${cfg.directory}/") (watched p)) config.systemd.paths;
         started = name: p: lib.removeSuffix ".service" (p.pathConfig.Unit or "${name}.service");
+        # A unit's ExecCondition as one string, read here and nowhere else, so its store paths'
+        # context is dropped.
+        condition = s: builtins.unsafeDiscardStringContext (toString (s.serviceConfig.ExecCondition or ""));
+        gated = lib.filterAttrs (_: s: lib.hasInfix "/bin/hub-demand " (condition s)) config.systemd.services;
+        feedOf = s:
+          let m = builtins.match ".*/bin/hub-demand (.* )?due ([^ ]+).*" (condition s);
+          in if m == null then null else lib.elemAt m 1;
       in
       lib.mapAttrsToList
         (name: p:
@@ -105,7 +119,20 @@ in
               (lib.attrNames cfg.collectorStartLimit);
             message = "hub-demand: ${name}.path watches a demand log, so ${svc}.service starts at every fetch of its page and needs `unitConfig = config.manamesh.hubDemand.collectorStartLimit;` — systemd's default of 5 starts in 10 s fails it, and the path unit with it, at the sixth fetch (hosts/msa2/hub-demand.nix).";
           })
-        onDemand;
+        onDemand
+      # The class again: every gate asks for a feed declared here, whose log tmpfiles makes at boot
+      # (below). One not declared has no log, which the gate reads as nobody asking — a misspelt
+      # feed would rest its collector forever with nothing failed ([[hub-demand-error-reads-as-skip]]).
+      ++ lib.mapAttrsToList
+        (name: s:
+          let feed = feedOf s; in {
+            assertion = feed != null && lib.hasAttr feed cfg.ttl;
+            message =
+              if feed == null
+              then "hub-demand: ${name}.service's ExecCondition runs the gate but not as `due <feed>` — a collector's condition is the gate's `due` (hosts/msa2/hub-demand.nix)."
+              else "hub-demand: ${name}.service's ExecCondition asks for the feed `${feed}`, which manamesh.hubDemand.ttl does not declare — no log is made for it at boot, so its gate would read nobody asking, forever; declare it there with the TTL its page needs (hosts/msa2/hub-demand.nix).";
+          })
+        gated;
 
     # ⭐ Owned by the CONTAINER's nginx uid, on both sides of the bind. The pod era ran
     # this dir 0755 root:root because the vendor image's nginx master was uid 0; the

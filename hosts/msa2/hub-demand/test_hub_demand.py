@@ -6,6 +6,7 @@ here are the ways it could go wrong QUIETLY:
   * gating something nobody asked to gate (a machine consumer starved of its data)
   * a demand file that stops updating because it was deleted rather than truncated
   * "skip" leaking out as a FAILURE, which would page the health publisher every tick
+  * an error leaking out as a SKIP — any exit but 255 — which rests its collector for good
   * a feed name reaching the filesystem as a path
   * an answer that says something filed at a level the collectors' units drop, or a
     routine one at a level they keep — the 26,000 lines a day it wrote until 2026-12-02
@@ -203,21 +204,79 @@ class TestSource(Base):
 
 
 class TestExitCodes(Base):
-    """ExecCondition treats 1-254 as a clean SKIP and 0 as go. A skip must never look
-    like a failure — a gated-off collector in `systemctl --failed` would page the
-    health publisher on msa2 every single tick."""
+    """ExecCondition treats 0 as go, 1-254 as a clean SKIP and 255 alone as a failure
+    (systemd.service(5)). A skip must never look like a failure — a gated-off collector in
+    `systemctl --failed` would page the health publisher on msa2 every single tick — and an
+    error must never look like a skip: as one it rests its collector for good, nothing failed
+    and nothing paged ([[hub-demand-error-reads-as-skip]]). Every error is 255."""
+
+    def said(self, *argv):
+        """main() with stderr caught: (its exit — returned, or raised by the parser — and
+        what it said)."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                code = hd.main(["--dir", self.dir, *argv])
+            except SystemExit as exc:
+                code = exc.code
+        return code, err.getvalue()
 
     def test_due_returns_zero_when_wanted(self):
         self.touch("host", 2)
         self.assertEqual(hd.main(["--dir", self.dir, "due", "host"]), 0)
 
     def test_due_returns_one_when_not_wanted(self):
+        # No log at all is an answer too: nobody has asked (`is_due`).
         self.assertEqual(hd.main(["--dir", self.dir, "due", "host"]), 1)
 
-    def test_a_bad_feed_name_is_an_error_not_a_skip(self):
-        # 2 is neither "run" nor "skip": a typo'd feed must be loud, because as a skip
-        # it would silently gate a collector off forever.
-        self.assertEqual(hd.main(["--dir", self.dir, "due", "../etc/passwd"]), 2)
+    def test_a_bad_feed_name_cannot_be_answered(self):
+        code, err = self.said("due", "../etc/passwd")
+        self.assertEqual(code, hd.CANNOT_ANSWER)
+        self.assertIn("ERROR: bad feed name", err)
+
+    def test_an_argument_it_refuses_cannot_be_answered(self):
+        # argparse's own refusal exits 2, a skip to systemd.
+        for argv in (["due", "host", "--demand-ttl", "abc"], ["due", "host", "--no-such"],
+                     ["due"], ["nonsense"], []):
+            with self.subTest(argv=argv):
+                code, err = self.said(*argv)
+                self.assertEqual(code, hd.CANNOT_ANSWER)
+                self.assertIn("ERROR: ", err)
+
+    def test_a_demand_log_it_cannot_read_cannot_be_answered(self):
+        # Unread is not absent: only a log that is not there reads as nobody asking.
+        not_a_dir = os.path.join(self.dir, "file")
+        with open(not_a_dir, "w"):
+            pass
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = hd.main(["--dir", not_a_dir, "due", "host"])
+        self.assertEqual(code, hd.CANNOT_ANSWER)
+        self.assertIn("Not a directory", err.getvalue())
+        self.touch("host", 2)
+        refused = PermissionError(13, "Permission denied", hd.demand_path(self.dir, "host"))
+        with mock.patch.object(hd.os, "lstat", side_effect=refused):
+            code, err = self.said("due", "host")
+        self.assertEqual(code, hd.CANNOT_ANSWER)
+        self.assertIn("Permission denied", err)
+
+    def test_a_crash_cannot_be_answered(self):
+        with mock.patch.object(hd, "is_due", side_effect=RuntimeError("boom")):
+            code, err = self.said("due", "host")
+        self.assertEqual(code, hd.CANNOT_ANSWER)
+        self.assertIn("ERROR: the gate failed", err)
+        self.assertIn("RuntimeError: boom", err)
+
+    def test_the_script_exits_as_main_answers(self):
+        # What systemd runs is the file, not main(): through its own entry point.
+        def run(*argv):
+            return subprocess.run([sys.executable, hd.__file__, "--dir", self.dir, *argv],
+                                  capture_output=True, text=True, timeout=20).returncode
+        self.assertEqual(run("due", "host"), 1)
+        self.touch("host", 2)
+        self.assertEqual(run("due", "host"), 0)
+        self.assertEqual(run("due", "../etc/passwd"), hd.CANNOT_ANSWER)
+        self.assertEqual(run("due", "host", "--demand-ttl", "abc"), hd.CANNOT_ANSWER)
 
 
 class TestLevels(Base):
@@ -323,7 +382,7 @@ class TestJournalLines(Base):
 
     def test_an_error_in_the_journal_is_err(self):
         code, out, err = self.due("../etc/passwd", journal="stderr")
-        self.assertEqual(code, 2)
+        self.assertEqual(code, hd.CANNOT_ANSWER)
         self.assertEqual(out, "")
         self.assertTrue(err.startswith("<3>ERROR: bad feed name"), err)
 
@@ -453,6 +512,23 @@ class TestLinks(Base):
         with contextlib.redirect_stdout(said):
             self.assertEqual(hd.main(["--dir", self.dir, "status"]), 0)
         self.assertIn("is a link: not followed", said.getvalue())
+
+    def test_status_names_a_log_it_cannot_read_and_goes_on(self):
+        self.touch("host", 5)
+        self.touch("omada", 5)
+        real, host = os.lstat, hd.demand_path(self.dir, "host")
+
+        def lstat(path, *a, **kw):
+            if path == host:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a, **kw)
+
+        said = io.StringIO()
+        with mock.patch.object(hd.os, "lstat", side_effect=lstat), \
+                contextlib.redirect_stdout(said):
+            self.assertEqual(hd.main(["--dir", self.dir, "status"]), 0)
+        self.assertIn("host       could not be read: Permission denied", said.getvalue())
+        self.assertIn("omada      last wanted ", said.getvalue())
 
 
 if __name__ == "__main__":

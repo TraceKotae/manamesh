@@ -23,6 +23,17 @@ Two verbs:
       ExecCondition and not an ExecStartPre — a gated-off collector must never show up
       in `systemctl --failed` or page the health publisher).
 
+      ⭐ Exit 255 = the gate could not answer: a bad feed name, an argument it refuses, a
+      demand log it cannot read, a crash (`CANNOT_ANSWER`). systemd takes every exit from
+      1 to 254 of an ExecCondition as that clean skip and only 255 as a failure
+      (systemd.service(5), fired on msa2's 260.5), so an error that exited 2 — or Python's
+      1 — rested its collector for good, nothing failed and nothing paged
+      ([[hub-demand-error-reads-as-skip]]). Now the unit fails, `hosts_msa2` counts it, and
+      the wall calls its payload stale rather than resting (hoststats'
+      `collector_resting`). A demand log that is not there is an answer — nobody asked —
+      and msa2's build refuses a gate on a feed whose log is not made at boot
+      (hub-demand.nix), so a misspelt feed cannot read as nobody asking.
+
       A payload that is a reading of one file can name it with `--source`: while the
       feed is wanted, a source changed after the payload was written makes the run due
       however young the payload is. The board's is the deploy checkout's HEAD, which
@@ -75,6 +86,7 @@ import os
 import stat
 import sys
 import time
+import traceback
 
 # Generous by default: three missed polls rather than one. A single dropped request
 # (a wifi hiccup on the wall) must not stall a collector for a whole cycle.
@@ -87,6 +99,10 @@ MAX_LOG_BYTES = 64 * 1024
 
 # The levels a line is written at, syslog's numbers (sd-daemon(3)).
 ERR, WARNING, NOTICE, INFO = 3, 4, 5, 6
+
+# What every verb exits with when it cannot answer (module docstring, `due`): the one exit an
+# ExecCondition fails its unit with. Never 1 or 2, which systemd reads there as a skip.
+CANNOT_ANSWER = 255
 
 
 def to_journal(stream) -> bool:
@@ -171,10 +187,11 @@ def open_log(path: str, flags: int) -> int:
 def demand_age_of(path: str) -> float | None:
     """Seconds since the demand log at `path` was last written — its own clock, read
     without following a link (`open_log`) — or None if nothing is there. Raises NotALog
-    when what is there is not a regular file."""
+    when what is there is not a regular file, and OSError when it cannot be looked at:
+    absent and unread are two answers, and only the first is nobody asking."""
     try:
         st = os.lstat(path)
-    except OSError:
+    except FileNotFoundError:
         return None
     if not stat.S_ISREG(st.st_mode):
         raise NotALog(f"{path} is {kind_of(st.st_mode)}")
@@ -311,19 +328,36 @@ def cmd_status(args: argparse.Namespace) -> int:
         except NotALog as exc:
             print(f"{feed:10s} {exc}: not followed")
             continue
+        except OSError as exc:
+            print(f"{feed:10s} could not be read: {exc.strerror or exc}")
+            continue
         print(f"{feed:10s} last wanted {age:.0f}s ago" if age is not None
               else f"{feed:10s} unknown")
     return 0
 
 
+class Parser(argparse.ArgumentParser):
+    """argparse's parser, but an argument it refuses is the gate not answering: argparse exits
+    2, which an ExecCondition reads as a skip (module docstring, `due`). The verbs' parsers
+    are of this class too — `add_subparsers` makes them of its parser's own."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        say(ERR, f"ERROR: {self.prog}: {message}", sys.stderr)
+        self.exit(CANNOT_ANSWER)
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    """The verb's own exit, or CANNOT_ANSWER, said at err, for any error on its way: a bad feed
+    name and a log it cannot read in one line, a fault of the gate's own with its traceback. An
+    argument it refuses exits CANNOT_ANSWER from the parser (`Parser`)."""
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", default="/var/lib/hub-demand",
                     help="where the pod's nginx records demand (default: %(default)s)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    due = sub.add_parser("due", help="ExecCondition: exit 0 to run, 1 to skip")
+    due = sub.add_parser("due", help="ExecCondition: exit 0 to run, 1 to skip,"
+                                     " 255 when it cannot answer")
     due.add_argument("feed")
     due.add_argument("--demand-ttl", type=float, default=DEFAULT_TTL,
                      help="how recently the feed must have been asked for (seconds)")
@@ -351,10 +385,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return args.func(args)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         say(ERR, f"ERROR: {exc}", sys.stderr)
-        return 2
+    except Exception:
+        say(ERR, "ERROR: the gate failed:", sys.stderr)
+        traceback.print_exc()
+    return CANNOT_ANSWER
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Python's own exit for an exception that escapes is 1, a skip to systemd: whatever gets past
+    # main() — saying an error that fails itself, a stream that is gone — still exits 255.
+    try:
+        code = main()
+    except SystemExit:
+        raise
+    except BaseException:
+        code = CANNOT_ANSWER
+    raise SystemExit(code)

@@ -319,7 +319,14 @@ Notes that are easy to get wrong, all of them silent when wrong:
 
 - **`ExecCondition`, not `ExecStartPre`.** systemd records a failed condition as a clean
   SKIP, so a gated-off collector never appears in `systemctl --failed` and never pages
-  the health publisher on msa2.
+  the health publisher on msa2. A skip is any exit from 1 to 254, so the gate skips with 1
+  and answers what it cannot answer — a bad feed name, an argument it refuses, a demand log
+  it cannot read, a crash — with 255, the one exit that fails the unit: the collector is
+  failed, `hosts_msa2` counts it, and the wall calls its payload stale rather than resting.
+  Until 2026-12-04 those errors exited 2 or Python's 1 and rested the collector for good,
+  nothing failed ([[hub-demand-error-reads-as-skip]]). A misspelt feed is no error to the
+  gate — its log is not there, which reads as nobody asking — so msa2's build refuses a
+  gate on a feed `hub-demand.nix` does not declare.
 - **`OnUnitInactiveSec`, not `OnUnitActiveSec`.** A condition-skipped unit never enters
   `active`, so an `OnUnitActiveSec` timer would keep computing its next elapse from the
   last *real* run — a time already in the past — and re-fire in a tight loop.
@@ -418,6 +425,8 @@ hub-demand poke omada                  # want a feed on behalf of a machine
 systemctl list-timers 'hub*' 'omada*'  # the gated cadences
 systemctl status omada-stats           # "Result: exec-condition" = the gate turned its last start away;
                                        #   its line names the gate's feed and TTL: due omada --demand-ttl 120
+                                       # "ExecCondition=… status=255" = the gate could not answer; its
+                                       #   ERROR line, in the unit's journal, says why
 hub-demand due omada --demand-ttl 120  # the gate's answer, in words, as the unit gets it
 ```
 
