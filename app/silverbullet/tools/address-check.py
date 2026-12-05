@@ -5,8 +5,9 @@ An answer in a vault's room links each note it names into the vault's space, and
 Python by SilverBullet's own rule, ported (app/obsidianai/src/note_links.py, `space_url`). Nothing but
 this holds the port to the server the recipe ships: here a headless Chromium signs in to the rig's
 server, opens the address the port builds for each file of a space of awkward names, and the page's own
-client says which file it shows (`client.currentPath()`) and what is in it. A release that reads
-addresses differently fails here, at the press's gate.
+client says which file it shows (`client.currentPath()`) and what is in it — read until the text is
+there, within the 45 s each address is given, since the client names the file first. A release that
+reads addresses differently fails here, at the press's gate.
 
     address-check.py --chromium <bin> --cdp-port <n> --base <https://host:port> --space-dir <folder>
                      --password-file <file> --note-links <note_links.py> [--primary <host>] [--work <dir>]
@@ -212,6 +213,7 @@ def main() -> int:
         for path, url in plan:
             target = with_port(url, port)
             shown, text, died = None, None, None
+            is_page = path.endswith(".md")
             deadline = time.time() + 45
             try:
                 page.call("Page.navigate", {"url": target})
@@ -222,7 +224,14 @@ def main() -> int:
                             text = page.evaluate(
                                 "globalThis.client && client.editorView && client.editorView.state ? "
                                 "client.editorView.state.sliceDoc(0, 200) : null")
-                            break
+                            # The client names its page before the page's text is in the editor:
+                            # on nixos-26.05 at 64ac961a (Chromium 158.0.8127.107), 2026-12-05,
+                            # the text read empty a second after the right path, in 2 to 6 notes
+                            # of every run and other notes each time. So a page's text is read
+                            # again until it is there, within the deadline; another file, and a
+                            # page that never shows its text, still fail.
+                            if shown != path or not is_page or (text or "").startswith(path):
+                                break
                     except RuntimeError:
                         pass
                     time.sleep(0.5)
@@ -230,7 +239,6 @@ def main() -> int:
                 died = f"the browser's tab died ({exc})"
                 page = new_page()  # the look goes on in a new tab; the dead one is this address's failure
             waited = 45 - max(0.0, deadline - time.time())
-            is_page = path.endswith(".md")
             ok = died is None and shown == path and (not is_page or (text or "").startswith(path))
             results.append((path, url, shown, ok))
             mark = "ok  " if ok else "FAIL"

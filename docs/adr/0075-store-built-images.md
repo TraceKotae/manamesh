@@ -679,3 +679,23 @@ opt-out, as Craig's image does (above), and `update-guide.md`'s list of what is 
 until [[silverbullet-3]] teaches the checks 3.0's rules and the recipe tracks again. **What it costs**:
 no SilverBullet release reaches msa2 meanwhile, its patches included, and nothing says when one ships
 ([[press-hand-moved-upstream]] is where such a receipt line would go).
+
+## Amendment (2026-12-05): Authentik's image stays on its 2026.8 line until the 2026.11 hop is safe
+
+The last press on NixOS 26.05 ([[release-2611-last-2605-press]]) carried Authentik 2026.8.7 → 2026.11.0, a
+line hop, and its gate's walk went red before anything merged. 2026.11 dropped django-tenants, so the
+declarations check and the flow walk could not import `authentik.tenants.models` (its settings are one row
+of `SystemSettings` now). With that fixed in a gate rehearsal (!2136), 2026.11's server exited about five
+seconds after the check's own Django started in its container, twice, with no memory pressure on nixci —
+and that is how msa2 runs the declarations, `docker exec` into the running server, at every switch and
+hourly, so the hop could have taken the estate's sign-in down at its first run. Main's gate passes both on
+2026.8.7.
+
+**The decision** (Daniel, 2026-12-05: *"a"* — after his *"we dont need to hold authentik in my eyes"*, given
+while the import was the only fault known, and against finding the cause before the press, the other
+option). `app/authentik/image.nix` keeps tracking the `2026.8` tag but drops the `majors = "line"` rider,
+so the walker takes 2026.8's patches and never the next line, and `update-guide.md`'s list of what is
+moved by hand names it, as Jellyfin's major (above), until [[authentik-line-2026-11]] makes the hop safe
+and the rider comes back; the settings fix waits for it on the branch `authentik-line-2026-11-settings`.
+**What it costs**: the estate trails Authentik's newest line while the task waits, and 2026.8's fixes
+reach msa2 only for as long as upstream still fixes that line.

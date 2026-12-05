@@ -201,7 +201,10 @@ start the pod, and let `authentik-declarations` run.
 ## Image and updates
 
 `app/authentik/image.nix` tracks the release line's floating tag (`2026.8` today), so the press brings
-every patch of the line, and it moves to the next line by itself (`majors = "line"`). Lines must be taken
+every patch of the line, and it moves to the next line by itself (`majors = "line"`). **Held on 2026.8
+since 2026-12-05**, the rider off: 2026.11 dropped the tenants the declarations read, and its server
+exited seconds after the check's own Django started in its container, so the line moves again once
+[[authentik-line-2026-11]] makes that hop safe (update-guide.md, «Moved by hand»). Lines must be taken
 in order, from the newest patch of the current one — the image refuses to start on a skipped line — so
 the press hops only from the line's newest patch, to the next line listed, one step per press; when a new
 line is out but a patch comes first, its receipt says `line <next> is out — the newest <line> patch comes

@@ -24,18 +24,27 @@
 #     --final-image-name goauthentik-server --final-image-tag <Y.M.P>-<first 12 hex of the digest>
 { pkgs }:
 let
-  # MOVED BY THE PRESS, inside the line AND to the next one (update-guide.md §Vendor recipes).
+  # MOVED BY THE PRESS, inside the line (update-guide.md §Vendor recipes) — and, while the hold below
+  # stands, never to the next one.
   # `trackedTag` names the release LINE, and upstream moves the line's tag to its newest patch (measured
   # 2026-09-27 and 2026-09-28: the line tag and its newest patch share one index digest). The walker
   # re-resolves it on every press — the same digest is "current", a new one IS the patch move — and
-  # reads the version from the image's OCI label. `majors = "line"` moves it to the NEXT line only from
-  # the newest patch of this one (upstream's order; the image refuses a skipped line at start): the
-  # smallest line tag listed above this one, the pins and this `trackedTag` line rewritten together,
-  # the receipt saying `line hop <this> → <next>`. One step per press; a pre-release or a backwards tag
-  # is never taken, and an unreadable tag list holds this recipe by name ([[press-release-lines]]).
+  # reads the version from the image's OCI label.
+  #
+  # HELD ON THE 2026.8 LINE (Daniel, 2026-12-05, at [[release-2611-last-2605-press]]: "a"; update-guide.md,
+  # «Moved by hand»; ADR-0075's amendment of that day) until [[authentik-line-2026-11]] makes the hop
+  # safe. The press of 2026-12-05 carried 2026.8.7 → 2026.11.0 and its gate's walk went red twice: the
+  # declarations check and the flow walk import `authentik.tenants.models`, which 2026.11 no longer
+  # ships, and past that 2026.11's server exited seconds after the check's own Django started in its
+  # container — the way msa2 runs the declarations, at every switch and hourly. Until the hold this line
+  # held the rider `majors = "line"`: it moved the recipe to the NEXT line only from the newest patch of
+  # this one (upstream's order; the image refuses a skipped line at start) — the smallest line tag listed
+  # above this one, the pins and this `trackedTag` line rewritten together, the receipt saying
+  # `line hop <this> → <next>`, one step per press ([[press-release-lines]]). Without it the walker keeps
+  # to this tag's own digest (press/rules.py, a name tag with no rider), so 2026.8's patches still come.
+  # A pre-release or a backwards tag is never taken, and an unreadable tag list holds this recipe by name.
   trackedTag = "2026.8";
   versionFrom = "label:org.opencontainers.image.version";
-  majors = "line";
   # After every move the press lands, it waits for this row — msa2's flow walk, run once at the boot that
   # brings the move up — to go green, and reds at once when it goes red (ADR-0090, ADR-0065's 2026-09-28
   # amendment; hosts/msa2/authentik-declarations.nix).

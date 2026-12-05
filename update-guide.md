@@ -118,6 +118,13 @@ and its run, which no longer exists.
   session."*; 2026-11-22: *"this means a version jump to 13 is still manual - we should therefore
   add it to the list of manually updated images"*; [[jellyfin-12]]). How a move is made and undone:
   [`app/jellyfin/README.md`](app/jellyfin/README.md), «Version — and how it moves».
+- **Authentik's next line** (`app/authentik/image.nix`), held since 2026-12-05: the press moves its
+  image inside 2026.8 (the tag `2026.8`) and never past it, until [[authentik-line-2026-11]] makes the
+  hop safe and gives the recipe its `majors = "line"` rider back. The press of that day carried
+  2026.8.7 → 2026.11.0 and its gate's walk went red: 2026.11 dropped the tenants the declarations
+  read, and its server exited seconds after a second Django process started in its container — how
+  msa2 runs the declarations (Daniel, 2026-12-05: *"a"*, the hold, at [[release-2611-last-2605-press]];
+  ADR-0075's amendment of that day).
 - **The published sites' libraries and fonts** — KaTeX, Mermaid, d3, pixi.js and three web
   fonts, npm files the Quartz v5 image serves from the sites instead of a CDN
   ([`app/quartz/site-libs.nix`](app/quartz/site-libs.nix)); the press has no route for an npm
@@ -314,7 +321,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   [[nextcloud-upgrade-rollback-door]]'s answer; Daniel's call: hop the day the tag exists,
   no `.0.1` wait); authentik's release LINE (`2026.8` on 2026-09-28; upstream moves it to
   the line's newest patch) walks inside the line and across it by the `majors = "line"`
-  rider ([[press-release-lines]], 2026-09-28): lines are taken in order, from the newest
+  rider ([[press-release-lines]], 2026-09-28) — the rider off and the line held on 2026.8
+  since 2026-12-05 («Moved by hand», [[authentik-line-2026-11]]): lines are taken in order, from the newest
   patch of the current one, and the image refuses a skipped one, so `pick_line` READS the
   lines from the tag list — they are not arithmetic (2025.12 → 2026.2 → 2026.5 → 2026.8) —
   and hops to the smallest listed line above only when the recipe holds its line tag's
