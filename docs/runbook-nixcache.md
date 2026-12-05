@@ -509,6 +509,28 @@ switches to `-2` at the msa2 deploy.
   ("you don't have Internet access"), and answers `connect-timeout = 1` and `download-attempts = 0`
   whatever its `nix.conf` holds (measured 2026-11-14). A check that runs in a build reads that
   line in the file (estate-lib's `gate-image-test.nix`).
+- **A download that is still waiting for a connection can time out — and on nix 2.36 that
+  drops the whole cache for a minute.** libcurl starts a download's connect clock when the
+  download is set up, before it has a connection (curl 8.23.0, `multistate_setup`): one that
+  finds all of nix's connections busy — `http-connections`, 25, with at most 125 downloads handed
+  to curl at once — waits in curl's queue with that clock running, and the name lookup counts too.
+  When the estate's `connect-timeout = 5` runs out there, nix logs `Operation timed out after 5000
+  milliseconds with 0 bytes received`: no byte came, no connect was tried. nix 2.34.9 and 2.35.6
+  (26.05's) try such a download again, up to five times, and switch the cache off for 60 s only
+  when the last try fails and `fallback` is true; nix 2.36.0 (26.11's `nixVersions.latest`, and
+  unstable's) never tries a timeout again (upstream `1a80bcab`) and switches the cache off for
+  60 s at the first, whatever `fallback` says. While it is off, everything that nix asks of it fails
+  at once with the stored error: a dry run lists the path as one to build, a flake check builds
+  it from source. Fired on NixMain on 2026-12-05 against a stand-in cache that answers after 2 s,
+  the estate's settings otherwise: 2.36.0 dropped it at its first timeout, 2.35.6 tried 122
+  timed-out downloads again and kept it. On the gates: probepi's 26.11 draft lost both caches
+  beside three other gates on 2026-12-04, while on 26.05's nixes the same kind of timeout was
+  tried again and went through, at the press of 2026-11-29 too ([[parallel-gates-lose-network]];
+  the fix for the gates, [[gates-lose-cache-on-timeout]]). **In a job's log:** `disabling binary
+  cache '…' for 60 seconds` is the cache going off; the failures that touched the network are the
+  unindented `error: unable to download` lines (on 2.34 and 2.35, `warning: … retrying in`), and
+  every `… temporarily disabled because of this error we received before` repeats one of them
+  without a request.
 - **The store is the cache** — harmonia can only serve what msa2 has built/substituted;
   GC (Mon 02:30, 30d) bounds the tail. If a consumer needs an old rev's paths after GC,
   that's a local build, by design.
