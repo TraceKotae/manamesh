@@ -1945,8 +1945,18 @@ an empty line is never read as no hold.
   repo`, with the stage marker — the very commit a morning with nothing new makes, so the
   hold is in the record and never in a commit. The six systems are built from those
   commits, the views are read, and the run ends `prepared`. This is the empty landing
-  the rebuilt press's first runs are proven on (decision 10; [[press-stage]]): a later
-  part takes it as it takes any prepared update.
+  the rebuilt press's first runs are proven on (decision 10; [[press-stage]]): part 2
+  takes it as it takes any prepared update. **Part 3 refuses it since 2026-11-29**, `not
+  live` with nothing touched — `its landing bars were not read: run <run>'s record names no
+  pins`: it reads the landing bars from part 1's record («A run of part 3», step 2), and a
+  held update decided no pin ([[press-part3-held-update]]; met 2026-12-05). Until that is
+  mended, `manamesh-press lift --anyway` takes the staged update out without marking it live,
+  and part 3 started by hand with nothing staged reboots each box onto the system it staged.
+- **A release made by hand rode it** (ADR-0102's amendment of 2026-12-05; Daniel's "P"):
+  msa2's, nas's and kopia's move to NixOS 26.11 landed under the hold, which went in first and
+  alone — msa2 has to run it before part 1 reads it, and it stages a release's merge rather
+  than switching to it — and parts 1 and 2 took an update that moved nothing; part 3 went as
+  the paragraph above says.
 - **`gitlab` — GitLab whole.** Both instances, msa2's runner image and nixci's runner stay
   where they are, and everything else moves as on any day. The rules decide GitLab's
   version and the runners' as a pair — msa2's runner image moves with msa2's GitLab,

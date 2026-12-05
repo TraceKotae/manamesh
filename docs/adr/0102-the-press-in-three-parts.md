@@ -3716,3 +3716,34 @@ source ([[parallel-gates-lose-network]]).
 - **Said plainly:** a wait past 60 s still costs a gate a cache for a minute, and nothing but that
   job's log says so (`docs/runbook-nixcache.md`, «Traps»). The cause is upstream, reported with a
   reproduction: NixOS/nix#16961.
+
+## Amendment (2026-12-05): a release made by hand rides the whole-update hold — and part 3 refuses a held update ([[release-2611-upgrade]] #2)
+
+Decision 11, as sharpened on 2026-11-14, keeps every input on the branch its flake names, so a new
+NixOS release is a change by hand (`update-guide.md`, «Moved by hand»); neither this ADR nor the
+press README said how such a change reaches the boxes through parts 1–3. For msa2's, nas's and
+kopia's move to 26.11 ([[release-2611-triangle]]) the agent laid out two routes — H, the release
+landed by hand and part 3 started by hand with nothing staged; P, the roster's whole-update hold
+first, then the release, then parts 1–3 on an update that moves nothing — and recommended P.
+Daniel: *"P"*.
+
+- **The route, as it ran.** The hold landed first and alone (!2140): msa2 must run it before part 1
+  reads it, and msa2 stages a release's merge rather than switching to it. Then the release
+  (!2141), which msa2, nas and kopia staged, their kernel and initrd differing
+  (`modules/deploy-pull.nix`; ADR-0021). Then parts 1 and 2 from the wall on an update that moved
+  nothing — every input held by hand, the three systems built as the very ones they had staged, every
+  box staged 19 minutes after the tap. What P was for, the agent's proposal: every box held to the
+  system msa2 built and part 2 read as staged, `main` closed by the press through the window, and the
+  entry naming what the boxes boot.
+- **Part 3 refused the held update**, `not live` with nothing touched. Since 2026-11-29 it reads a
+  staged update's landing bars from the record of the run of part 1 that prepared it, and ends where
+  that record names no pins; a held update decides none. The empty landing of 2026-11-27 went through
+  part 3 before the landing bars were built, and no held update had met part 3 since
+  ([[press-part3-held-update]], filed). On Daniel's *"a"* the move went on by H's last step:
+  `manamesh-press lift --anyway` took the update out of the entry without marking it live, and part 3
+  started by hand with nothing staged held each box to the system it had staged — the same three 26.11
+  systems, and the four box repos' empty commits — and went live in 29 minutes. The entry's `live`
+  still names the update of 2026-12-05 15:18Z.
+- **Not decided here:** the route of the next release made by hand. A box repo's self-update stages
+  only a landing that carries the press's marker and switches any other (estate-lib's
+  `self-update.nix`), so the four box repos' moves design their own ([[release-2611-upgrade]] #3–#6).
