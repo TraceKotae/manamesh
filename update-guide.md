@@ -146,7 +146,10 @@ and its run, which no longer exists.
   release, carrying the fixes the images need there (Daniel, 2026-11-23: *"yes we have to move the
   "pin" to nix 26.11 -> afterwards everything moves again. Am I wrong here? But its one change."*;
   ADR-0080's amendment of that day; [[images-follow-release]]). After that change both name one
-  branch again, and the press moves them together. Before any of it, the new release is read against
+  branch again, and the press moves them together. That change restarts every pod with an nginx seat,
+  not only those whose images move: each pod's unit names the page rule and the ambiguous-path rule by
+  store path, and both are built from the images' set — on 2026-12-05 every pod on msa2 but GitLab's
+  two ([[images-follow-release]]). Before any of it, the new release is read against
   every repo of the estate at one commit of its branch: each repo's own gate builds that commit as a
   draft that never merges — a gate rehearsal (below, «A press red at its gate»), flake check kept
   going, each box repo building its whole system — while NixMain only evaluates and reads source
