@@ -1952,11 +1952,10 @@ an empty line is never read as no hold.
   held update decided no pin ([[press-part3-held-update]]; met 2026-12-05). Until that is
   mended, `manamesh-press lift --anyway` takes the staged update out without marking it live,
   and part 3 started by hand with nothing staged reboots each box onto the system it staged.
-- **A release made by hand rode it** (ADR-0102's amendment of 2026-12-05; Daniel's "P"):
-  msa2's, nas's and kopia's move to NixOS 26.11 landed under the hold, which went in first and
-  alone — msa2 has to run it before part 1 reads it, and it stages a release's merge rather
-  than switching to it — and parts 1 and 2 took an update that moved nothing; part 3 went as
-  the paragraph above says.
+- **A release made by hand can ride it**, as msa2's, nas's and kopia's move to NixOS 26.11
+  did ([[release-2611-triangle]]): the hold lands first and alone — msa2 has to run it before
+  part 1 reads it, and msa2 stages a release's merge rather than switching to it — then the
+  release, then parts 1–3 on an update that moves nothing, part 3 as the paragraph above says.
 - **`gitlab` — GitLab whole.** Both instances, msa2's runner image and nixci's runner stay
   where they are, and everything else moves as on any day. The rules decide GitLab's
   version and the runners' as a pair — msa2's runner image moves with msa2's GitLab,
