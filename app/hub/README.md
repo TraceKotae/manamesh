@@ -2863,11 +2863,13 @@ runs it**: real API shapes, real CSP, real secret path. Grep the chromium log fo
 (`magick shot.png -crop 480x1080+110+0 +repage -fuzz 4% -format %@ info:` gives the
 column's real bounding box), not estimated.
 
-Regenerate the subsets (only if the glyph set changes). The commands come from the
-declaration, so this block can no longer drift out of step with what ships:
+Regenerate the subsets when the glyph set changes, and when the hosts' nixpkgs brings another
+Plex — `checks.hub-font-subsets` reds then, as NixOS 26.11's snapshot of 2026-11-18 did, drawing
+U+2219 in Sans Condensed SemiBold where 1.1.0 had none ([[release-2611-triangle]]). The commands
+come from the declaration, so this block can no longer drift out of step with what ships:
 
 ```sh
-nix build nixpkgs#ibm-plex          # the source faces
+nix build --inputs-from . nixpkgs#ibm-plex   # the source faces, from the flake's own nixpkgs — the check's
 python3 app/hub/tools/glyphs.py --subset-command
 # run them in a shell with pyftsubset (fonttools + brotli for --flavor=woff2), then:
 python3 app/hub/tools/glyphs.py --verify <ibm-plex>/share/fonts

@@ -3147,7 +3147,9 @@ says whether a box's loader has them (`One-shot entry control`, `One-shot menu t
 - **A box that comes back on another system**: its loader pointed once at the generation before
   its current one, read first — `bootctl list` for the entries, `nix store diff-closures
   /nix/var/nix/profiles/system-<N-1>-link /run/current-system` for what differs — then, on nas,
-  `bootctl set-oneshot nixos-generation-<N-1>.conf`. The run holds at nas, `booted another
+  `old=$(entry <N-1>) && bootctl set-oneshot "$old"`, the entry found by its contents as
+  `docs/runbook-reboot-round.md`, «One try at a new kernel», finds it (26.11 names an entry by a
+  hash of what it holds; 26.05 named it `nixos-generation-<N-1>.conf`). The run holds at nas, `booted another
   system`, and its stop step starts msa2's services; nas runs that generation until part 3's next
   run, after the lift, reboots it onto its own default.
 - **A box that does not come back**: its loader told to wait at its menu longer than the reboots'

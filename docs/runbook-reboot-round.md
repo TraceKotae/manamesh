@@ -414,17 +414,27 @@ and `hosts_nixci` 8 minutes after that, at nixci's next tick.
 
 ## One try at a new kernel
 
-A flake host has no boot counting until 26.11 ([[boot-counting]]), so a staged generation becomes the
-default, and a kernel that will not boot means the console. For a kernel line the box has never run,
-keep the generation before it as the default and give the new one a single try (ADR-0097). On the box,
-once the landing has staged generation N:
+A flake host has no boot counting — 26.11 offers it (`boot.loader.systemd-boot.bootCounting`), off here
+until [[boot-counting]] — so a staged generation becomes the default, and a kernel that will not boot
+means the console. For a kernel line the box has never run, keep the generation before it as the
+default and give the new one a single try (ADR-0097). On the box, once the landing has staged
+generation N:
 
 ```sh
-bootctl set-default nixos-generation-<N-1>.conf   # what every boot takes
-bootctl set-oneshot nixos-generation-<N>.conf     # except the next one
+entry() {  # generation $1's entry, found by what it holds: 26.11 names an entry by a hash of it
+  e=$(grep -l "^version Generation $1 " /boot/loader/entries/nixos-*.conf) || return 1
+  [ "$(printf '%s\n' "$e" | wc -l)" -eq 1 ] && basename "$e"
+}
+old=$(entry <N-1>) && new=$(entry <N>) &&
+  bootctl set-default "$old" &&                   # what every boot takes
+  bootctl set-oneshot "$new"                      # except the next one; nothing is set unless both are found
 bootctl status; bootctl list                      # read both back
 manamesh-safe-stop reboot
 ```
+
+- **An entry is found by its `version Generation <N>` line**, which 26.05 wrote too
+  (`nixos-generation-<N>.conf` there) and 26.11 writes into `nixos-<sha256 of the entry>.conf`
+  (`systemd-boot-builder.py`, `from_entry`); a generation with no entry, or with two, sets nothing.
 
 - **A panic or a failed initrd falls back by itself on msa2**, which has `panic=10` and
   `boot.panic_on_fail` (`hosts/msa2/kernel.nix`). nas and kopia have neither, so they stop there.
