@@ -3683,3 +3683,36 @@ The cadence of 2026-11-23 is not carried out.
   press starts itself, as parts 2 and 3 already did.
 
 Decision 8 is not touched here: the nightly backups run as they do.
+
+## Amendment (2026-12-05): a gate's flake check gives a connection 60 s — nix 2.36 drops a cache at its first timeout ([[release-2611-upgrade]] #15)
+
+Decision 2 gives every Nix that takes from msa2's cache one list of settings, estate-lib's
+`nix-cache-settings.nix`, and the amendment of 2026-11-14 measured what its `connect-timeout = 5`
+costs when the cache is away: five tries of 5 s, about half a minute. Nix 2.36, which every gate's
+flake check runs from 26.11 on (its repo's `nixVersions.latest`, ADR-0070 §5), tries a timeout once
+and switches the cache off for 60 s at the first, whatever `fallback` says (upstream `1a80bcab`,
+`dc9281ec`). And curl counts the connect timeout while a download still waits for one of nix's
+connections, five downloads in flight for each connection nix allows. So on a busy nixci a 26.11
+gate lost both caches on 2026-12-04, and what it asked in that minute it would have built from
+source ([[parallel-gates-lose-network]]).
+
+- **A gate's flake check gives a connection 60 s:** each call of that nix passes
+  `--option connect-timeout 60` — manamesh's `flake-check` (`ci/forge-gate.yml`) and the five other
+  gates' `.gitlab-ci.yml`. Daniel picked a timeout over pinning the gates to nix 2.35, which tries a
+  timeout again — *"1. B + D - even a 20s timeout is faster than a full download in most cases"* —
+  and then, on the measurement below, *"1. 60s"* ([[gates-lose-cache-on-timeout]]).
+- **Measured** on nixci, in a draft that never merged (!2132): three dry runs of msa2's 26.11 system
+  into an empty store side by side, each setting at the same moments as others, while a fourth job
+  kept the line busy with 12–12.6 MB/s of downloads. 2.36 at 5 s lost both caches in every run, 9
+  of 9, about 7 s in, and planned 5,385–10,205 builds where 1,393 is the plan with both caches
+  answering; at 20 s, 5 of 9 lost one or both; at 60 s, none of 15, the longest wait 27.9 s.
+  2.35 at 5 s lost none of 3, trying 348–596 timeouts again in a run, and 2.36 with no connection
+  limit none of 3. A download waits about four times as long as one takes, so a fixed timeout is a
+  margin, not a guarantee.
+- **What stays.** The boxes and the gate image's own nix keep 5 s: on 26.11 they run nix 2.35, which
+  tries a timeout again, and `nix-cache-settings.nix` stays their one list. An absent msa2 costs a
+  gate's check on 2.36 one 60 s wait a minute, and on 2.35 — each repo until it moves to 26.11 — five
+  of them, where it cost half a minute.
+- **Said plainly:** a wait past 60 s still costs a gate a cache for a minute, and nothing but that
+  job's log says so (`docs/runbook-nixcache.md`, «Traps»). The cause is upstream, reported with a
+  reproduction: NixOS/nix#16961.

@@ -245,6 +245,19 @@ variables:
 # its inputs reds in the merge request, not after a collection. probepi's and wallbee's gates
 # carry the same lines. The result is one string on purpose: `nix eval` prints a failed element of a
 # LIST inline as «error: …» and exits 0 (measured, nix 2.34.9).
+# ⚠ THE CHECK'S NIX GIVES A CONNECTION 60 s (2026-12-05, [[gates-lose-cache-on-timeout]]). From nix
+# 2.36 — `nixVersions.latest` on nixos-26.11 — a download that times out is never tried again, and
+# the cache it asked is switched off for 60 s at the first, `fallback` or not: what the check asks
+# for in that minute it builds from source. curl counts the connect timeout while a download still
+# waits for one of nix's connections — nix hands curl five times as many as it has, so a download
+# waits about four times as long as one takes — and the estate's 5 s (estate-lib's
+# nix-cache-settings.nix, in the image's nix.conf) cost a 26.11 gate on nixci both caches on
+# 2026-12-04. Each call of this nix passes `--option connect-timeout 60`, Daniel's call on the
+# measurement: with nixci's line busy, 20 s still lost a cache in five dry runs of nine, and 60 s in
+# none (the task's Log; NixOS/nix#16961). The image's own nix, which tries a timeout again, keeps 5 s,
+# as the boxes do. The price is an absent msa2: each minute one ask waits out the 60 s before nix
+# passes the cache over. A wait past 60 s still costs a cache, and only this job's log says so:
+# `disabling binary cache '…' for 60 seconds` (docs/runbook-nixcache.md, «Traps»).
 flake-check:
   extends: .gate-job
   stage: gate
@@ -256,12 +269,12 @@ flake-check:
       "$nix_latest/bin/nix" --version
       git_minimal=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#gitMinimal^out')
       export PATH="$git_minimal/bin:$PATH"
-      "$nix_latest/bin/nix" --store "$(mktemp -d)" eval --raw --impure --expr '
+      "$nix_latest/bin/nix" --option connect-timeout 60 --store "$(mktemp -d)" eval --raw --impure --expr '
         let git = builtins.filter (n: (n.locked.type or "") == "git")
               (builtins.attrValues (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes);
         in "git inputs fetched into an empty store: ${toString (builtins.length git)}\n"
            + builtins.concatStringsSep "" (map (n: "  ${n.locked.url} ${n.locked.rev} ${(builtins.fetchTree (removeAttrs n.locked [ "dir" ])).narHash}\n") git)'
-      "$nix_latest/bin/nix" flake check --print-build-logs --print-out-paths 2>&1 | tee /tmp/flake-check.log
+      "$nix_latest/bin/nix" --option connect-timeout 60 flake check --print-build-logs --print-out-paths 2>&1 | tee /tmp/flake-check.log
       echo "flake-check memory.peak: $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unread) bytes"
     # A root per pipeline for every check this one built, the three hosts' systems among them, so
     # nixci's weekly collection of the /nix volume keeps recent landings warm and runs nothing

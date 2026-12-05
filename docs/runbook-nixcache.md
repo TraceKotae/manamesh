@@ -70,6 +70,13 @@ checks` counts only what nix found missing. Only manamesh's gate keeps each chec
 refuses one its store lacks, so it alone would turn red on a nix that stopped building every check
 ([[gates-build-every-check]]).
 
+**A gate's flake check gives a connection 60 s** — `--option connect-timeout 60` on each call of that
+nix, since 2026-12-05 (ADR-0102's amendment of that day): from nix 2.36, `nixVersions.latest` on
+nixos-26.11, a download that times out is never tried again and its cache is switched off for a minute
+at the first («Traps», below). The gate image's own nix and the boxes keep the module's 5 s: they run
+2.34 or 2.35, which try a timeout again. An absent msa2 then costs a check on 2.36 one 60 s wait a
+minute, and a check still on 2.35 five of them before nix passes the cache over.
+
 - **What the module sets** (estate-lib's `nix-cache-settings.nix` says why): the cache as one more
   substituter, `connect-timeout = 5`, `fallback = true`, `narinfo-cache-negative-ttl = 60`. No key.
   harmonia's priority, 30, puts it ahead of cache.nixos.org's 40.
@@ -526,11 +533,18 @@ switches to `-2` at the msa2 deploy.
   timed-out downloads again and kept it. On the gates: probepi's 26.11 draft lost both caches
   beside three other gates on 2026-12-04, while on 26.05's nixes the same kind of timeout was
   tried again and went through, at the press of 2026-11-29 too ([[parallel-gates-lose-network]];
-  the fix for the gates, [[gates-lose-cache-on-timeout]]). **In a job's log:** `disabling binary
+  [[gates-lose-cache-on-timeout]]). **In a job's log:** `disabling binary
   cache '…' for 60 seconds` is the cache going off; the failures that touched the network are the
   unindented `error: unable to download` lines (on 2.34 and 2.35, `warning: … retrying in`), and
   every `… temporarily disabled because of this error we received before` repeats one of them
   without a request.
+  **The gates' answer, since 2026-12-05:** each gate's flake check gives a connection 60 s, Daniel's
+  call on the measurement (ADR-0102's amendment of that day). A download waits in curl's queue about
+  four times as long as one download takes, so the wait grows with the line's load and no fixed
+  timeout is safe: with nixci's line busy — about 12.5 MB/s of other downloads — and three dry runs
+  of msa2's 26.11 system side by side, 2.36 lost both caches at 5 s in every run, a cache at 20 s in
+  five runs of nine, and none at 60 s in fifteen, the longest wait 27.9 s. Past 60 s a gate still loses
+  a cache, and its log says so as above. Reported upstream with a reproduction: NixOS/nix#16961.
 - **The store is the cache** — harmonia can only serve what msa2 has built/substituted;
   GC (Mon 02:30, 30d) bounds the tail. If a consumer needs an old rev's paths after GC,
   that's a local build, by design.
