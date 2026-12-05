@@ -23,6 +23,11 @@ import httpx
 import pytest
 
 main = pytest.importorskip("main")  # backend entrypoint; needs fastapi/uvicorn/nio
+# Since FastAPI 0.137 an app's `routes` is a tree that holds an included router as one node, and
+# FastAPI calls it internal; `iter_route_contexts` (0.137.2) is its public walk of every route the
+# app serves, each at its full path, prefix included. A walk of `app.routes` itself sees the docs'
+# and the schema's routes alone.
+from fastapi.routing import iter_route_contexts
 
 BACKEND = ("127.0.0.1", 8101)
 PROBE = ("100.94.253.88", 8100)   # the peer's mesh address, as a connection there reports it
@@ -63,8 +68,8 @@ class _Spy:
 
 def _every_route(app):
     """(method, path) for every route the backend registers, its parameters filled in."""
-    for route in app.routes:
-        for method in sorted(getattr(route, "methods", None) or ()):
+    for route in iter_route_contexts(app.routes):
+        for method in sorted(route.methods or ()):
             yield method, re.sub(r"\{[^}]+\}", "x", route.path)
 
 
@@ -79,7 +84,7 @@ def _ask(asgi, address, method, path):
 
 def test_the_probe_has_one_route():
     probe = main.create_probe_app(_backend())
-    assert [(r.path, r.methods) for r in probe.routes] == [("/api/health", {"GET"})]
+    assert [(r.path, r.methods) for r in iter_route_contexts(probe.routes)] == [("/api/health", {"GET"})]
 
 
 def test_the_probe_answers_the_backends_health():

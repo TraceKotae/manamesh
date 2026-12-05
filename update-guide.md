@@ -134,8 +134,9 @@ and its run, which no longer exists.
   wikis' map plugin serves — the last of its 1.x line, so it has nothing to move to until 2.0, a hop
   of its own (Daniel, 2026-11-20: *"as recommended"*; [[quartz-v5-campaign-sites]]).
 - **The NixOS release line** — the branch a flake names for nixpkgs: `nixos-26.11` for msa2, nas and
-  kopia since 2026-12-05 ([[release-2611-triangle]]), `nixos-26.05` still for the images' own package
-  set and in the four box repos, each until its own session of [[release-2611-upgrade]]. How a release
+  kopia since 2026-12-05 ([[release-2611-triangle]]) and for the images' own package set since the same
+  day, at the hosts' revision ([[images-follow-release]]), `nixos-26.05` still in the four box repos,
+  each until its own session of [[release-2611-upgrade]]. How a release
   made by hand can ride the roster's whole-update hold: `hosts/msa2/press/README.md`, «What a hand holds
   back». The press moves
   an input only within the branch its flake names, never onto another (ADR-0102's amendment of

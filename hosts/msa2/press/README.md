@@ -1702,8 +1702,9 @@ decides **every input once** and writes that revision into every lock that names
   that ask for different branches of one source — `nixos-26.05` and `nixos-26.11`, while
   26.11 moves repo by repo — sit on two release lines and get a revision each. Two inputs
   of one repo on one branch are one input too: manamesh's `nixpkgs` and `nixpkgs-images`,
-  the images' own package set, read `nixpkgs/nixpkgs-images (nixos-26.05)` in a record
-  until the hosts move onto a new release first ([[images-own-pin]]).
+  the images' own package set, read `nixpkgs/nixpkgs-images (nixos-26.11)` in a record —
+  apart only between the hosts' move onto a new release and the one change by hand that
+  takes the images after them ([[images-own-pin]], [[images-follow-release]]).
 - **An input read from two places is one input** (`copies` in [`roster.nix`](roster.nix)):
   estate-lib lives on the forge, and msa2's GitLab keeps a read-only copy for the repos
   that live there. It is decided at its home, and a copy must hold that commit **with the

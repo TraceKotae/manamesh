@@ -32,8 +32,9 @@
     # hosts leaves the services where they are. While both ask for one branch the press decides them
     # as one input and they hold one revision (hosts/msa2/press/prepare.py, `gather`); it never moves
     # either onto another release. The hosts move first, a session per repo, and this input follows
-    # in one change by hand once they have landed (update-guide.md, «Moved by hand»).
-    nixpkgs-images.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # in one change by hand once they have landed (update-guide.md, «Moved by hand») — onto 26.11 at
+    # the hosts' revision on 2026-12-05 ([[images-follow-release]]).
+    nixpkgs-images.url = "github:NixOS/nixpkgs/nixos-26.11";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
     # The code this repo shares with the boxes in repos of their own — one copy, on the forge,
