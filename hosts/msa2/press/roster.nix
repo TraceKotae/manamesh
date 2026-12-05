@@ -128,8 +128,13 @@
   # decision 10; [[press-after-the-pis]]). The rules read both instances' pins — the forge's in
   # forgebee's repo since 2026-11-29 ([[press-reads-forge-pin]]) — and move GitLab one legal hop
   # at a time from now on, as they always did.
+  #
+  # THE UPDATE IS HELD from 2026-12-05 for msa2's, nas's and kopia's move to NixOS 26.11
+  # ([[release-2611-triangle]]; Daniel's "P"): the release lands by hand under the hold, and
+  # parts 1–3 then take an update that moves nothing, so the reboot onto 26.11 carries the
+  # release alone. That session's closing merge takes the line out again.
   holds = {
-    update = null;
+    update = "NixOS 26.11 lands alone (release-2611-triangle)";
     gitlab = null;
   };
 
