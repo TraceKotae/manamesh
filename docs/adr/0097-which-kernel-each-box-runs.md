@@ -8,7 +8,8 @@
 - Date: 2026-11-01
 - Amended: 2026-11-01 — nixci boots the kernel it has installed, with one try at it (below);
   2026-11-05 — a freeze resets msa2 too (below); 2026-11-22 — the boxes that remain: forgebee and
-  wallbee on their default, msa2 stays on the newest line (below)
+  wallbee on their default, msa2 stays on the newest line (below); 2026-12-06 — nixci's one try on
+  26.11 finds its entries by what they hold, until boot counting reaches it (below)
 - Amended by: [0099](0099-pi5s-leave-their-vendor.md) (2026-11-07) — decision 3: the Pi 5s leave their
   vendor for nixpkgs' newest line, booted from their NVMe by a loader of the estate's; not carried out,
   the Pi 5s retired instead
@@ -91,7 +92,9 @@ the mesh with the runner running clears the default. Each kernel gets one try. `
 the debt under the rules of the estate's other reboot rows, and reds at once on a kernel it tried and
 is not running.
 
-**This departs from ADR-0021 for one box until 26.11.** ADR-0021 makes boot counting the prerequisite
+*Amended 2026-12-06 (below): the departure lasts until boot counting reaches nixci, and on 26.11 the
+one try finds its entries by what they hold.* **This departs from ADR-0021 for one box until 26.11.**
+ADR-0021 makes boot counting the prerequisite
 of an unattended reboot, and 26.05 has none. The one try is the hand procedure of
 `docs/runbook-reboot-round.md` done by machinery, with `panic=10` and `boot.panic_on_fail`, so a panic
 or a failed initrd falls back with nobody there (fired on 2026-11-02: 59 s dark, back on the running
@@ -162,3 +165,23 @@ lands 6.18.63 or later; msa2's kernel docs say so then ([[msa2-kernel-upstream-r
 of 2026-11-29 (`d46df95a`) landed 6.18.65, which every box but msa2 runs since (read on each on
 2026-11-30), and 6.18.64 to 6.18.66 leave the fix in: the estate's 6.18 carries it, and
 `hosts/msa2/kernel.nix` and `hosts/msa2/dgpu.md` say so.
+
+## Amendment 2026-12-06 — nixci's one try on 26.11
+
+Read in session 3 of [[release-2611-upgrade]] ([[release-2611-nixci]]). 26.11 names every boot entry
+`nixos-<sha256 of its text>.conf` and renames them all at its switch — msa2's ESP holds nothing else
+since its move of 2026-12-05 — where 26.05 named them `nixos-generation-<N>.conf`, and both write
+`version Generation <N> …` into the entry (`systemd-boot-builder.py`). The amendment of 2026-11-01 had
+nixci's one try refuse by name on 26.11 until boot counting reached it. Since then the press reboots
+nixci through the same one try (ADR-0101), so a refusal would stop every part 3 that moves a kernel at
+nixci, and nixci's own move to 26.11 would have needed a hand reboot with no net. On the agent's three
+options — find the entries by what they hold, turn boot counting on for nixci now, or let it refuse as
+written — Daniel: *"a"*.
+
+- **The one try finds an entry by what it holds:** the installed generation's and the fallback's, each
+  by its `version Generation <N>` line, exactly one entry each — the rule `docs/runbook-reboot-round.md`
+  gives the hand procedure. None or two refuses by name, and entries that cannot be read are said as
+  unread, never as none (`modules/kernel-reboot.nix` in nixci's repo, its header «THE ENTRIES»).
+- **The departure from ADR-0021 lasts until [[boot-counting]] reaches nixci**, not until 26.11: 26.11
+  offers `boot.loader.systemd-boot.bootCounting`, and the estate turns it on in that task, not with the
+  release.

@@ -1957,6 +1957,10 @@ an empty line is never read as no hold.
   did ([[release-2611-triangle]]): the hold lands first and alone — msa2 has to run it before
   part 1 reads it, and msa2 stages a release's merge rather than switching to it — then the
   release, then parts 1–3 on an update that moves nothing, part 3 as the paragraph above says.
+  **A box repo's release cannot:** a box in a repo of its own switches to a merge at its next tick,
+  and stages only a landing that carries the press's marker (estate-lib's `self-update.nix`), so the
+  hold holds nothing there and part 3 would reboot the whole estate for one box. nixci's went by hand
+  and its own one try at the kernel, at Daniel's word ([[release-2611-nixci]]).
 - **`gitlab` — GitLab whole.** Both instances, msa2's runner image and nixci's runner stay
   where they are, and everything else moves as on any day. The rules decide GitLab's
   version and the runners' as a pair — msa2's runner image moves with msa2's GitLab,

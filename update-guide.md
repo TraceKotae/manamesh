@@ -135,10 +135,11 @@ and its run, which no longer exists.
   of its own (Daniel, 2026-11-20: *"as recommended"*; [[quartz-v5-campaign-sites]]).
 - **The NixOS release line** — the branch a flake names for nixpkgs: `nixos-26.11` for msa2, nas and
   kopia since 2026-12-05 ([[release-2611-triangle]]) and for the images' own package set since the same
-  day, at the hosts' revision ([[images-follow-release]]), `nixos-26.05` still in the four box repos,
-  each until its own session of [[release-2611-upgrade]]. How a release
-  made by hand can ride the roster's whole-update hold: `hosts/msa2/press/README.md`, «What a hand holds
-  back». The press moves
+  day, at the hosts' revision ([[images-follow-release]]), and for nixci since 2026-12-06
+  ([[release-2611-nixci]]); `nixos-26.05` still in forgebee's, wallbee's and probepi's repos, each until
+  its own session of [[release-2611-upgrade]]. How a release made by hand can ride the roster's
+  whole-update hold on the flake hosts, and why a box repo's cannot: `hosts/msa2/press/README.md`,
+  «What a hand holds back». The press moves
   an input only within the branch its flake names, never onto another (ADR-0102's amendment of
   2026-11-16), so a new release is a change by hand: the hosts' own, a session per repo (Daniel,
   2026-11-14: *"yes - given the press doesnt already move them."*; [[release-2611-upgrade]]), and the
