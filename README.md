@@ -1,5 +1,110 @@
 # manamesh
 
+> **About this copy.** This is a curated, read-only copy of the private monorepo that runs my
+> self-hosted estate: its real configuration and its history, cut from `main` on 2026-12-06. Every
+> commit is one of the private repo's, rewritten: its date, author and message are its own, save
+> what was taken out of every commit or replaced in it. Taken out: the encrypted secrets; the
+> session task logs under `docs/tasks/`, which by the repo's own rule are not documentation, so a
+> commit that changed only those is gone, and a `[[name]]` in the docs names one of them; a few
+> personal services and bulky measurement records. Replaced: the names, handles and email
+> addresses of family and friends, and their devices' names, are pseudonyms; the home network's
+> identifiers (Wi-Fi names, MAC addresses) are documentation values; and the name and subject of
+> one private project, the research vault in `app/obsidianai/`, are stand-ins: where its fixtures
+> and docs speak of a garden plan, building materials or the civil code, the private repo names
+> the real subject. Some passages are also shortened. The commits on top of the cut are this copy's
+> own: this preface; the ADR index and ADR-0002, 0022, 0033, 0068, 0072, 0080, 0102 and 0105
+> condensed, each saying so at its top and linking its full text; and two goals of the task board,
+> put back as they stood at the cut (below, «The task board»). Commit ids written into the docs, and a
+> few in messages, point at the private repo and do not resolve here. It will not build as-is. It is
+> here to be read.
+
+**Three files to start with:** [ADR-0002](docs/adr/0002-netbird-hosted-business-as-code.md), the
+choice of NetBird and what running it has taught me, in three dated amendments;
+[`netbird/dns.tf`](netbird/dns.tf), a trade-off decided in its own comments; and
+[`netbird/README.md`](netbird/README.md), how the mesh is applied, watched and measured.
+
+## NetBird in this estate
+
+The setup before this one ran on Tailscale, and in May 2026 I tried OpenZiti and then NetBird, each
+self-hosted, for a few weeks. This estate was built on NetBird's hosted service from its first
+commit, for the reasons [ADR-0002](docs/adr/0002-netbird-hosted-business-as-code.md) gives: an
+open-source control plane I could host myself later, a Terraform provider that covers policies,
+setup keys, DNS and posture, split-horizon DNS built in, and posture checks and peer approval on
+a mid tier.
+
+No service has a public DNS record or an open port: every path between workloads is a NetBird
+policy, save a few local paths ADR-0068 names. Where to look:
+
+| What | Where |
+|---|---|
+| **The mesh as code.** 108 groups, 77 one-way policies, the posture floor, DNS, networks, routes and every setup key, in OpenTofu, applied from git every 30 minutes. The dashboard is break-glass, and the next reconcile reverts it, except for account-wide settings: the provider writes that object whole and once cleared a setting it does not model, so those stay out of Terraform until it models them all. | [`netbird/`](netbird/), [ADR-0002](docs/adr/0002-netbird-hosted-business-as-code.md), [ADR-0022](docs/adr/0022-mesh-auto-reconcile.md) |
+| **What the 108 groups are.** Mostly not people: the count grows with services. 33 are services, each its own peer; 25 say which devices may use a service, and 20 which services may call one; 16 are devices, 8 hosts and 5 LAN devices behind routing peers, and one is the admin group. | [`netbird/groups.tf`](netbird/groups.tf) |
+| **Capability groups over default-deny.** Identity groups (`host_*` per box, `scar_*` per service, `frd_*` per person's device) reach services only through capability groups (`acc_*`, `srv_acc_*`), one policy per protocol, behind a device posture floor. | [ADR-0013](docs/adr/0013-access-control-model.md), [`netbird/policies.tf`](netbird/policies.tf) |
+| **A mesh identity per service, not per host.** A NetBird sidecar in each pod's network namespace, or the client inside each NixOS container. | [ADR-0003](docs/adr/0003-per-service-pod.md), [ADR-0080](docs/adr/0080-two-lane-service-shapes.md), [`modules/service-pod.nix`](modules/service-pod.nix) |
+| **Split-horizon DNS.** Friendly `*.manamesh.org` names exist only inside the mesh. NetBird hands out a whole zone to a group, not single names, so every peer in a service's audience resolves every name; zones per audience were not worth their upkeep, since names are not the boundary, policies are. | [ADR-0005](docs/adr/0005-pure-mesh-exposure-split-horizon-dns.md), [`netbird/dns.tf`](netbird/dns.tf) |
+| **No LAN path for containers.** They are denied private address space. | [ADR-0068](docs/adr/0068-container-lan-default-deny.md) |
+| **Watching the mesh.** A scratch peer restarted as a brokering canary; every five minutes, each NetBird client on the compute box is asked which relay it holds; 83 Gatus checks over the mesh. | [ADR-0072](docs/adr/0072-mesh-brokering-canary.md), [`hosts/msa2/mesh-relay-reporter.nix`](hosts/msa2/mesh-relay-reporter.nix), [ADR-0033](docs/adr/0033-observability-gatus-ntfy.md) |
+| **A resolver of each box's own.** Only NetBird's own names fall back to a public resolver, so a box's DNS can never take it off the mesh. | [ADR-0105](docs/adr/0105-each-box-looks-names-up-through-a-resolver-of-its-own.md) |
+
+What running it has shown me, measured on the estate:
+
+- A client keeps the relay it is first handed until its relay connection drops, and every client is
+  handed the same name, which Route 53 answers by where the asking resolver seems to be. Through public resolvers that hide the
+  house, clients now and then drew Madrid or Chicago, and two peers in the house then took about 82
+  or 214 ms a round trip, against 22 through Frankfurt. Each box now looks names up itself
+  ([ADR-0105](docs/adr/0105-each-box-looks-names-up-through-a-resolver-of-its-own.md)).
+- A power cut while the client first writes `active_profile.json` can leave the file empty, and the
+  0.71.4 client then refuses to start on every boot.
+- A peer restarted while the management service is unreachable cannot log in, so a routine
+  restart during an outage takes that service off the mesh.
+
+## Reported upstream
+
+- **Linux kernel.** Since 7.2, mmap read-ahead stays off for an open file after scattered page
+  faults, so a large model loads from the NAS a page at a time. I traced it to two commits and
+  reported it to linux-mm and the regressions list with a 115-line program that shows it; two
+  patches followed within four days ([the report](https://lore.kernel.org/all/20261105192517.228523-1-tracekotae@gmail.com/),
+  [`hosts/msa2/dgpu.md`](hosts/msa2/dgpu.md)). The same day I asked stable to take an amdgpu fix for
+  slow model loads on 6.18; it shipped in 6.18.63 and 6.12.117
+  ([the request](https://lore.kernel.org/all/20261105192503.228363-1-tracekotae@gmail.com/)).
+- **SilverBullet.** A member who could edit a synced space could write the space's `.git/config`
+  and `.gitattributes` through the server's file API, and the server's own Git sync would then run
+  a command of their choosing. Reported privately on 2026-10-11, fixed the next day in 2.12.1; the
+  estate's own fence, built before the fix, is in [`app/silverbullet/`](app/silverbullet/).
+- **Quartz.** Three bugs in how it renders links and Markdown, each fixed upstream:
+  [quartz#2643](https://github.com/jackyzha0/quartz/issues/2643) with a fix proposed,
+  [github-flavored-markdown#2](https://github.com/quartz-community/github-flavored-markdown/issues/2)
+  and [obsidian-flavored-markdown#12](https://github.com/quartz-community/obsidian-flavored-markdown/issues/12).
+- **Nix.** [NixOS/nix#16961](https://github.com/NixOS/nix/issues/16961): a download still waiting in
+  curl's queue times out, and Nix then turns the whole binary cache off for a minute; with a
+  reproduction ([`docs/runbook-nixcache.md`](docs/runbook-nixcache.md)).
+
+## The task board
+
+Two goals of the estate's task board are in [`docs/tasks/`](docs/tasks/README.md), as they stood at the
+cut, scrubbed like the rest, one passage shortened, and otherwise unedited:
+[boxes-stay-on-mesh](docs/tasks/boxes-stay-on-mesh.md), worked box by box, where the NetBird findings
+above come from; and [monitoring-stack](docs/tasks/monitoring-stack.md), planned ahead of its build.
+Start at a goal's own file — its What, Briefing and Sessions. A task's Log is working notes for the
+next session, not a cold read.
+
+## How it is run
+
+One person, me, with heavy AI assistance (Claude Code). I set the goals and make the calls, and the
+ADRs' full records and the commit messages quote them; the agents do most of the investigating,
+writing and landing, under the working rules in [`CLAUDE.md`](CLAUDE.md). The safety lives in
+machinery, not in trust: the forge gate builds every host's system before anything reaches `deploy`
+([`ci/forge-gate.yml`](ci/forge-gate.yml)), guards refuse plaintext secrets and key material on
+every merge, and the estate takes one change at a time.
+
+Everyone at the table agreed to our D&D sessions being recorded. This also lets me share some fun
+statistics from the transcripts with the players after a session.
+
+---
+
+<details>
+<summary><b>The estate's own map</b>: the private repo's README, as it stood at the cut</summary>
+
 One repository for a small home estate of self-hosted services — Nextcloud, GitLab, Matrix, a D&D recording pipeline, an AI vault assistant, and more — shared with a handful of friends over a private **NetBird** mesh. There is **no public attack surface**: services publish no public DNS and open no ports, and you reach them only as an authorized peer on the mesh. Everything is **declarative NixOS + Docker** and **GitOps** — the estate is changed by merging to `main`, after which the hardware converges itself.
 
 Every load-bearing choice — with its reasoning, alternatives, and consequences — is written down as an **Architecture Decision Record** in [`docs/adr/`](docs/adr/) ([index](docs/adr/README.md); start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)). This README summarizes those decisions and maps the repo; **the ADRs are the source of truth.**
@@ -129,3 +234,5 @@ The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must 
 - **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service, in either ADR-0080 lane; **[`service-offboarding.md`](service-offboarding.md)** — fully retiring one; **[`box-offboarding.md`](box-offboarding.md)** — retiring a box; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
 - **[`docs/README.md`](docs/README.md)** — the documentation map: where any doc lives, how docs are written, and the index of the central shelf (runbooks, plans, reference).
 - **`update-guide.md`** — the update mechanism: **the press**, live since 2026-08-18 (ADR-0073 retired the old machinery the same day). It was built again in three parts ([ADR-0102](docs/adr/0102-the-press-in-three-parts.md)) and lives in [`hosts/msa2/press/`](hosts/msa2/press/README.md): part 1 on msa2 decides what moves and builds every box's system, with a Gatus row of its own; part 2 merges it and every box stages it; part 3 backs every box up and reboots it onto it — each part started by a hand from the press's menu on the wall, part 1 too since 2026-11-30, when its daily timer went (ADR-0102's amendment of that day; the press starting itself waits for boot counting, [[press-starts-itself]]). Its first run was whole on 2026-11-29, in ADR-0102's decision 10's steps, GitLab's hop the last. Every pod image is a recipe; the press's walker moves every recipe but minecraft and the two card engines' images — Higgs and imagegen (and, until Kestra retires, the Kestra engine) (parts 1 and 2, 2026-09-03: the floating-tag class, the netbird sidecar and the version-tag class); the CI and Kestra YAML homes are part 3 (docs/tasks/done/estate-nix-native.md is the arc's record — closed 2026-09-06 on the proof press, [[autoupdate-proof-press]]).
+
+</details>
