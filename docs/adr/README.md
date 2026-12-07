@@ -4,10 +4,10 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 
 > **Condensed for this public copy.** The status column gives each record's state at the cut, whether
 > it was amended, and the records it amends, extends or supersedes — without the summary of every
-> amendment that the private index carries. Seven long records that the preface names are condensed as
-> well, and each links its full text: 0002, 0022, 0033, 0068, 0072, 0080 and 0105. The
-> [full index](https://github.com/TraceKotae/manamesh/blob/121b74defaba161697dec8456f943da07b35c6fb/docs/adr/README.md)
-> is one commit down.
+> amendment that the private index carries. Eight long records are condensed as well — the seven the
+> preface names, and ADR-0102 — and each links its full text: 0002, 0022, 0033, 0068, 0072, 0080, 0102
+> and 0105. The [full index](https://github.com/TraceKotae/manamesh/blob/121b74defaba161697dec8456f943da07b35c6fb/docs/adr/README.md)
+> is in the history, as the private repository had it at the cut.
 
 | ADR | Title | Status |
 |-----|-------|--------|
